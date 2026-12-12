@@ -1,0 +1,341 @@
+{
+  "schema": "suqu.p2-spectrum-fixtures.v1",
+  "provenance": {
+    "imports_qutip_test_stub": false,
+    "uses_engine_output_as_reference": false,
+    "reference_class": "independent_numpy_scipy",
+    "method": "Independent scipy.linalg.eigh on explicitly constructed Hermitian matrices",
+    "imports_pysuqu": false,
+    "imports_qutip": false,
+    "numpy_version": "2.2.6",
+    "scipy_version": "1.15.3",
+    "python_version": "3.10.12"
+  },
+  "tolerance": {
+    "relative": 5e-12,
+    "absolute": 1e-12,
+    "rationale": "Double-precision dense eigensolver comparison; covers cross-library rounding without accepting eigenvalue or Hermiticity errors.",
+    "hermitian_relative": 1e-13
+  },
+  "cases": [
+    {
+      "name": "nontrivial_real_symmetric_4x4",
+      "matrix": [
+        [
+          4.0,
+          1.0,
+          2.0,
+          -1.0
+        ],
+        [
+          1.0,
+          -3.0,
+          0.5,
+          0.25
+        ],
+        [
+          2.0,
+          0.5,
+          0.0,
+          1.5
+        ],
+        [
+          -1.0,
+          0.25,
+          1.5,
+          2.0
+        ]
+      ],
+      "eigenvalues": [
+        -3.173050991343089,
+        -1.6795577003113846,
+        2.829923548490443,
+        5.022685143164024
+      ],
+      "eigenvectors": [
+        [
+          -0.1347699206051191,
+          0.3596690870616441,
+          -0.055736750735858584,
+          0.9216119741679477
+        ],
+        [
+          0.9880771686000676,
+          0.04129103150149227,
+          0.0668174079223695,
+          0.13241598697797835
+        ],
+        [
+          -0.04155922694466685,
+          -0.8261597535909027,
+          0.4448768435309025,
+          0.34324551896909267
+        ],
+        [
+          -0.06175279788904525,
+          0.4317328573046132,
+          0.8913548354644883,
+          -0.12361184882746439
+        ]
+      ],
+      "tolerance": {
+        "relative": 5e-12,
+        "absolute": 1e-12,
+        "rationale": "Double-precision dense eigensolver comparison; covers cross-library rounding without accepting eigenvalue or Hermiticity errors.",
+        "hermitian_relative": 1e-13
+      }
+    },
+    {
+      "name": "complex_hermitian_3x3",
+      "matrix": [
+        [
+          1.0,
+          {
+            "re": 2.0,
+            "im": -1.5
+          },
+          {
+            "re": -0.0,
+            "im": -0.5
+          }
+        ],
+        [
+          {
+            "re": 2.0,
+            "im": 1.5
+          },
+          -2.0,
+          {
+            "re": 1.0,
+            "im": 0.25
+          }
+        ],
+        [
+          {
+            "re": 0.0,
+            "im": 0.5
+          },
+          {
+            "re": 1.0,
+            "im": -0.25
+          },
+          3.0
+        ]
+      ],
+      "eigenvalues": [
+        -3.523549710733793,
+        1.908898330741535,
+        3.6146513799922633
+      ],
+      "eigenvectors": [
+        [
+          0.4784400547623728,
+          0.7582389402240747,
+          -0.44290949812218955
+        ],
+        [
+          {
+            "re": -0.7099750861582469,
+            "im": -0.5004782379702181
+          },
+          {
+            "re": 0.3283734604063845,
+            "im": 0.16177443476703185
+          },
+          {
+            "re": -0.2047708953403432,
+            "im": -0.26367725258518926
+          }
+        ],
+        [
+          {
+            "re": 0.12801230659386909,
+            "im": 0.012840315896059357
+          },
+          {
+            "re": -0.3380226421510263,
+            "im": -0.4204929317808507
+          },
+          {
+            "re": -0.4403963243197275,
+            "im": -0.7059925218367855
+          }
+        ]
+      ],
+      "tolerance": {
+        "relative": 5e-12,
+        "absolute": 1e-12,
+        "rationale": "Double-precision dense eigensolver comparison; covers cross-library rounding without accepting eigenvalue or Hermiticity errors.",
+        "hermitian_relative": 1e-13
+      }
+    },
+    {
+      "name": "complex_degenerate_eigenvalue",
+      "matrix": [
+        [
+          0.43396226415094313,
+          {
+            "re": -0.22641509433962254,
+            "im": -1.018867924528302
+          },
+          {
+            "re": 0.1698113207547171,
+            "im": -0.5094339622641509
+          }
+        ],
+        [
+          {
+            "re": -0.22641509433962254,
+            "im": 1.018867924528302
+          },
+          -0.9245283018867927,
+          {
+            "re": -0.8490566037735849,
+            "im": -0.5094339622641509
+          }
+        ],
+        [
+          {
+            "re": 0.1698113207547171,
+            "im": 0.5094339622641509
+          },
+          {
+            "re": -0.8490566037735849,
+            "im": 0.5094339622641509
+          },
+          0.49056603773584917
+        ]
+      ],
+      "eigenvalues": [
+        -1.9999999999999971,
+        1.0,
+        1.0000000000000002
+      ],
+      "eigenvectors": [
+        [
+          -0.4343722427630697,
+          0.9007334537569818,
+          0.0
+        ],
+        [
+          {
+            "re": -0.17374889710522767,
+            "im": 0.7818700369735248
+          },
+          {
+            "re": -0.08378915848902152,
+            "im": 0.37705121320059737
+          },
+          {
+            "re": 0.27116727038647337,
+            "im": -0.36847067325981925
+          }
+        ],
+        [
+          {
+            "re": 0.13031167282892087,
+            "im": 0.39093501848676226
+          },
+          {
+            "re": 0.06284186886676627,
+            "im": 0.1885256066002986
+          },
+          {
+            "re": -0.08347477738430294,
+            "im": 0.8852850591528391
+          }
+        ]
+      ],
+      "tolerance": {
+        "relative": 5e-12,
+        "absolute": 1e-12,
+        "rationale": "Double-precision dense eigensolver comparison; covers cross-library rounding without accepting eigenvalue or Hermiticity errors.",
+        "hermitian_relative": 1e-13
+      }
+    },
+    {
+      "name": "complex_hermitian_large_scale_1e100",
+      "matrix": [
+        [
+          1e+100,
+          {
+            "re": 2e+100,
+            "im": -1.5000000000000001e+100
+          },
+          {
+            "re": 0.0,
+            "im": -5e+99
+          }
+        ],
+        [
+          {
+            "re": 2e+100,
+            "im": 1.5000000000000001e+100
+          },
+          -2e+100,
+          {
+            "re": 1e+100,
+            "im": 2.5e+99
+          }
+        ],
+        [
+          {
+            "re": 0.0,
+            "im": 5e+99
+          },
+          {
+            "re": 1e+100,
+            "im": -2.5e+99
+          },
+          3.0000000000000002e+100
+        ]
+      ],
+      "eigenvalues": [
+        -3.523549710733794e+100,
+        1.908898330741535e+100,
+        3.614651379992263e+100
+      ],
+      "eigenvectors": [
+        [
+          0.4784400547623728,
+          0.7582389402240747,
+          -0.4429094981221898
+        ],
+        [
+          {
+            "re": -0.7099750861582469,
+            "im": -0.5004782379702181
+          },
+          {
+            "re": 0.3283734604063844,
+            "im": 0.1617744347670317
+          },
+          {
+            "re": -0.20477089534034343,
+            "im": -0.2636772525851893
+          }
+        ],
+        [
+          {
+            "re": 0.12801230659386903,
+            "im": 0.012840315896059357
+          },
+          {
+            "re": -0.3380226421510263,
+            "im": -0.42049293178085106
+          },
+          {
+            "re": -0.44039632431972703,
+            "im": -0.7059925218367855
+          }
+        ]
+      ],
+      "tolerance": {
+        "relative": 5e-12,
+        "absolute": 1e-12,
+        "rationale": "Double-precision dense eigensolver comparison; covers cross-library rounding without accepting eigenvalue or Hermiticity errors.",
+        "hermitian_relative": 1e-13
+      }
+    }
+  ]
+}

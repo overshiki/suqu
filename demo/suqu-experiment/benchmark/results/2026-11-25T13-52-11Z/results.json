@@ -1,0 +1,491 @@
+{
+  "generated_utc": "2026-11-25T13:57:56+00:00",
+  "repeats": 3,
+  "budget_s": null,
+  "total_elapsed_s": 344.6813201199984,
+  "quick": false,
+  "machine": {
+    "machine": "x86_64",
+    "platform": "Linux-6.8.0-149-generic-x86_64-with-glibc2.35",
+    "processor": "x86_64",
+    "nproc": 16,
+    "python": "3.13.5",
+    "numpy": "2.3.4",
+    "engine_sha256_16": "da3f61a0a65a6754",
+    "peak_rss_kb": 76572
+  },
+  "benches": {
+    "experiment types (1 transmon, 3 levels)": [
+      {
+        "label": "Rabi (9 amplitudes)",
+        "context": {
+          "n_cases": 9,
+          "n_times": 201,
+          "total_points": 1809
+        },
+        "wall_s": 0.27934961300343275,
+        "engine_s": 0.2430089600093197,
+        "stdev_s": 0.0010654393693229017,
+        "repeats": 3,
+        "per_case_s": 0.031038845889270306,
+        "per_1000_points_s": 0.1544221188520911
+      },
+      {
+        "label": "Ramsey (13 delays)",
+        "context": {
+          "n_cases": 13
+        },
+        "wall_s": 1.2458167690201662,
+        "engine_s": 1.1163560150016565,
+        "stdev_s": 0.03781991363563919,
+        "repeats": 3,
+        "per_case_s": 0.0958320591553974,
+        "per_1000_points_s": null
+      },
+      {
+        "label": "T1 (13 delays, Lindblad)",
+        "context": {
+          "n_cases": 13
+        },
+        "wall_s": 0.8224034849845339,
+        "engine_s": 0.7955593500228133,
+        "stdev_s": 0.018704806517313346,
+        "repeats": 3,
+        "per_case_s": 0.06326180653727184,
+        "per_1000_points_s": null
+      },
+      {
+        "label": "Echo (13 delays, 1 pi)",
+        "context": {
+          "n_cases": 13
+        },
+        "wall_s": 0.1829913309775293,
+        "engine_s": 0.15536647598491982,
+        "stdev_s": 0.004551784831639114,
+        "repeats": 3,
+        "per_case_s": 0.014076256229040714,
+        "per_1000_points_s": null
+      },
+      {
+        "label": "CPMG (13 delays, 3 pi)",
+        "context": {
+          "n_cases": 13
+        },
+        "wall_s": 0.19344311000895686,
+        "engine_s": 0.16357170598348603,
+        "stdev_s": 0.0035880093913427773,
+        "repeats": 3,
+        "per_case_s": 0.01488023923145822,
+        "per_1000_points_s": null
+      },
+      {
+        "label": "Spectroscopy (21 frequencies)",
+        "context": {
+          "n_cases": 21
+        },
+        "wall_s": 0.3373937960132025,
+        "engine_s": 0.2785903610056266,
+        "stdev_s": 0.004282064697347716,
+        "repeats": 3,
+        "per_case_s": 0.01606637123872393,
+        "per_1000_points_s": null
+      }
+    ],
+    "sweep size (Rabi amplitudes, one engine call)": [
+      {
+        "label": "5 amplitudes",
+        "context": {
+          "n_cases": 5,
+          "n_times": 201,
+          "total_points": 1005
+        },
+        "wall_s": 0.16714410699205473,
+        "engine_s": 0.14431006598169915,
+        "stdev_s": 0.0016955507182974474,
+        "repeats": 3,
+        "per_case_s": 0.03342882139841095,
+        "per_1000_points_s": 0.16631254427070125
+      },
+      {
+        "label": "11 amplitudes",
+        "context": {
+          "n_cases": 11,
+          "n_times": 201,
+          "total_points": 2211
+        },
+        "wall_s": 0.3475610220048111,
+        "engine_s": 0.29701643899898045,
+        "stdev_s": 0.039098185958099815,
+        "repeats": 3,
+        "per_case_s": 0.03159645654589192,
+        "per_1000_points_s": 0.15719630122334288
+      },
+      {
+        "label": "21 amplitudes",
+        "context": {
+          "n_cases": 21,
+          "n_times": 201,
+          "total_points": 4221
+        },
+        "wall_s": 0.6164730100135785,
+        "engine_s": 0.5443536390084773,
+        "stdev_s": 0.03150817049035416,
+        "repeats": 3,
+        "per_case_s": 0.02935585761969421,
+        "per_1000_points_s": 0.1460490428840508
+      },
+      {
+        "label": "41 amplitudes",
+        "context": {
+          "n_cases": 41,
+          "n_times": 201,
+          "total_points": 8241
+        },
+        "wall_s": 1.3303451419924386,
+        "engine_s": 1.160488941008225,
+        "stdev_s": 0.04803786979759075,
+        "repeats": 3,
+        "per_case_s": 0.03244744248762045,
+        "per_1000_points_s": 0.16143006212746494
+      },
+      {
+        "label": "81 amplitudes",
+        "context": {
+          "n_cases": 81,
+          "n_times": 201,
+          "total_points": 16281
+        },
+        "wall_s": 2.4560161029803567,
+        "engine_s": 2.1483885000052396,
+        "stdev_s": 0.0484599486858045,
+        "repeats": 3,
+        "per_case_s": 0.030321186456547612,
+        "per_1000_points_s": 0.15085167391317222
+      }
+    ],
+    "output resolution (dt, 9 Rabi amplitudes)": [
+      {
+        "label": "dt=20 ns (6 pts)",
+        "context": {
+          "n_cases": 9,
+          "n_times": 6,
+          "total_points": 54
+        },
+        "wall_s": 0.023225241020554677,
+        "engine_s": 0.013810637028655037,
+        "stdev_s": 0.0025290669312479563,
+        "repeats": 3,
+        "per_case_s": 0.0025805823356171865,
+        "per_1000_points_s": 0.43009705593619774
+      },
+      {
+        "label": "dt=10 ns (11 pts)",
+        "context": {
+          "n_cases": 9,
+          "n_times": 11,
+          "total_points": 99
+        },
+        "wall_s": 0.025892425008350983,
+        "engine_s": 0.015204241004539654,
+        "stdev_s": 0.00028689186889752273,
+        "repeats": 3,
+        "per_case_s": 0.002876936112038998,
+        "per_1000_points_s": 0.2615396465489998
+      },
+      {
+        "label": "dt=5 ns (21 pts)",
+        "context": {
+          "n_cases": 9,
+          "n_times": 21,
+          "total_points": 189
+        },
+        "wall_s": 0.04107427300186828,
+        "engine_s": 0.030349354026839137,
+        "stdev_s": 0.007090309322499278,
+        "repeats": 3,
+        "per_case_s": 0.004563808111318697,
+        "per_1000_points_s": 0.21732419577708084
+      },
+      {
+        "label": "dt=2 ns (51 pts)",
+        "context": {
+          "n_cases": 9,
+          "n_times": 51,
+          "total_points": 459
+        },
+        "wall_s": 0.07544896000763401,
+        "engine_s": 0.06121551201795228,
+        "stdev_s": 0.0013189231974982628,
+        "repeats": 3,
+        "per_case_s": 0.008383217778626002,
+        "per_1000_points_s": 0.1643768191887451
+      },
+      {
+        "label": "dt=1 ns (101 pts)",
+        "context": {
+          "n_cases": 9,
+          "n_times": 101,
+          "total_points": 909
+        },
+        "wall_s": 0.14607850898755714,
+        "engine_s": 0.12625765401753597,
+        "stdev_s": 0.0038718224910308787,
+        "repeats": 3,
+        "per_case_s": 0.016230945443061903,
+        "per_1000_points_s": 0.16070243012932578
+      },
+      {
+        "label": "dt=0.5 ns (201 pts)",
+        "context": {
+          "n_cases": 9,
+          "n_times": 201,
+          "total_points": 1809
+        },
+        "wall_s": 0.2815272719890345,
+        "engine_s": 0.24649494199547917,
+        "stdev_s": 0.012652796047172227,
+        "repeats": 3,
+        "per_case_s": 0.03128080799878161,
+        "per_1000_points_s": 0.15562591044169954
+      },
+      {
+        "label": "dt=0.25 ns (401 pts)",
+        "context": {
+          "n_cases": 9,
+          "n_times": 401,
+          "total_points": 3609
+        },
+        "wall_s": 0.5718830559926573,
+        "engine_s": 0.5139511080051307,
+        "stdev_s": 0.027764604735421423,
+        "repeats": 3,
+        "per_case_s": 0.06354256177696192,
+        "per_1000_points_s": 0.1584602538078851
+      }
+    ],
+    "Hilbert size (transmon levels, 9 Rabi amplitudes)": [
+      {
+        "label": "2 levels (dim 2)",
+        "context": {
+          "n_cases": 9,
+          "n_times": 201,
+          "dim": 2,
+          "total_points": 1809
+        },
+        "wall_s": 0.25840129400603473,
+        "engine_s": 0.2248284459928982,
+        "stdev_s": 0.012361796341909299,
+        "repeats": 3,
+        "per_case_s": 0.028711254889559414,
+        "per_1000_points_s": 0.14284206412716127
+      },
+      {
+        "label": "3 levels (dim 3)",
+        "context": {
+          "n_cases": 9,
+          "n_times": 201,
+          "dim": 3,
+          "total_points": 1809
+        },
+        "wall_s": 0.2845032830082346,
+        "engine_s": 0.24656177399447188,
+        "stdev_s": 0.0021674734886976575,
+        "repeats": 3,
+        "per_case_s": 0.03161147588980384,
+        "per_1000_points_s": 0.1572710243273823
+      },
+      {
+        "label": "5 levels (dim 5)",
+        "context": {
+          "n_cases": 9,
+          "n_times": 201,
+          "dim": 5,
+          "total_points": 1809
+        },
+        "wall_s": 0.4021880860091187,
+        "engine_s": 0.35492848200374283,
+        "stdev_s": 0.028795039220388004,
+        "repeats": 3,
+        "per_case_s": 0.0446875651121243,
+        "per_1000_points_s": 0.2223261945876831
+      },
+      {
+        "label": "8 levels (dim 8)",
+        "context": {
+          "n_cases": 9,
+          "n_times": 201,
+          "dim": 8,
+          "total_points": 1809
+        },
+        "wall_s": 0.5970049900060985,
+        "engine_s": 0.5335133430198766,
+        "stdev_s": 0.013888684551737564,
+        "repeats": 3,
+        "per_case_s": 0.06633388777845539,
+        "per_1000_points_s": 0.33001934218137013
+      },
+      {
+        "label": "12 levels (dim 12)",
+        "context": {
+          "n_cases": 9,
+          "n_times": 201,
+          "dim": 12,
+          "total_points": 1809
+        },
+        "wall_s": 1.103483048005728,
+        "engine_s": 1.0002138339914382,
+        "stdev_s": 0.08707008647022146,
+        "repeats": 3,
+        "per_case_s": 0.12260922755619201,
+        "per_1000_points_s": 0.6099961569959802
+      },
+      {
+        "label": "16 levels (dim 16)",
+        "context": {
+          "n_cases": 9,
+          "n_times": 201,
+          "dim": 16,
+          "total_points": 1809
+        },
+        "wall_s": 1.6290583100053482,
+        "engine_s": 1.4789863829792012,
+        "stdev_s": 0.061275807992071746,
+        "repeats": 3,
+        "per_case_s": 0.18100647888948312,
+        "per_1000_points_s": 0.9005297457188216
+      }
+    ],
+    "closed vs open system (13 delays, dim 3)": [
+      {
+        "label": "ket evolution (no collapse)",
+        "context": {
+          "n_cases": 13
+        },
+        "wall_s": 0.08411635798984207,
+        "engine_s": 0.06645564301288687,
+        "stdev_s": 0.004310396388321558,
+        "repeats": 3,
+        "per_case_s": 0.006470489076141698,
+        "per_1000_points_s": null
+      },
+      {
+        "label": "density matrix (collapse ops)",
+        "context": {
+          "n_cases": 13
+        },
+        "wall_s": 0.3914497299992945,
+        "engine_s": 0.3661055429838598,
+        "stdev_s": 0.045572744926163256,
+        "repeats": 3,
+        "per_case_s": 0.030111517692253422,
+        "per_1000_points_s": null
+      }
+    ],
+    "frame choice (same pi-pulse, 2 levels)": [
+      {
+        "label": "rotating frame",
+        "context": {
+          "n_cases": 1
+        },
+        "wall_s": 0.026077858987264335,
+        "engine_s": 0.022638647002168,
+        "stdev_s": 0.009150431168225495,
+        "repeats": 3,
+        "per_case_s": 0.026077858987264335,
+        "per_1000_points_s": null
+      },
+      {
+        "label": "lab frame (dt=0.01 ns)",
+        "context": {
+          "n_cases": 1
+        },
+        "wall_s": 0.5509913050045725,
+        "engine_s": 0.50086967999232,
+        "stdev_s": 0.02065109923528095,
+        "repeats": 3,
+        "per_case_s": 0.5509913050045725,
+        "per_1000_points_s": null
+      }
+    ],
+    "shot averaging (quasi-static noise, 13 delays)": [
+      {
+        "label": "1 shot(s)",
+        "context": {
+          "n_cases": 13,
+          "shots": 1
+        },
+        "wall_s": 0.07158772202092223,
+        "engine_s": 0.0556028239952866,
+        "stdev_s": 0.01135845861808898,
+        "repeats": 3,
+        "per_case_s": 0.005506747847763249,
+        "per_1000_points_s": null
+      },
+      {
+        "label": "10 shot(s)",
+        "context": {
+          "n_cases": 13,
+          "shots": 10
+        },
+        "wall_s": 0.7718562289956026,
+        "engine_s": 0.5938088230032008,
+        "stdev_s": 0.0382564899074659,
+        "repeats": 3,
+        "per_case_s": 0.059373556076584816,
+        "per_1000_points_s": null
+      },
+      {
+        "label": "50 shot(s)",
+        "context": {
+          "n_cases": 13,
+          "shots": 50
+        },
+        "wall_s": 3.8810642690223176,
+        "engine_s": 2.948602656892035,
+        "stdev_s": 0.17565496458885088,
+        "repeats": 3,
+        "per_case_s": 0.29854340530940904,
+        "per_1000_points_s": null
+      },
+      {
+        "label": "200 shot(s)",
+        "context": {
+          "n_cases": 13,
+          "shots": 200
+        },
+        "wall_s": 16.03684986801818,
+        "engine_s": 12.163291867123917,
+        "stdev_s": 1.3191598608302793,
+        "repeats": 3,
+        "per_case_s": 1.2336038360013986,
+        "per_1000_points_s": null
+      }
+    ],
+    "deliverable notebooks (executed end to end)": [
+      {
+        "label": "01_rabi.ipynb",
+        "context": {
+          "n_cases": 1
+        },
+        "wall_s": 8.240583309991052,
+        "engine_s": 0.0,
+        "stdev_s": 0.7359353647735497,
+        "repeats": 3,
+        "per_case_s": 8.240583309991052,
+        "per_1000_points_s": null
+      },
+      {
+        "label": "02_ramsey_t2.ipynb",
+        "context": {
+          "n_cases": 1
+        },
+        "wall_s": 41.35710179799935,
+        "engine_s": 0.0,
+        "stdev_s": 0.7047033446660117,
+        "repeats": 3,
+        "per_case_s": 41.35710179799935,
+        "per_1000_points_s": null
+      }
+    ]
+  }
+}

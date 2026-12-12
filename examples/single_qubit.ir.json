@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "operations": [
+    { "op": "diagonalize", "matrix": [ [ 1.521334253617467 ] ], "index": 0 },
+    {
+      "op": "store_result",
+      "label": "ec_eigenvalues",
+      "operand": 0,
+      "index": 1
+    }
+  ]
+}

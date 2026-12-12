@@ -1,0 +1,10 @@
+{
+  "duration": 20.0,
+  "sample_dt": 0.1,
+  "shape": "cosine",
+  "peak_amp": 0.05,
+  "f01_ghz": 4.762644,
+  "frame": "rotating",
+  "target_unitary": [[0, 1], [1, 0]],
+  "basis": [[1, 0, 0], [0, 1, 0]]
+}

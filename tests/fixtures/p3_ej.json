@@ -1,0 +1,816 @@
+{
+  "schema": "suqu.p3-ej-fixtures.v1",
+  "provenance": {
+    "uses_engine_output_as_reference": false,
+    "reference_class": "independent_numpy_scipy",
+    "method": "Direct NumPy evaluation of pysuqu's documented Ej(phi,r) expression",
+    "imports_pysuqu": false,
+    "imports_qutip": false,
+    "imports_qutip_test_stub": false,
+    "numpy_version": "2.2.6",
+    "scipy_version": "1.15.3",
+    "python_version": "3.10.12"
+  },
+  "cases": [
+    {
+      "name": "scalar_zero_flux_unit_ratio",
+      "kind": "ej_phi",
+      "ej0": {
+        "shape": "scalar",
+        "data": 80.0
+      },
+      "flux": {
+        "shape": "scalar",
+        "data": 0.0
+      },
+      "ratio": {
+        "shape": "scalar",
+        "data": 1.0
+      },
+      "expected": {
+        "shape": "scalar",
+        "data": 80.0
+      },
+      "tolerance": {
+        "relative": 3e-14,
+        "absolute": 3e-14,
+        "rationale": "Elementary NumPy/OCaml floating-point functions; allow only last-bit differences."
+      }
+    },
+    {
+      "name": "scalar_asymmetric_junction",
+      "kind": "ej_phi",
+      "ej0": {
+        "shape": "scalar",
+        "data": 80.0
+      },
+      "flux": {
+        "shape": "scalar",
+        "data": 0.125
+      },
+      "ratio": {
+        "shape": "scalar",
+        "data": 1.2
+      },
+      "expected": {
+        "shape": "scalar",
+        "data": 73.96274492041427
+      },
+      "tolerance": {
+        "relative": 3e-14,
+        "absolute": 3e-14,
+        "rationale": "Elementary NumPy/OCaml floating-point functions; allow only last-bit differences."
+      }
+    },
+    {
+      "name": "scalar_half_flux_asymmetric",
+      "kind": "ej_phi",
+      "ej0": {
+        "shape": "scalar",
+        "data": 80.0
+      },
+      "flux": {
+        "shape": "scalar",
+        "data": 0.5
+      },
+      "ratio": {
+        "shape": "scalar",
+        "data": 1.2
+      },
+      "expected": {
+        "shape": "scalar",
+        "data": 7.272727272727272
+      },
+      "tolerance": {
+        "relative": 3e-14,
+        "absolute": 3e-14,
+        "rationale": "Elementary NumPy/OCaml floating-point functions; allow only last-bit differences."
+      }
+    },
+    {
+      "name": "scalar_negative_flux_asymmetric",
+      "kind": "ej_phi",
+      "ej0": {
+        "shape": "scalar",
+        "data": 80.0
+      },
+      "flux": {
+        "shape": "scalar",
+        "data": -0.375
+      },
+      "ratio": {
+        "shape": "scalar",
+        "data": 1.35
+      },
+      "expected": {
+        "shape": "scalar",
+        "data": 32.533563324909984
+      },
+      "tolerance": {
+        "relative": 3e-14,
+        "absolute": 3e-14,
+        "rationale": "Elementary NumPy/OCaml floating-point functions; allow only last-bit differences."
+      }
+    },
+    {
+      "name": "scalar_singular_ratio_is_nan",
+      "kind": "ej_phi",
+      "ej0": {
+        "shape": "scalar",
+        "data": 80.0
+      },
+      "flux": {
+        "shape": "scalar",
+        "data": 0.0
+      },
+      "ratio": {
+        "shape": "scalar",
+        "data": -1.0
+      },
+      "expected": {
+        "shape": "scalar",
+        "data": NaN
+      },
+      "tolerance": {
+        "relative": 3e-14,
+        "absolute": 3e-14,
+        "rationale": "Elementary NumPy/OCaml floating-point functions; allow only last-bit differences."
+      }
+    },
+    {
+      "name": "vector_flux_and_asymmetry",
+      "kind": "ej_phi",
+      "ej0": {
+        "shape": "vector",
+        "data": [
+          80.0,
+          60.0
+        ]
+      },
+      "flux": {
+        "shape": "vector",
+        "data": [
+          0.0,
+          0.125
+        ]
+      },
+      "ratio": {
+        "shape": "vector",
+        "data": [
+          1.0,
+          1.2
+        ]
+      },
+      "expected": {
+        "shape": "vector",
+        "data": [
+          80.0,
+          55.472058690310696
+        ]
+      },
+      "tolerance": {
+        "relative": 3e-14,
+        "absolute": 3e-14,
+        "rationale": "Elementary NumPy/OCaml floating-point functions; allow only last-bit differences."
+      }
+    },
+    {
+      "name": "vector_flux_scalar_ratio",
+      "kind": "ej_phi",
+      "ej0": {
+        "shape": "scalar",
+        "data": 80.0
+      },
+      "flux": {
+        "shape": "vector",
+        "data": [
+          0.125,
+          0.25
+        ]
+      },
+      "ratio": {
+        "shape": "scalar",
+        "data": 1.2
+      },
+      "expected": {
+        "shape": "vector",
+        "data": [
+          73.96274492041427,
+          56.80181582477567
+        ]
+      },
+      "tolerance": {
+        "relative": 3e-14,
+        "absolute": 3e-14,
+        "rationale": "Elementary NumPy/OCaml floating-point functions; allow only last-bit differences."
+      }
+    },
+    {
+      "name": "scalar_flux_vector_ratio",
+      "kind": "ej_phi",
+      "ej0": {
+        "shape": "vector",
+        "data": [
+          80.0,
+          60.0
+        ]
+      },
+      "flux": {
+        "shape": "scalar",
+        "data": 0.0
+      },
+      "ratio": {
+        "shape": "vector",
+        "data": [
+          1.0,
+          1.2
+        ]
+      },
+      "expected": {
+        "shape": "vector",
+        "data": [
+          80.0,
+          60.0
+        ]
+      },
+      "tolerance": {
+        "relative": 3e-14,
+        "absolute": 3e-14,
+        "rationale": "Elementary NumPy/OCaml floating-point functions; allow only last-bit differences."
+      }
+    },
+    {
+      "name": "empty_vector",
+      "kind": "ej_phi",
+      "ej0": {
+        "shape": "vector",
+        "data": []
+      },
+      "flux": {
+        "shape": "vector",
+        "data": []
+      },
+      "ratio": {
+        "shape": "vector",
+        "data": []
+      },
+      "expected": {
+        "shape": "vector",
+        "data": []
+      },
+      "tolerance": {
+        "relative": 3e-14,
+        "absolute": 3e-14,
+        "rationale": "Elementary NumPy/OCaml floating-point functions; allow only last-bit differences."
+      }
+    },
+    {
+      "name": "matrix_elementwise_asymmetry",
+      "kind": "ej_phi",
+      "ej0": {
+        "shape": "matrix",
+        "data": [
+          [
+            80.0,
+            0.0
+          ],
+          [
+            0.0,
+            60.0
+          ]
+        ]
+      },
+      "flux": {
+        "shape": "matrix",
+        "data": [
+          [
+            0.0,
+            0.1
+          ],
+          [
+            0.125,
+            0.25
+          ]
+        ]
+      },
+      "ratio": {
+        "shape": "matrix",
+        "data": [
+          [
+            1.0,
+            1.1
+          ],
+          [
+            1.2,
+            1.3
+          ]
+        ]
+      },
+      "expected": {
+        "shape": "matrix",
+        "data": [
+          [
+            80.0,
+            0.0
+          ],
+          [
+            0.0,
+            42.78578991353928
+          ]
+        ]
+      },
+      "tolerance": {
+        "relative": 3e-14,
+        "absolute": 3e-14,
+        "rationale": "Elementary NumPy/OCaml floating-point functions; allow only last-bit differences."
+      }
+    },
+    {
+      "name": "matrix_scalar_ratio",
+      "kind": "ej_phi",
+      "ej0": {
+        "shape": "matrix",
+        "data": [
+          [
+            80.0,
+            0.0
+          ],
+          [
+            0.0,
+            60.0
+          ]
+        ]
+      },
+      "flux": {
+        "shape": "matrix",
+        "data": [
+          [
+            0.0,
+            0.125
+          ],
+          [
+            0.25,
+            0.5
+          ]
+        ]
+      },
+      "ratio": {
+        "shape": "scalar",
+        "data": 1.2
+      },
+      "expected": {
+        "shape": "matrix",
+        "data": [
+          [
+            80.0,
+            0.0
+          ],
+          [
+            0.0,
+            5.454545454545454
+          ]
+        ]
+      },
+      "tolerance": {
+        "relative": 3e-14,
+        "absolute": 3e-14,
+        "rationale": "Elementary NumPy/OCaml floating-point functions; allow only last-bit differences."
+      }
+    },
+    {
+      "name": "empty_matrix",
+      "kind": "ej_phi",
+      "ej0": {
+        "shape": "matrix",
+        "data": []
+      },
+      "flux": {
+        "shape": "matrix",
+        "data": []
+      },
+      "ratio": {
+        "shape": "matrix",
+        "data": []
+      },
+      "expected": {
+        "shape": "matrix",
+        "data": []
+      },
+      "tolerance": {
+        "relative": 3e-14,
+        "absolute": 3e-14,
+        "rationale": "Elementary NumPy/OCaml floating-point functions; allow only last-bit differences."
+      }
+    },
+    {
+      "name": "scalar_flux_vector_ratio_broadcast_over_matrix",
+      "kind": "ej_phi",
+      "ej0": {
+        "shape": "matrix",
+        "data": [
+          [
+            80.0,
+            0.0
+          ],
+          [
+            0.0,
+            60.0
+          ]
+        ]
+      },
+      "flux": {
+        "shape": "scalar",
+        "data": 0.0
+      },
+      "ratio": {
+        "shape": "vector",
+        "data": [
+          1.0,
+          1.2
+        ]
+      },
+      "expected": {
+        "shape": "matrix",
+        "data": [
+          [
+            80.0,
+            0.0
+          ],
+          [
+            0.0,
+            60.0
+          ]
+        ]
+      },
+      "tolerance": {
+        "relative": 3e-14,
+        "absolute": 3e-14,
+        "rationale": "Elementary NumPy/OCaml floating-point functions; allow only last-bit differences."
+      }
+    },
+    {
+      "name": "single_node_scalar_flux_and_ratio",
+      "kind": "ej_from_spec",
+      "spec": {
+        "structure_index": [
+          1
+        ],
+        "capacitance": [
+          [
+            8e-14
+          ]
+        ],
+        "inductance": [
+          [
+            1.2e-09
+          ]
+        ],
+        "resistance": [
+          [
+            1000.0
+          ]
+        ],
+        "flux": [
+          [
+            0.125
+          ]
+        ],
+        "trunc_ener_level": [
+          3
+        ],
+        "junc_ratio": [
+          [
+            1.2
+          ]
+        ]
+      },
+      "expected_flux": {
+        "shape": "vector",
+        "data": [
+          0.125
+        ]
+      },
+      "expected_ratio": {
+        "shape": "scalar",
+        "data": 1.2
+      },
+      "expected_ej0": {
+        "shape": "matrix",
+        "data": [
+          [
+            873.8112704245069
+          ]
+        ]
+      },
+      "expected": {
+        "shape": "matrix",
+        "data": [
+          [
+            807.8685012873867
+          ]
+        ]
+      },
+      "expected_shape_error": false,
+      "tolerance": {
+        "relative": 3e-14,
+        "absolute": 3e-14,
+        "rationale": "Elementary NumPy/OCaml floating-point functions; allow only last-bit differences."
+      }
+    },
+    {
+      "name": "mixed_node_empty_inputs",
+      "kind": "ej_from_spec",
+      "spec": {
+        "structure_index": [
+          1,
+          2,
+          1
+        ],
+        "capacitance": [
+          [
+            2.0,
+            -0.1,
+            -0.1,
+            -0.1
+          ],
+          [
+            -0.1,
+            2.0,
+            -0.1,
+            -0.1
+          ],
+          [
+            -0.1,
+            -0.1,
+            2.0,
+            -0.1
+          ],
+          [
+            -0.1,
+            -0.1,
+            -0.1,
+            2.0
+          ]
+        ],
+        "inductance": [
+          [
+            40.0,
+            90.0,
+            100.0,
+            100.0
+          ],
+          [
+            90.0,
+            45.0,
+            95.0,
+            100.0
+          ],
+          [
+            100.0,
+            95.0,
+            50.0,
+            100.0
+          ],
+          [
+            100.0,
+            100.0,
+            100.0,
+            55.0
+          ]
+        ],
+        "resistance": [
+          [
+            1e+20,
+            11.0,
+            1e+20,
+            1e+20
+          ],
+          [
+            11.0,
+            1e+20,
+            12.0,
+            1e+20
+          ],
+          [
+            1e+20,
+            12.0,
+            1e+20,
+            1e+20
+          ],
+          [
+            1e+20,
+            1e+20,
+            1e+20,
+            13.0
+          ]
+        ],
+        "flux": [
+          []
+        ],
+        "trunc_ener_level": [
+          2,
+          2,
+          2
+        ],
+        "junc_ratio": [
+          []
+        ]
+      },
+      "expected_flux": {
+        "shape": "vector",
+        "data": []
+      },
+      "expected_ratio": {
+        "shape": "vector",
+        "data": []
+      },
+      "expected_ej0": {
+        "shape": "matrix",
+        "data": [
+          [
+            8.738112704245069e-15,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            72817.60586870891,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            67216.25157111592
+          ]
+        ]
+      },
+      "expected": {
+        "shape": "vector",
+        "data": []
+      },
+      "expected_shape_error": true,
+      "tolerance": {
+        "relative": 3e-14,
+        "absolute": 3e-14,
+        "rationale": "Elementary NumPy/OCaml floating-point functions; allow only last-bit differences."
+      }
+    },
+    {
+      "name": "mixed_grounded_floating_projected_ej",
+      "kind": "ej_from_spec",
+      "spec": {
+        "structure_index": [
+          2,
+          1
+        ],
+        "capacitance": [
+          [
+            1.8,
+            -0.25,
+            -0.1
+          ],
+          [
+            -0.25,
+            1.6,
+            -0.15
+          ],
+          [
+            -0.1,
+            -0.15,
+            1.4
+          ]
+        ],
+        "inductance": [
+          [
+            40.0,
+            90.0,
+            100.0
+          ],
+          [
+            90.0,
+            45.0,
+            95.0
+          ],
+          [
+            100.0,
+            95.0,
+            50.0
+          ]
+        ],
+        "resistance": [
+          [
+            1e+20,
+            11.0,
+            1e+20
+          ],
+          [
+            11.0,
+            1e+20,
+            12.0
+          ],
+          [
+            1e+20,
+            12.0,
+            13.0
+          ]
+        ],
+        "flux": [
+          [
+            0.0,
+            0.17,
+            0.0
+          ],
+          [
+            0.17,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.09
+          ]
+        ],
+        "trunc_ener_level": [
+          2,
+          2
+        ],
+        "junc_ratio": [
+          [
+            1.0,
+            1.15,
+            0.0
+          ],
+          [
+            1.15,
+            1.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            1.05
+          ]
+        ]
+      },
+      "expected_flux": {
+        "shape": "matrix",
+        "data": [
+          [
+            0.17,
+            0.0
+          ],
+          [
+            0.0,
+            0.09
+          ]
+        ]
+      },
+      "expected_ratio": {
+        "shape": "matrix",
+        "data": [
+          [
+            1.15,
+            0.0
+          ],
+          [
+            0.0,
+            1.05
+          ]
+        ]
+      },
+      "expected_ej0": {
+        "shape": "matrix",
+        "data": [
+          [
+            79437.38822040972,
+            0.0
+          ],
+          [
+            0.0,
+            67216.25157111592
+          ]
+        ]
+      },
+      "expected": {
+        "shape": "matrix",
+        "data": [
+          [
+            68433.2752546716,
+            0.0
+          ],
+          [
+            0.0,
+            64548.962453905166
+          ]
+        ]
+      },
+      "expected_shape_error": false,
+      "tolerance": {
+        "relative": 3e-14,
+        "absolute": 3e-14,
+        "rationale": "Elementary NumPy/OCaml floating-point functions; allow only last-bit differences."
+      }
+    }
+  ]
+}

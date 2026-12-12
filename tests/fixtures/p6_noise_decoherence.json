@@ -1,0 +1,73 @@
+{
+  "schema": "suqu.p6-noise-decoherence-fixtures.v1",
+  "provenance": {
+    "imports_qutip_test_stub": false,
+    "reference_class": "independent_numpy_scipy",
+    "method": "Direct evaluation of documented Z/XY/R noise-decoherence rate formulas; spot-checked against pysuqu analyzers in development",
+    "imports_pysuqu": false,
+    "imports_qutip": false,
+    "uses_engine_output_as_reference": false,
+    "numpy_version": "2.2.6",
+    "scipy_version": "1.15.3",
+    "python_version": "3.10.12"
+  },
+  "constants": {
+    "Phi0": 2.0678338484619295e-15
+  },
+  "z": {
+    "case": {
+      "white_noise": 1e-20,
+      "white_ref_freq": 5000000000.0,
+      "sensitivity": 1000000000.0,
+      "couple_term": 1e-12
+    },
+    "expected_tphi1": 5.0000082826014084e+25
+  },
+  "helpers": {
+    "nbar": {
+      "temperature": 0.05,
+      "freq": 6500000000.0,
+      "expected": 0.0019555920098508596
+    },
+    "t2sii": {
+      "temperature": 0.1,
+      "freq": 5000000000.0,
+      "resistance": 50.0,
+      "expected": 3.64371012457872e-26
+    },
+    "sii_d2s": {
+      "double_sided": 1e-20,
+      "freq": 5000000000.0,
+      "resistance": 50.0,
+      "expected": 1.9999966869649248e-20
+    }
+  },
+  "xy": {
+    "case": {
+      "white_noise_temperature": 0.05,
+      "qubit_freq": 5000000000.0,
+      "ej": 15000000000.0,
+      "ec": 200000000.0,
+      "couple_term": 2e-15,
+      "couple_type": "induc",
+      "line_impedance": 50.0
+    },
+    "expected": {
+      "gamma_up": 373325996315.55524,
+      "gamma_down_noise": 45328674213579.1,
+      "t1_noise": 2.1880880386138903e-14
+    }
+  },
+  "r": {
+    "case": {
+      "nbar": 0.1,
+      "kappa": 6000000.0,
+      "chi": 1000000.0
+    },
+    "expected_tphi": 1.529051987767584e-05
+  },
+  "tolerance": {
+    "relative": 1e-09,
+    "absolute": 1e-30
+  }
+}

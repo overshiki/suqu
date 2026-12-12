@@ -1,0 +1,486 @@
+{
+  "schema": "suqu.p1-fixtures.v1",
+  "provenance": {
+    "imports_qutip_test_stub": false,
+    "uses_engine_output_as_reference": false,
+    "reference_class": "independent_numpy_scipy",
+    "method": "Independent NumPy/SciPy evaluation of documented equations",
+    "imports_pysuqu": false,
+    "imports_qutip": false,
+    "numpy_version": "2.2.6",
+    "scipy_version": "1.15.3",
+    "python_version": "3.10.12"
+  },
+  "physical_constants": {
+    "e_charge_C": 1.602176634e-19,
+    "hbar_J_s": 1.0545718176461565e-34,
+    "pi": 3.141592653589793
+  },
+  "energy_units": "2*pi*GHz",
+  "tolerance": {
+    "relative": 2e-12,
+    "absolute": 1e-30,
+    "rationale": "Permit small matrix-operation rounding differences, not unit or formula changes."
+  },
+  "compiler_integration": {
+    "name": "suquc_mixed_grounded_floating_to_complex_engine",
+    "circuit": {
+      "structure_index": [
+        2,
+        1
+      ],
+      "capacitance": [
+        [
+          1.8,
+          -0.25,
+          -0.1
+        ],
+        [
+          -0.25,
+          1.6,
+          -0.15
+        ],
+        [
+          -0.1,
+          -0.15,
+          1.4
+        ]
+      ],
+      "inductance": [
+        [
+          40.0,
+          90.0,
+          100.0
+        ],
+        [
+          90.0,
+          45.0,
+          95.0
+        ],
+        [
+          100.0,
+          95.0,
+          50.0
+        ]
+      ],
+      "resistance": [
+        [
+          1e+20,
+          11.0,
+          1e+20
+        ],
+        [
+          11.0,
+          1e+20,
+          12.0
+        ],
+        [
+          1e+20,
+          12.0,
+          13.0
+        ]
+      ],
+      "flux": [
+        [
+          0.0,
+          0.17,
+          0.0
+        ],
+        [
+          0.17,
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.09
+        ]
+      ],
+      "trunc_ener_level": [
+        2,
+        2
+      ],
+      "junc_ratio": [
+        [
+          1.0,
+          1.15,
+          0.0
+        ],
+        [
+          1.15,
+          1.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0,
+          1.05
+        ]
+      ]
+    },
+    "expected_ec": [
+      [
+        2.290042259145109e-13,
+        7.075973272639379e-15
+      ],
+      [
+        7.075973272639378e-15,
+        1.0790859240775057e-13
+      ]
+    ],
+    "expected_eigenvalues": [
+      1.0749652471770342e-13,
+      2.2941629360455806e-13
+    ],
+    "result_label": "ec_eigenvalues",
+    "tolerance": {
+      "relative": 2e-12,
+      "absolute": 1e-30,
+      "rationale": "Permit small matrix-operation rounding differences, not unit or formula changes."
+    }
+  },
+  "cases": [
+    {
+      "name": "single_grounded_80fF_1p2nH_1kOhm",
+      "kind": "circuit_matrices",
+      "structure_index": [
+        1
+      ],
+      "input": {
+        "capacitance": [
+          [
+            8e-14
+          ]
+        ],
+        "inductance": [
+          [
+            1.2e-09
+          ]
+        ],
+        "resistance": [
+          [
+            1000.0
+          ]
+        ]
+      },
+      "expected": {
+        "maxwell_capac": [
+          [
+            8e-14
+          ]
+        ],
+        "maxwell_induc": [
+          [
+            833333333.3333334
+          ]
+        ],
+        "ec": [
+          [
+            1.521334253617467
+          ]
+        ],
+        "el": [
+          [
+            855.882479630763
+          ]
+        ],
+        "ej0": [
+          [
+            873.8112704245069
+          ]
+        ]
+      },
+      "tolerance": {
+        "relative": 2e-12,
+        "absolute": 1e-30,
+        "rationale": "Permit small matrix-operation rounding differences, not unit or formula changes."
+      }
+    },
+    {
+      "name": "mixed_grounded_floating_python_shape_fixture",
+      "kind": "circuit_matrices",
+      "structure_index": [
+        2,
+        1
+      ],
+      "input": {
+        "capacitance": [
+          [
+            1.8,
+            -0.25,
+            -0.1
+          ],
+          [
+            -0.25,
+            1.6,
+            -0.15
+          ],
+          [
+            -0.1,
+            -0.15,
+            1.4
+          ]
+        ],
+        "inductance": [
+          [
+            40.0,
+            90.0,
+            100.0
+          ],
+          [
+            90.0,
+            45.0,
+            95.0
+          ],
+          [
+            100.0,
+            95.0,
+            50.0
+          ]
+        ],
+        "resistance": [
+          [
+            1e+20,
+            11.0,
+            1e+20
+          ],
+          [
+            11.0,
+            1e+20,
+            12.0
+          ],
+          [
+            1e+20,
+            12.0,
+            13.0
+          ]
+        ]
+      },
+      "expected": {
+        "maxwell_capac": [
+          [
+            1.45,
+            0.25,
+            0.1
+          ],
+          [
+            0.25,
+            1.2000000000000002,
+            0.15
+          ],
+          [
+            0.1,
+            0.15,
+            1.15
+          ]
+        ],
+        "maxwell_induc": [
+          [
+            0.04611111111111112,
+            -0.011111111111111112,
+            -0.01
+          ],
+          [
+            -0.011111111111111112,
+            0.043859649122807015,
+            -0.010526315789473684
+          ],
+          [
+            -0.01,
+            -0.010526315789473684,
+            0.04052631578947369
+          ]
+        ],
+        "ec": [
+          [
+            2.290042259145109e-13,
+            7.075973272639379e-15
+          ],
+          [
+            7.075973272639378e-15,
+            1.0790859240775057e-13
+          ]
+        ],
+        "el": [
+          [
+            2.8807202406519625e-08,
+            2.7027867777813573e-10
+          ],
+          [
+            2.7027867777813573e-10,
+            4.16229163778329e-08
+          ]
+        ],
+        "ej0": [
+          [
+            79437.38822040972,
+            0.0
+          ],
+          [
+            0.0,
+            67216.25157111592
+          ]
+        ]
+      },
+      "tolerance": {
+        "relative": 2e-12,
+        "absolute": 1e-30,
+        "rationale": "Permit small matrix-operation rounding differences, not unit or formula changes."
+      }
+    },
+    {
+      "name": "mixed_scalar_vector_matrix_projection",
+      "kind": "projection",
+      "structure_index": [
+        1,
+        2,
+        1
+      ],
+      "retain_nodes": [
+        0,
+        1,
+        3
+      ],
+      "matrix": [
+        [
+          0.11,
+          9.0,
+          8.0,
+          7.0
+        ],
+        [
+          6.0,
+          0.0,
+          0.22,
+          5.0
+        ],
+        [
+          4.0,
+          0.22,
+          3.0,
+          2.0
+        ],
+        [
+          1.0,
+          1.0,
+          1.0,
+          0.33
+        ]
+      ],
+      "scalar": 0.44,
+      "vector": [
+        1.1,
+        1.2,
+        1.3
+      ],
+      "expected": {
+        "matrix": [
+          [
+            0.11,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.22,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.33
+          ]
+        ],
+        "scalar_vector": [
+          0.44,
+          0.44,
+          0.44
+        ]
+      },
+      "tolerance": {
+        "relative": 2e-12,
+        "absolute": 1e-30,
+        "rationale": "Permit small matrix-operation rounding differences, not unit or formula changes."
+      }
+    },
+    {
+      "name": "capacitive_fractional_drive",
+      "kind": "drive_t1",
+      "qubit_frequency_ghz": 5.2,
+      "ec": [
+        [
+          1.382300767579509
+        ]
+      ],
+      "couple_type": "capac",
+      "couple_term": 2.5e-15,
+      "expected_t1_ns": 263.938582340713,
+      "tolerance": {
+        "relative": 2e-12,
+        "absolute": 1e-30,
+        "rationale": "Permit small matrix-operation rounding differences, not unit or formula changes."
+      }
+    },
+    {
+      "name": "inductive_fractional_drive",
+      "kind": "drive_t1",
+      "qubit_frequency_ghz": 5.2,
+      "ec": [
+        [
+          1.382300767579509
+        ]
+      ],
+      "couple_type": "induc",
+      "couple_term": 1.2e-14,
+      "expected_t1_ns": 3460689081.2329874,
+      "tolerance": {
+        "relative": 2e-12,
+        "absolute": 1e-30,
+        "rationale": "Permit small matrix-operation rounding differences, not unit or formula changes."
+      }
+    },
+    {
+      "name": "inducap_mixed_drive",
+      "kind": "drive_t1",
+      "qubit_frequency_ghz": 5.2,
+      "ec": [
+        [
+          1.382300767579509
+        ]
+      ],
+      "couple_type": "inducap",
+      "couple_term": [
+        1.2e-14,
+        2.5e-15
+      ],
+      "expected_t1_ns": 263.93856221074225,
+      "tolerance": {
+        "relative": 2e-12,
+        "absolute": 1e-30,
+        "rationale": "Permit small matrix-operation rounding differences, not unit or formula changes."
+      }
+    },
+    {
+      "name": "capacinduc_mixed_drive_reversed_order",
+      "kind": "drive_t1",
+      "qubit_frequency_ghz": 5.2,
+      "ec": [
+        [
+          1.382300767579509
+        ]
+      ],
+      "couple_type": "capacinduc",
+      "couple_term": [
+        2.5e-15,
+        1.2e-14
+      ],
+      "expected_t1_ns": 263.93856221074225,
+      "tolerance": {
+        "relative": 2e-12,
+        "absolute": 1e-30,
+        "rationale": "Permit small matrix-operation rounding differences, not unit or formula changes."
+      }
+    }
+  ]
+}

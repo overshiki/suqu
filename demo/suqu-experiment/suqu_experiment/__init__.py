@@ -1,0 +1,170 @@
+"""suqu-experiment: describe transmon calibration experiments, compile them to
+Suqu IR, run the Suqu engine, and post-process/plot the results.
+
+Quick start::
+
+    import suqu_experiment as sx
+
+    device = sx.Transmon(ec=sx.ghz(0.22), ej=sx.ghz(15.0), levels=3)
+    result = sx.Rabi(device, amplitudes=sx.linspace(0.05, 0.6, 25), duration=100.0).run()
+    result.plot()
+"""
+
+from . import results, units
+from .circuit import circuit_from_terms, compiler_hamiltonian
+from .device import Device, Transmon, TwoLevel, eigen_decomposition
+from .experiment import Echo, Experiment, Rabi, Ramsey, Spectroscopy, T1
+from .ir import Program, decode_complex
+from .results import (
+    fit_exponential,
+    fit_gaussian_decay,
+    fit_rabi_period,
+    fit_ramsey_frequency,
+    fit_sinusoid,
+    fit_t2_envelope,
+)
+from . import plotting
+from .plotting import (
+    plot_heatmap,
+    plot_populations,
+    plot_rabi,
+    plot_ramsey,
+    plot_spectroscopy,
+    plot_trace,
+)
+from .measure import (
+    MeasurementError,
+    expectation,
+    expectation_z,
+    populations,
+    trace_populations,
+)
+from .pulse import SHAPES, Envelope, Sequence
+from .readout import (
+    RNG_CLASS,
+    MeasurementRecord,
+    ReadoutConsistency,
+    ReadoutError,
+    ReadoutModel,
+    confused_probabilities,
+    make_rng,
+    measure,
+    measure_record,
+    post_measurement_density,
+)
+from .results import ExperimentResult, fit_sinusoid
+from .run import (
+    Engine,
+    EngineNotFound,
+    SuquEngineError,
+    SuquError,
+    SuquInvalidProgram,
+    SuquResult,
+)
+from .units import (
+    TWO_PI,
+    Frequency,
+    Time,
+    UnitMismatch,
+    angular_ghz_to_hz,
+    check_consistent,
+    check_seconds_used_by_mistake,
+    ghz,
+    hz,
+    mhz,
+    ns,
+    ns_per_period,
+    period_ns,
+    require_2pi_ghz,
+    require_ns,
+    require_plausible_ns,
+    s,
+    to_2pi_ghz,
+    to_ns,
+    us,
+)
+
+__version__ = "0.1.0"
+
+import numpy as _np
+
+#: Convenience sweep helper so callers never need a bare numpy import for the
+#: common case (``sx.linspace(0.05, 0.9, 25)``).
+linspace = _np.linspace
+
+__all__ = [
+    "Device",
+    "eigen_decomposition",
+    "circuit_from_terms",
+    "compiler_hamiltonian",
+    "Ramsey",
+    "Spectroscopy",
+    "T1",
+    "MeasurementError",
+    "expectation_z",
+    "populations",
+    "expectation",
+    "trace_populations",
+    "Engine",
+    "fit_rabi_period",
+    "fit_ramsey_frequency",
+    "fit_sinusoid",
+    "fit_t2_envelope",
+    "plotting",
+    "plot_populations",
+    "plot_trace",
+    "plot_rabi",
+    "plot_ramsey",
+    "plot_spectroscopy",
+    "plot_heatmap",
+    "EngineNotFound",
+    "Envelope",
+    "Echo",
+    "Experiment",
+    "ExperimentResult",
+    "Frequency",
+    "Program",
+    "MeasurementRecord",
+    "ReadoutConsistency",
+    "ReadoutError",
+    "ReadoutModel",
+    "RNG_CLASS",
+    "make_rng",
+    "confused_probabilities",
+    "measure",
+    "measure_record",
+    "post_measurement_density",
+    "Rabi",
+    "SHAPES",
+    "Sequence",
+    "SuquEngineError",
+    "SuquError",
+    "SuquInvalidProgram",
+    "SuquResult",
+    "TWO_PI",
+    "Time",
+    "Transmon",
+    "TwoLevel",
+    "UnitMismatch",
+    "__version__",
+    "angular_ghz_to_hz",
+    "check_consistent",
+    "check_seconds_used_by_mistake",
+    "decode_complex",
+    "ghz",
+    "hz",
+    "linspace",
+    "mhz",
+    "ns",
+    "ns_per_period",
+    "period_ns",
+    "require_plausible_ns",
+    "require_2pi_ghz",
+    "require_ns",
+    "results",
+    "s",
+    "to_2pi_ghz",
+    "to_ns",
+    "units",
+    "us",
+]

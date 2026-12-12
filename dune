@@ -1,0 +1,196 @@
+; Build the C++ engine through its existing CMake configuration for the
+; cross-language integration test. CTest remains the complete C++ test driver.
+; engine_for_test is a proxy target: the external CMake build is not modeled
+; as individual Dune C++ targets, but its resulting executable is explicit.
+(rule
+ (target engine_for_test)
+ (deps
+  scripts/build_cpp.sh
+  (source_tree cpp)
+  tests/fixtures/p1_circuit.json
+  tests/fixtures/p2_spectrum.json
+  tests/fixtures/p2_static.json
+  tests/fixtures/p2_regression.json)
+ (action
+  (progn
+   (run bash scripts/build_cpp.sh)
+   (run cp _build_cpp/suqu_engine engine_for_test)
+   (run chmod +x engine_for_test))))
+
+(rule
+ (alias runtest)
+ (deps
+  %{bin:suquc}
+  engine_for_test
+  cpp/tests/test_compiler_integration.py
+  tests/fixtures/p1_circuit.json)
+ (action
+  (run python3 cpp/tests/test_compiler_integration.py
+    %{bin:suquc} ./engine_for_test tests/fixtures/p1_circuit.json)))
+
+(rule
+ (alias runtest)
+ (deps
+  %{bin:suquc}
+  engine_for_test
+  glue/run_suqu.py
+  glue/test_run_suqu.py
+  examples/single_qubit.json)
+ (action
+  (run python3 glue/test_run_suqu.py
+    %{bin:suquc} ./engine_for_test examples/single_qubit.json
+    --glue glue/run_suqu.py)))
+
+(rule
+ (alias runtest)
+ (deps
+  %{bin:suquc}
+  engine_for_test
+  glue/run_suqu.py
+  cpp/tests/test_compiler_static_regression.py
+  tests/fixtures/p2_regression.json)
+ (action
+  (run python3 cpp/tests/test_compiler_static_regression.py
+    %{bin:suquc} ./engine_for_test glue/run_suqu.py tests/fixtures/p2_regression.json)))
+
+(rule
+ (alias runtest)
+ (deps
+  %{bin:suquc}
+  engine_for_test
+  cpp/tests/test_hamiltonian_integration.py
+  tests/fixtures/p3_hamiltonian.json
+  tests/p3_direct_hamiltonian.ir.json)
+ (action
+  (run python3 cpp/tests/test_hamiltonian_integration.py
+    %{bin:suquc} ./engine_for_test tests/fixtures/p3_hamiltonian.json
+    --direct-ir tests/p3_direct_hamiltonian.ir.json)))
+
+(rule
+ (alias runtest)
+ (deps
+  %{bin:suquc}
+  engine_for_test
+  cpp/tests/test_transmon_spectrum.py
+  tests/fixtures/p3_spectrum.json)
+ (action
+  (run python3 cpp/tests/test_transmon_spectrum.py
+    %{bin:suquc} ./engine_for_test tests/fixtures/p3_spectrum.json)))
+
+(rule
+ (alias runtest)
+ (deps
+  %{bin:suquc}
+  engine_for_test
+  cpp/tests/test_parameterized_rebuild.py
+  tests/fixtures/p3_parameterized.json)
+ (action
+  (run python3 cpp/tests/test_parameterized_rebuild.py
+    %{bin:suquc} ./engine_for_test tests/fixtures/p3_parameterized.json)))
+
+(rule
+ (alias runtest)
+ (deps
+  %{bin:suquc}
+  engine_for_test
+  cpp/tests/test_multi_qubit.py
+  tests/fixtures/p4_multi.json)
+ (action
+  (run python3 cpp/tests/test_multi_qubit.py
+    %{bin:suquc} ./engine_for_test tests/fixtures/p4_multi.json)))
+
+(rule
+ (alias runtest)
+ (deps
+  %{bin:suquc}
+  engine_for_test
+  cpp/tests/test_multi_flux_sweep.py
+  tests/fixtures/p4_multi_flux_sweep.json)
+ (action
+  (run python3 cpp/tests/test_multi_flux_sweep.py
+    %{bin:suquc} ./engine_for_test tests/fixtures/p4_multi_flux_sweep.json)))
+
+(rule
+ (alias runtest)
+ (deps
+  engine_for_test
+  cpp/tests/test_dynamics.py
+  tests/fixtures/p5_dynamics.json)
+ (action
+  (run python3 cpp/tests/test_dynamics.py ./engine_for_test tests/fixtures/p5_dynamics.json)))
+
+(rule
+ (alias runtest)
+ (deps
+  %{bin:suquc}
+  engine_for_test
+  cpp/tests/test_driven_evolution.py)
+ (action
+  (run python3 cpp/tests/test_driven_evolution.py %{bin:suquc} ./engine_for_test)))
+
+(rule
+ (alias runtest)
+ (deps
+  engine_for_test
+  cpp/tests/test_gate_fidelity.py
+  tests/fixtures/p5_gate.json)
+ (action
+  (run python3 cpp/tests/test_gate_fidelity.py ./engine_for_test tests/fixtures/p5_gate.json)))
+
+(rule
+ (alias runtest)
+ (deps
+  engine_for_test
+  cpp/tests/test_lindblad.py
+  tests/fixtures/p6_lindblad.json)
+ (action
+  (run python3 cpp/tests/test_lindblad.py ./engine_for_test tests/fixtures/p6_lindblad.json)))
+
+(rule
+ (alias runtest)
+ (deps
+  %{bin:suquc}
+  engine_for_test
+  cpp/tests/test_p7_workflow.py)
+ (action
+  (run python3 cpp/tests/test_p7_workflow.py %{bin:suquc} ./engine_for_test)))
+
+(rule
+ (alias runtest)
+ (deps
+  %{bin:suquc}
+  engine_for_test
+  cpp/tests/test_performance_regression.py)
+ (action
+  (run python3 cpp/tests/test_performance_regression.py %{bin:suquc} ./engine_for_test)))
+
+; The Python demo package has its own pytest suite. Point it at the engines
+; built by Dune so it never silently tests a stale binary, and skip the
+; notebook tests (they need --slow) to keep `dune test` responsive.
+(rule
+ (alias runtest)
+ (deps
+  %{bin:suquc}
+  engine_for_test
+  (source_tree demo/suqu-experiment))
+ (action
+  (setenv SUQU_COMPILER %{bin:suquc}
+   (run bash -c
+    "SUQU_ENGINE=\"$PWD/%{dep:engine_for_test}\" exec python3 -m pytest demo/suqu-experiment/tests -q"))))
+
+(install
+ (section doc)
+ (package suqu)
+ (files
+  (docs/ir-schema.md as ir-schema.md)
+  (docs/testing.md as testing.md)
+  (docs/known-differences.md as known-differences.md)
+  (docs/dependencies.md as dependencies.md)
+  (glue/README.md as glue-README.md)))
+
+(rule
+ (alias debug-env)
+ (deps engine_for_test)
+ (action
+  (setenv SUQU_ENGINE "./%{dep:engine_for_test}"
+   (run bash -c "echo CWD=$PWD; echo ENGINE=$SUQU_ENGINE; ls -l \"$SUQU_ENGINE\" 2>&1 | head -2"))))

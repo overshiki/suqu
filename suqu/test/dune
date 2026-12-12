@@ -1,0 +1,21 @@
+(test
+ (name test_suite)
+ (libraries suqu ounit2))
+
+(rule
+ (alias runtest)
+ (deps %{bin:suquc} ../../examples/single_qubit.json)
+ (action
+  (with-outputs-to suquc.out
+   (run suquc ../../examples/single_qubit.json))))
+
+(rule
+ (alias runtest)
+ (action
+  (diff suquc.expected suquc.out)))
+
+(rule
+ (alias runtest)
+ (deps %{bin:suquc} cli_test.sh)
+ (action
+  (run bash cli_test.sh %{bin:suquc})))

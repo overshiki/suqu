@@ -1,0 +1,48 @@
+{
+  "schema": "suqu.p6-readout-coupling-fixtures.v1",
+  "provenance": {
+    "imports_qutip_test_stub": false,
+    "reference_class": "independent_numpy_scipy",
+    "method": "Direct evaluation of documented readout-coupling formulas; cross-checked against pysuqu get_readout_couple",
+    "imports_pysuqu": false,
+    "imports_qutip": false,
+    "uses_engine_output_as_reference": false,
+    "numpy_version": "2.2.6",
+    "scipy_version": "1.15.3",
+    "python_version": "3.10.12"
+  },
+  "constants": {
+    "RLINE": 50.0
+  },
+  "grounded": {
+    "case": {
+      "qubit_freq": 4.762644473742975,
+      "readout_freq": 6500000000.0,
+      "ec_2pi_ghz": 1.521334253617467,
+      "couple_capacitance": 5e-15
+    },
+    "expected_g": 498244275.2164316,
+    "expected_mhz": 79.29803926793382
+  },
+  "floating": {
+    "case": {
+      "qubit_freq": 4.95078646148053,
+      "readout_freq": 6500000000.0,
+      "ec_2pi_ghz": 1.8298838111329738,
+      "maxwell_capac_i": 1.18e-13,
+      "maxwell_capac_j": 1.33e-13,
+      "c_ij": 8e-15,
+      "c_ji": 8e-15,
+      "qrcouple": [
+        1e-14,
+        2e-15
+      ]
+    },
+    "expected_g": 376748253.10633564,
+    "expected_mhz": 59.96134678310983
+  },
+  "tolerance": {
+    "relative": 1e-09,
+    "absolute": 1e-30
+  }
+}

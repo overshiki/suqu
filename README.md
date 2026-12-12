@@ -1,0 +1,296 @@
+# Suqu
+
+Superconducting-qubit simulation compiler. `suquc` (OCaml) compiles a circuit
+specification into a versioned numerical IR; `suqu_engine` (C++20/Eigen)
+executes it. The pipeline is:
+
+```text
+circuit.json ──suquc──▶ IR (JSON) ──suqu_engine──▶ results (JSON)
+                    └────── glue/run_suqu.py ──────┘
+```
+
+`glue/run_suqu.py` runs both stages and returns structured results.
+
+Suqu is inspired by the Python project
+[`pysuqu`](https://github.com/znb888/pysuqu): its physical and numerical models
+were learned from that project and are meant to behave the same way, with the
+deliberate differences listed in `docs/known-differences.md`. What Suqu adds is
+the organisation — those models rearranged into a layered language, compiler
+and backend, where `suquc` (OCaml) compiles a circuit description into a
+versioned IR and `suqu_engine` (C++20/Eigen) executes it — which gives
+expressive power at the front end and performance at the back end. Expected
+values in the test fixtures are not taken from `pysuqu`: they are computed
+independently from NumPy/SciPy and analytic references, and the fixture audit
+in `scripts/audit_fixtures.py` re-derives every one of them.
+
+## Install
+
+`suquc` is the only OCaml executable, so `dune install` puts it in the active
+opam switch's `bin/`. The C++ engine is a separate CMake build; use the installer
+to get **both** on your `PATH`:
+
+```sh
+./scripts/install.sh                  # build both; install to ~/.local/bin
+./scripts/install.sh --prefix /opt/suqu
+./scripts/install.sh --skip-build     # reinstall existing build artifacts
+```
+
+`~/.local/bin` is normally already on `PATH`. If not, add it:
+
+```sh
+export PATH="$HOME/.local/bin:$PATH"
+```
+
+After installing you can drive the whole pipeline from any directory:
+
+```sh
+suquc circuit.json --hamiltonian --spectrum -o program.ir.json
+suqu_engine program.ir.json
+# or, in one step, with the bundled runner:
+python3 glue/run_suqu.py circuit.json
+```
+
+`glue/run_suqu.py` prefers the in-tree build artifacts and otherwise uses the
+`suquc`/`suqu_engine` found on `PATH`, so it works either way.
+
+## Build
+
+Requirements: OCaml (≥ 5.x) with `dune` ≥ 3.14, `yojson`, `ounit2` (tests),
+CMake ≥ 3.14, a C++20 compiler, and **Eigen3 ≥ 3.3 headers**. Eigen3 is
+header-only but is not part of a default toolchain, so install the development
+package first; otherwise `./scripts/build_cpp.sh` stops in CMake with
+`Could not find a package configuration file provided by "Eigen3"`:
+
+```sh
+sudo apt install libeigen3-dev    # Debian/Ubuntu; provides /usr/include/eigen3
+```
+
+Nothing Eigen is linked at run time — `suqu_engine` stays a standalone binary.
+
+```sh
+dune build                     # builds suquc
+./scripts/build_cpp.sh         # configures and builds suqu_engine in _build_cpp/
+```
+
+## Test
+
+```sh
+dune test                      # OCaml unit tests, fixtures, CLI, integration, audit
+ctest --test-dir _build_cpp --output-on-failure   # C++ + Python-driven parity tests
+```
+
+`dune build @fixtures` regenerates and re-checks the trusted reference fixtures;
+`python3 scripts/audit_fixtures.py [--selftest]` audits fixture provenance.
+
+## Python experiments (`demo/suqu-experiment`)
+
+`demo/suqu-experiment` is a pure-Python package (`suqu_experiment`; numpy,
+scipy, matplotlib) layered on the same pipeline. You describe a transmon
+calibration experiment — Rabi, Ramsey, `T1`, echo/CPMG, spectroscopy — it
+compiles the sweep to one IR program, runs `suqu_engine`, then fits and plots.
+One `run()` is **one engine call**.
+
+```sh
+pip install -e demo/suqu-experiment      # or put demo/suqu-experiment on PYTHONPATH
+```
+
+```python
+import suqu_experiment as sx
+
+device = sx.Transmon(ec=sx.ghz(0.22), ej=sx.ghz(15.0), levels=3)
+result = sx.Rabi(device, amplitudes=sx.linspace(0.05, 0.9, 25), duration=100.0).run()
+result.populations[:, 1]                 # P(|1>) per sweep point
+result.fit(1)["period"]                  # fitted Rabi period
+result.plot(level=1, fit=True)
+```
+
+Frequencies are `sx.Frequency` (canonical form `2*pi*GHz`) and times are
+`sx.Time` (nanoseconds). Build parameters with `sx.ghz()` / `sx.mhz()` /
+`sx.hz()`, never `sx.Frequency(x)` directly: the constructor stores `x` in
+2π·GHz, so `sx.Frequency(0.22)` builds a 0.78 GHz transmon, not a 4.93 GHz one.
+
+The package locates the binaries itself — an explicit `engine=` / `compiler=`
+argument first, then `$SUQU_ENGINE` / `$SUQU_COMPILER`, then the in-tree
+`_build_cpp/suqu_engine` and `_build/default/suqu/bin/suquc.exe`, then `PATH` —
+so no environment setup is needed after a build. Its pytest suite is part of
+`dune test` above; run it alone with:
+
+```sh
+python3 -m pytest demo/suqu-experiment/tests -q          # from the repo root
+cd demo/suqu-experiment && python3 -m pytest -q          # or from the package
+python3 -m pytest demo/suqu-experiment/tests --slow -q   # also runs the notebooks
+```
+
+Four worked notebooks (`notebooks/01_rabi.ipynb` … `04_spectroscopy.ipynb`),
+the experiment/fitter reference and the known limitations are in
+`demo/suqu-experiment/README.md`.
+
+## Usage
+
+### Compiler modes (`suquc`)
+
+Run `suquc --help` for the full list. Every mode writes IR JSON to stdout, or to
+`-o/--output <path>`.
+
+| Mode | Output |
+|---|---|
+| `suquc circuit.json` | \(E_C\) eigenvalue program (default) |
+| `--static-demo` | operator/tensor/truncation test program |
+| `--hamiltonian` | Eigen-basis Hamiltonian + `nlevel+8` workspace matrices |
+| `--hamiltonian --spectrum` | adds eigenlevels, `f01_GHz`, anharmonicity, eigenstates (single mode, `trunc_ener_level ≥ 3`) |
+| `--hamiltonian --coupling` | adds three-mode coupler metrics `f01`s, `qc_g`, `qq_g`, `qq_geff` |
+| `--hamiltonian --charge-offsets 0.2,-0.1` | nonzero charge offsets |
+| `--patch changes.json` | rebuild \(E_C,E_L,E_{J0},E_J\) + Hamiltonian from a parameter patch (uncached) |
+| `--sweep fluxes.json` | one freshly rebuilt IR program per flux-only patch |
+| `--drive drive.json` | sampled-waveform driven evolution (single mode) |
+| `--gate gate.json` | driven-gate process/average fidelity and leakage (single mode) |
+
+Example:
+
+```sh
+suquc examples/single_qubit.json                       # EC spectrum IR (no flux needed)
+suquc examples/grounded_transmon.json --hamiltonian --spectrum -o spec.ir.json
+suqu_engine spec.ir.json
+```
+
+(Note: `examples/single_qubit.json` has empty flux / `trunc_ener_level [5]`, so
+it only supports the default mode; use `examples/grounded_transmon.json` for
+Hamiltonian, spectrum, drive, and gate modes.)
+
+Example circuits shipped in `examples/`:
+
+| File | Structure | Use for |
+|---|---|---|
+| `single_qubit.json` | 1 node | default \(E_C\) mode only (empty flux) |
+| `grounded_transmon.json` | 1 grounded | `--hamiltonian`, `--spectrum`, `--drive`, `--gate`, `--patch`, `--sweep` |
+| `two_qubit.json` | 1+1 grounded | multi-mode `--hamiltonian` (4×4 truncated) |
+| `three_mode_coupler.json` | 2+1+2 (F-G-F) | `--hamiltonian --coupling` (three-mode metrics) |
+
+### Glue runner
+
+```sh
+python3 glue/run_suqu.py examples/single_qubit.json          # compile + execute, JSON to stdout
+python3 glue/run_suqu.py examples/single_qubit.json --pretty -o results.json
+python3 glue/run_suqu.py examples/grounded_transmon.json \
+    --compiler-arg=--hamiltonian --compiler-arg=--spectrum --keep-ir prog.ir.json
+```
+
+Pass compiler options with repeated `--compiler-arg=OPTION` (the `=` form is
+required when the option starts with `-`). See `glue/README.md`.
+
+### Input formats
+
+Four input files are accepted besides the circuit. All four are shown below;
+working copies live in `examples/`.
+
+#### 1. Circuit specification (positional argument)
+
+Every field is a matrix and must be square and `n×n`, where `n` is the number
+of circuit nodes required by `structure_index`: each `1` is one grounded node,
+each `2` is a floating pair (two nodes). `trunc_ener_level` has one entry per
+retained eigen-mode (i.e. per `structure_index` entry).
+
+```json
+{ "structure_index": [1],
+  "capacitance": [[80e-15]], "inductance": [[1e20]], "resistance": [[10000.0]],
+  "flux": [[0.125]], "trunc_ener_level": [3], "junc_ratio": [[1.2]] }
+```
+
+Locations are matrix *entries*: a single grounded node uses `[[x]]`; a floating
+pair uses off-diagonals for the junction (e.g. `resistance = [[1e20, 9500],
+[9500, 1e20]]`). A large `1e20` inductance/resistance means "no element".
+
+#### 2. `--patch changes.json` — parameter rebuild
+
+Any subset of the six keys; omitted keys keep the base value. Keys are
+`capac`, `induc`, `resis` (square matrices), `flux`, `junc_ratio` (square
+matrix, or `[[x]]` for a scalar, or a single row of per-mode values), and
+`charges` (one charge offset per mode). Unknown keys are rejected.
+
+```json
+{ "capac": [[70e-15]], "induc": [[1.5e-9]], "resis": [[12000.0]],
+  "flux": [[0.2]], "junc_ratio": [[1.15]], "charges": [0.05] }
+```
+
+```sh
+suquc examples/grounded_transmon.json --patch examples/changes.json -o p.ir.json
+```
+
+#### 3. `--sweep fluxes.json` — flux-only sweep
+
+A JSON **array**; each entry must contain exactly `flux` (nothing else).
+Output is `{"version":1,"programs":[ … one IR program per entry … ]}`.
+
+```json
+[ { "flux": [[0.0]] }, { "flux": [[0.125]] }, { "flux": [[0.25]] } ]
+```
+
+#### 4. `--drive drive.json` — driven evolution of one mode
+
+Fields: `duration` (ns), `sample_dt` (ns), `shape` (`cosine`/`gaussian`/
+`square`/`triangle`), `peak_amp`, optional `sigma` (gaussian; default
+`duration/4`), `drag_coeff`, and `observable` (`number`/`phase`/`charge`).
+`time_points` is generated as `0, sample_dt, 2*sample_dt, …` up to `duration`.
+
+```json
+{ "duration": 20.0, "sample_dt": 0.1, "shape": "gaussian", "peak_amp": 0.05,
+  "sigma": 3.0, "drag_coeff": 0.0, "observable": "number" }
+```
+
+The envelope is applied as a **baseband** drive on the charge operator (no RF
+carrier is synthesised), so on a 4.76 GHz transmon the effect is small — see
+`docs/known-differences.md`. For a true resonant π-pulse, supply the carrier in
+`evolve.drive_samples` by hand (see that document).
+
+#### 5. `--gate gate.json` — gate fidelity of one mode
+
+The `--drive` fields (minus `observable`) plus:
+
+| Field | Meaning |
+|---|---|
+| `f01_ghz` | qubit frequency, for the rotating-frame correction |
+| `frame` | `rotating` or `lab` |
+| `target_unitary` | 2×2 target in the `{|0>,|1>}` subspace |
+| `basis` | two kets (one per basis state), each of length `nlevel` |
+
+```json
+{ "duration": 20.0, "sample_dt": 0.1, "shape": "cosine", "peak_amp": 0.05,
+  "f01_ghz": 4.762644, "frame": "rotating",
+  "target_unitary": [[0, 1], [1, 0]], "basis": [[1, 0, 0], [0, 1, 0]] }
+```
+
+`basis` entries must match the truncated dimension (here 3 levels → length-3
+kets); a mismatch is rejected at run time. Output fields: `process_fidelity`,
+`average_gate_fidelity`, `unitarity_error`, `average_leakage`,
+`survival_probability`, `leakage0`, `leakage1`, `unitary`, `raw_unitary`.
+
+## Layout
+
+```text
+suqu/lib/      OCaml compiler library (circuit, qubit, hamiltonian, ir,
+               parameterized, waveform, decoherence, noise_decoherence)
+suqu/bin/      suquc
+suqu/test/     OCaml unit tests + CLI tests
+cpp/src/       suqu_engine (engine.cpp = numerics, main.cpp = CLI)
+cpp/tests/     C++ unit tests + Python-driven parity tests
+cpp/include/   engine API + vendored JSON
+tests/         fixture-driven OCaml tests + tests/fixtures/*.json
+scripts/       fixture exporters and fixture audit
+glue/          compiler -> engine runner
+demo/          suqu-experiment: Python experiments on top of the pipeline
+docs/          IR schema, testing guide, known differences
+```
+
+## Documentation
+
+- `docs/ir-schema.md` — IR v1 numerical contract (units, operators, tensor
+  order, truncation, dimension limits).
+- `docs/testing.md` — test coverage map and how each target runs.
+- `docs/known-differences.md` — supported models, conventions, and deliberate
+  divergences from [`pysuqu`](https://github.com/znb888/pysuqu).
+- `demo/suqu-experiment/README.md` — the Python experiment package: model,
+  fitters, units, and limitations.
+
+## License
+
+AGPL-3.0-or-later (declared in `dune-project`/`suqu.opam`).

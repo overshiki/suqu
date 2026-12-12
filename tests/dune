@@ -1,0 +1,93 @@
+(test
+ (name test_p6_readout_coupling)
+ (libraries suqu ounit2 yojson)
+ (deps fixtures/p6_readout_coupling.json)
+ (action
+  (setenv SUQU_P6_READOUT_FIXTURE fixtures/p6_readout_coupling.json
+    (run %{test} -runner sequential -no-cache-filename))))
+
+(test
+ (name test_p6_noise_decoherence)
+ (libraries suqu ounit2 yojson)
+ (deps fixtures/p6_noise_decoherence.json)
+ (action
+  (setenv SUQU_P6_NOISE_FIXTURE fixtures/p6_noise_decoherence.json
+    (run %{test} -runner sequential -no-cache-filename))))
+
+(test
+ (name test_p6_decoherence)
+ (libraries suqu ounit2 yojson)
+ (deps fixtures/p6_dephasing.json)
+ (action
+  (setenv SUQU_P6_DEPhasing fixtures/p6_dephasing.json
+    (run %{test} -runner sequential -no-cache-filename))))
+
+(executable
+ (name emit_hamiltonian_fixture)
+ (libraries suqu))
+
+(rule
+ (target p3_direct_hamiltonian.ir.json)
+ (deps emit_hamiltonian_fixture.exe)
+ (action
+  (run ./emit_hamiltonian_fixture.exe p3_direct_hamiltonian.ir.json)))
+
+(test
+ (name test_p3_ej_fixtures)
+ (libraries suqu ounit2 yojson)
+ (deps fixtures/p3_ej.json)
+ (action
+  (setenv SUQU_P3_EJ_FIXTURE fixtures/p3_ej.json
+    (run %{test} -runner sequential -no-cache-filename))))
+
+(test
+ (name test_p1_fixtures)
+ (libraries suqu ounit2 yojson)
+ (deps fixtures/p1_circuit.json)
+ (action
+  (setenv SUQU_P1_FIXTURE fixtures/p1_circuit.json
+    (run %{test} -runner sequential -no-cache-filename))))
+
+(rule
+ (alias fixtures)
+ (deps ../scripts/export_p6_readout_coupling_fixtures.py fixtures/p6_readout_coupling.json)
+ (action
+  (run python3 ../scripts/export_p6_readout_coupling_fixtures.py --check --output fixtures/p6_readout_coupling.json)))
+
+(rule
+ (alias fixtures)
+ (deps ../scripts/export_p6_noise_decoherence_fixtures.py fixtures/p6_noise_decoherence.json)
+ (action
+  (run python3 ../scripts/export_p6_noise_decoherence_fixtures.py --check --output fixtures/p6_noise_decoherence.json)))
+
+(rule
+ (alias fixtures)
+ (deps ../scripts/export_p6_lindblad_fixtures.py fixtures/p6_lindblad.json)
+ (action
+  (run python3 ../scripts/export_p6_lindblad_fixtures.py --check --output fixtures/p6_lindblad.json)))
+
+(rule
+ (alias fixtures)
+ (deps ../scripts/export_p6_dephasing_fixtures.py fixtures/p6_dephasing.json)
+ (action
+  (run python3 ../scripts/export_p6_dephasing_fixtures.py --check --output fixtures/p6_dephasing.json)))
+
+(rule
+ (alias runtest)
+ (deps
+  ../scripts/audit_fixtures.py
+  ../scripts/fixture_provenance.py
+  (glob_files ../scripts/export_p*.py)
+  (glob_files fixtures/*.json))
+ (action
+  (progn
+   (run python3 ../scripts/audit_fixtures.py --selftest)
+   (run python3 ../scripts/audit_fixtures.py))))
+
+(rule
+ (alias fixtures)
+ (deps ../scripts/export_p1_fixtures.py fixtures/p1_circuit.json)
+ (action
+  (run python3 ../scripts/export_p1_fixtures.py --check --output fixtures/p1_circuit.json)))
+
+

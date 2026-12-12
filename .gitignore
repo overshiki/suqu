@@ -1,0 +1,26 @@
+# Build artifacts
+_build/
+_build_cpp/
+*.o
+*.a
+*.so
+*.exe
+
+# Dune generated files
+*.install
+*.merlin
+
+# Editor
+.vscode/
+.idea/
+*~
+#*#
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+
+ROADMAP.md
+.caml-agent
+*.gitkeep

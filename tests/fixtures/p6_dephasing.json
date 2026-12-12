@@ -1,0 +1,95 @@
+{
+  "schema": "suqu.p6-dephasing-fixtures.v1",
+  "provenance": {
+    "reference_class": "independent_numpy_scipy",
+    "method": "Independent scipy.integrate.quad of the exact 1/f+white PSD; transfer functions cross-checked against pysuqu mathlib",
+    "imports_pysuqu": false,
+    "imports_qutip": false,
+    "imports_qutip_test_stub": false,
+    "uses_engine_output_as_reference": false,
+    "numpy_version": "2.2.6",
+    "scipy_version": "1.15.3",
+    "python_version": "3.10.12"
+  },
+  "psd": {
+    "type": "one_over_f_plus_white",
+    "a": 100000.0,
+    "b": 1000.0
+  },
+  "frequency_range": [
+    1000.0,
+    1000000000000.0
+  ],
+  "taus": [
+    1e-06,
+    5e-06,
+    1e-05,
+    5e-05
+  ],
+  "dfactors": {
+    "ramsey": [
+      0.0004995995840160263,
+      0.0024859570251474167,
+      0.004936917206004573,
+      0.02302804523123682
+    ],
+    "echo": [
+      0.0005000694352536331,
+      0.00250172504169739,
+      0.0050069108945850925,
+      0.025167396466303435
+    ],
+    "cpmg3": [
+      26231371877.628063,
+      994148566.4847409,
+      232199075.2421273,
+      5635624.908533698
+    ]
+  },
+  "transfer_spot": {
+    "frequencies": [
+      1000000.0,
+      10000000.0,
+      100000000.0,
+      1000000000.0
+    ],
+    "tau": 1e-06,
+    "ramsey": [
+      3.8981718325193755e-23,
+      -3.898171832519376e-23,
+      6.252837144509593e-24,
+      -1.0231009598277845e-22
+    ],
+    "echo": [
+      6.366197723675814e-07,
+      2.386941828610613e-38,
+      -1.7157482530073332e-37,
+      1.644208394765586e-35
+    ],
+    "cpmg3": [
+      0.302730691456263,
+      0.03183098861837895,
+      0.003183098861837926,
+      0.0003183098861838253
+    ]
+  },
+  "psd_spot": {
+    "frequencies": [
+      1000000.0,
+      10000000.0,
+      100000000.0,
+      1000000000.0
+    ],
+    "values": [
+      1000.1,
+      1000.01,
+      1000.001,
+      1000.0001
+    ]
+  },
+  "tolerance": {
+    "relative": 0.0002,
+    "absolute": 1e-14,
+    "rationale": "Simpson(log-grid) vs adaptive quad of the exact PSD; agrees to <0.01%."
+  }
+}

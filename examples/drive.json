@@ -1,0 +1,9 @@
+{
+  "duration": 20.0,
+  "sample_dt": 0.1,
+  "shape": "gaussian",
+  "peak_amp": 0.05,
+  "sigma": 3.0,
+  "drag_coeff": 0.0,
+  "observable": "number"
+}

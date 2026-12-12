@@ -1,0 +1,123 @@
+# Supported models, conventions, and differences from `pysuqu`
+
+This document records what Suqu implements, the numerical conventions it uses,
+its practical limits, and the deliberate differences from the Python reference
+project [`pysuqu`](https://github.com/znb888/pysuqu).
+
+## Supported models
+
+| Area | Implemented | Notes |
+|---|---|---|
+| Circuit conversion | \(S\)-matrix, Maxwell matrices, \(E_C, E_L, E_J^{(0)}\), flux/ratio projection | grounded and floating structures, mixed-node circuits |
+| Josephson energy | \(E_J(\Phi,r)=E_{J0}\lvert\cos\pi\Phi\rvert\sqrt{1+((r-1)\tan\pi\Phi/(r+1))^2}\) | NumPy-like scalar/vector/matrix broadcasting |
+| Eigen-basis Hamiltonian | harmonic + \(\phi^4/\phi^6/\phi^8\), charge offsets, capac/induc/Josephson pair terms | `nlevel+8` workspace, explicit truncation |
+| Transmon spectrum | absolute/relative levels, \(f_{01}\), anharmonicity, eigenstates | single mode, `trunc_ener_level ≥ 3` |
+| Multi-qubit | F-G-F coupler Hamiltonian, mode \(f_{01}\)s, `qc_g`, `qq_g`, `qq_geff` | three modes; subsystem 0 leftmost |
+| Parameterized rebuild | \(E_C,E_L,E_{J0},E_J\), Hamiltonian from patches; flux sweeps | uncached, transactional |
+| Dynamics | closed-system Schrödinger `evolve` (sampled drives) | RK4, ket renormalized |
+| Gates | process/average fidelity, unitarity error, leakage | single mode, `--gate` |
+| Open systems | Lindblad `dρ/dt = −i[H,ρ] + Σ(LρL† − ½{L†L,ρ})` | density matrices returned |
+| Dephasing | 1/f+white & white PSDs, Ramsey/echo/CPMG filters, dephase integral, \(T_\phi\) | |
+| Noise rates | Z white-noise \(T_{\phi1}\), XY inductive/capacitive \(T_1\), R readout \(T_\phi\) | rate formulas only |
+| Readout coupling | grounded and floating \(g\) | \(C_\text{eff}\) conventions per structure |
+
+Not implemented: pysuqu's bias-current computation, PSD *fitting*
+(`electronics.py`), auto-derived sensitivities, plotting/reporting, the
+`PulseEvent`/`ChannelSchedule` scheduling layer, and charge-basis (non-Eigen)
+Hamiltonians.
+
+## Units and numerical conventions
+
+- **Energies are in `2π·GHz`** (angular-frequency coefficients divided by `1e9`),
+  the pysuqu convention. Frequencies in GHz: `ΔE / (2π)`; anharmonicity:
+  `(E₂−E₀)/(2π) − 2·f₀₁`.
+- **Time** is nanoseconds in `evolve`/drive specifications; a `2π·GHz`
+  Hamiltonian produces dimensionless phase over nanoseconds.
+- **Operators:** number = \(a^\dagger a\); charge = \(-i(a-a^\dagger)/2\);
+  phase = \(a+a^\dagger\). `build_operator.number` is occupation, not charge.
+- **Tensor order:** subsystem 0 is the leftmost/slowest factor; the last mode is
+  fastest (matching NumPy/QuTiP left-to-right Kronecker convention).
+- **Eigen-Hamiltonian scales:** `harmonic = sqrt(8·Ec·(El+Ej))`,
+  `n_s = ((El+Ej)/(2·Ec))^0.25`, `φ_s = sqrt(4·Ec/harmonic)`; the workspace is
+  `nlevel+8` per mode, truncated explicitly to `nlevel` afterward.
+- **Pair charging:** `(n_s,i·n_i − n_g,i·I)(n_s,j·n_j − n_g,j·I)` with
+  coefficient `4·(Ec_ij + Ec_ji)` (the symmetric \(E_C\) sum).
+- **Complex values:** real JSON numbers are canonical for zero imaginary part;
+  non-real scalars use `{"re":…,"im":…}`.
+- **Eigensystems:** eigenvalues sorted ascending; eigenvectors have unit norm;
+  phases are not part of the golden contract (compare projectors or align phase).
+
+## Not implemented, and not planned: stochastic master equations
+
+**Suqu does not implement stochastic master equations or quantum trajectories,
+and there is no plan to.** This is a deliberate scope decision, not an
+oversight, for three independent reasons:
+
+1. **Suqu's own measurement model is already an ensemble average.** Suqu's
+   readout is the ensemble diagonal
+   `rho -> diag(confusion^T |diag(rho)|)` — an approximation of collapse rather
+   than a recorded trajectory. Adding SME would be a new capability, not a
+   refinement of what Suqu models.
+2. **It would need a new engine feature.** The engine evolves Lindblad `rho(t)`
+   and has no notion of a measurement record or of conditional dynamics, so SME
+   would require per-trajectory or batched-`rho` support in C++, not just more
+   IR operations.
+3. **The measured cost is prohibitive.** Real QuTiP 5.3.1 `smesolve`
+   (heterodyne, seeded) took **47 s for 2 trajectories x 201 time points at
+   dimension 24**. A readout acquisition needs `readout_shots_per_state = 5000`
+   for three prepared states, i.e. one trajectory per shot -> **~20 hours per
+   acquisition**, against the controller's 24-step episode budget. That is
+   roughly 10^6x too slow for RL training even with a Cython-optimised solver.
+
+The rate-based and ensemble-diagonal alternatives are what Suqu implements:
+Lindblad `evolve` for `rho(t)` with collapse operators, and the IQ readout data
+model described in `demo/suqu-experiment/README.md`, whose confusion is either
+derived from the IQ geometry (`ReadoutModel.from_geometry`) or configured
+outright (`from_components`, `from_diagonals`).
+
+## Dimension limits
+
+The engine keeps operator arithmetic **sparse** (banded phase/charge/number
+operators, sparse powers) and stores/eigensolves **dense** matrices. The limit
+is the **truncated** dimension `prod(nlevel)` (bounds the dense O(d³)
+eigensolver and the dense truncated-Hamiltonian memory `16·d²` bytes); the
+workspace `prod(nlevel+8)` is not a limit for operator arithmetic. See
+`docs/ir-schema.md` §9 for the practical table (≤18 fully supported; ~1000
+eigensolver-feasible; beyond ~8000 impractical with the dense solver).
+
+## Known differences from `pysuqu`
+
+1. **Dephasing integral: exact PSD vs log-spline.** pysuqu fits a `log_spline`
+   to the sampled PSD and integrates that interpolant; Suqu integrates the
+   *exact* PSD. For a 1/f+white spectrum this differs by ~2%. Suqu's value is
+   the independent ground truth (validated against `quad` of the exact PSD).
+2. **Reference provenance: SciPy/NumPy, not QuTiP.** Golden values are produced
+   by independent NumPy/SciPy computations, not by real QuTiP, whose test stub
+   pysuqu's own suite sometimes relies on. Every fixture declares a machine-
+   checked `reference_class` (`scripts/audit_fixtures.py` rejects stub-derived
+   and engine-circular values). Real-QuTiP values would be tagged
+   `reference_class: real_qutip`; none are committed because QuTiP could not be
+   installed in this environment.
+3. **Uncached rebuilds.** pysuqu caches spectra/Hamiltonians; Suqu deliberately
+   recomputes. pysuqu's own cache layer is a known error source, and caching is
+   only worth adding against a measured need with cold/warm parity tests.
+4. **Fixed-step RK4.** `evolve`/Lindblad use 200 RK4 sub-steps per output
+   interval (no adaptive tolerance). This matches independent `solve_ivp`
+   references to ~1e-8 on kets/populations and ~1e-10 on Lindblad density
+   matrices, but is not a tolerance-controlled integrator.
+5. **Rate models only.** The Z/XY/R decoherence and readout-coupling ports cover
+   the numerical rate formulas, not pysuqu's bias-current/PSD-fit/plotting
+   scaffolding.
+6. **Reporting surface.** Suqu emits structured JSON; pysuqu returns rich Python
+   result objects and matplotlib figures.
+7. **`--drive`/`--gate` apply a baseband envelope, with no RF carrier.** The
+   sampled waveform from `examples/drive.json`/`gate.json` modulates the charge
+   operator directly; there is no `cos(2π f₀₁ t)` factor and `initial_state` is
+   the ground state. On a 4.76 GHz transmon a baseband pulse is far off
+   resonance, so `--gate` reports near-zero fidelity against an X target (the
+   fidelity/leakage *machinery* is correct — an ideal 2-level drive gives
+   exactly 1.0 in the tests, and the values match an independent SciPy
+   simulation of the same baseband drive). For a genuine resonant π-pulse,
+   supply the carrier yourself in `evolve.drive_samples` (a `cos(2π f₀₁ t)`
+   envelope gave 99.99 % inversion in a verified example); adding a
+   `carrier_ghz` field to the drive spec is the natural next step.

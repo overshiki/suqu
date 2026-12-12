@@ -1,0 +1,151 @@
+# suqu-experiment
+
+Describe transmon calibration experiments in Python, compile them to
+[Suqu](../..) IR, run the Suqu engine, and fit/plot the results.
+
+Dependencies: **numpy, scipy, matplotlib** only (pytest for the tests).
+
+## Quickstart
+
+```python
+import suqu_experiment as sx
+
+device = sx.Transmon(ec=sx.ghz(0.22), ej=sx.ghz(15.0), levels=3)
+print(device.f01.ghz)                       # 4.9295 GHz
+
+result = sx.Rabi(device, amplitudes=sx.linspace(0.05, 0.9, 25), duration=100.0).run()
+result.populations[:, 1]                    # P(|1>) per sweep point
+result.fit(1)["period"]                     # fitted Rabi period
+result.plot(level=1, fit=True)
+```
+
+One `run()` is **one engine call**: the whole amplitude sweep is compiled into a
+single IR program.
+
+## Experiments
+
+| Class | Sweep | Signal you fit |
+|---|---|---|
+| `Rabi` | drive amplitude | oscillation period |
+| `Ramsey` | delay τ (with `detuning=`) | fringe period `1/Δf`, T2 envelope |
+| `T1` | delay τ | exponential decay `e^{−τ/T1}` |
+| `Echo` | delay τ (`n_pulses=N` for CPMG) | coherence refocused vs `Ramsey` |
+| `Spectroscopy` | drive frequency | resonance at `f01` |
+
+Fitters live in `suqu_experiment.results` and are re-exported:
+`fit_sinusoid`, `fit_rabi_period`, `fit_ramsey_frequency`, `fit_t2_envelope`,
+`fit_exponential`, `fit_gaussian_decay`. Each returns the parameters **and**
+their standard errors. Plot helpers are in `suqu_experiment.plotting`.
+
+## Units
+
+Frequencies are `sx.Frequency` (canonical internal form `2*pi*GHz`, the IR's
+native unit) and times are `sx.Time` (nanoseconds). Plain floats are accepted
+and mean 2π·GHz / ns.
+
+> **Always build device parameters with `sx.ghz()` / `sx.mhz()` / `sx.hz()`**,
+> never `sx.Frequency(...)` directly. `sx.Frequency(x)` stores `x` in 2π·GHz,
+> whereas `sx.ghz(x)` stores `2π·x` — they differ by 2π. `Frequency(0.22)`
+> builds a 0.78 GHz transmon, not a 4.93 GHz one.
+> `suquc`'s `circuit_from_terms(...)` *is* in 2π·GHz, which is why the compiler
+> cross-check in `tests/test_parameter_sweep.py` uses `Frequency`.
+
+Mixing units silently produces near-zero response; the helpers raise
+`UnitMismatch` for a `Frequency` in a duration slot or a seconds-scale float
+where nanoseconds are expected.
+
+## Locating the Suqu binaries
+
+This package shells out to two executables. `find_engine()` / `find_compiler()`
+resolve them in this order, and every step is overridable:
+
+| Order | Source | Notes |
+|---|---|---|
+| 1 | `engine=` / `compiler=` argument | explicit path passed to an experiment |
+| 2 | `$SUQU_ENGINE` / `$SUQU_COMPILER` | environment override |
+| 3 | **project build tree** | `_build_cpp/suqu_engine`, `_build/default/suqu/bin/suquc.exe` — preferred so the demo tracks the checkout |
+| 4 | `PATH` | installed copies (`scripts/install.sh` or `dune install`) |
+
+```python
+from suqu_experiment.run import find_engine, find_compiler
+print(find_engine(), find_compiler())
+```
+
+Failures are typed: `EngineNotFound` (nothing found), `SuquEngineError` (the
+engine exited non-zero — carries its stderr), `SuquInvalidProgram` (the
+compiler or IR was rejected).
+
+## Testing
+
+One command runs the whole package:
+
+```sh
+cd demo/suqu-experiment
+python -m pytest -q            # ~3.5 min; skips cleanly without the binaries
+python -m pytest --slow -q     # also executes every notebook
+```
+
+`--slow` (or `-m slow`) opts into the notebook tests; the default run skips
+them so the suite stays fast. Tests require the Suqu binaries (see table above)
+and skip with a clear message if they cannot be found.
+
+## Notebooks
+
+| Notebook | Runtime | Shows |
+|---|---|---|
+| `01_rabi.ipynb` | 4 s | Rabi period, rotating vs lab frame |
+| `02_ramsey_t2.ipynb` | 17 s | fringe period vs detuning, T2, Gaussian dephasing |
+| `03_t1_echo.ipynb` | 3 s | T1 decay, echo vs Ramsey under quasi-static noise |
+| `04_spectroscopy.ipynb` | 1 s | resonance lineshape peaked at `f01` |
+
+Each states its units, computes in one engine call, and prints fits with
+standard errors.
+
+## Known limitations
+
+- **Noise is modelled by shot-averaging in Python** (a Gaussian offset per
+  shot, `shots=`/`quasi_static_ghz=`), plus Lindblad `collapse_operators` for
+  T1/T2. There is no true 1/f spectrum, so CPMG's frequency-filtering advantage
+  is not demonstrated — only its non-inferiority.
+- **The Gaussian dephasing width is ~10 % below the analytic
+  `1/(√2·π·σ)`**, from shot noise plus the finite pulse bandwidth;
+  `02_ramsey_t2.ipynb` prints the measured agreement rather than hiding it.
+- **`Echo` P(|1⟩) is degenerate** (π/2–π–π/2 returns to |0⟩ whatever phase
+  accumulated), so refocusing is read by *comparison with Ramsey*, not from the
+  echo alone.
+- Golden values are validated against analytic formulas and independent
+  NumPy/SciPy. Real QuTiP 5.3.1 **is** runnable in the development sandbox
+  (`/home/le/miniconda3/bin/python3.13` plus the cached wheel on `PYTHONPATH`),
+  but no golden value is generated from it yet.
+- **IQ readout is a configured data model, not simulated physics.**
+  `suqu_experiment.readout` models an acquisition the way a readout calibration
+  reports it — three IQ centres, per-quadrature widths, a confusion matrix — and
+  makes two modelling choices worth knowing: a second measurement re-applies the
+  confusion matrix to an already-confused diagonal (so acquisition 2 is not
+  statistically identical to acquisition 1), and backaction is the ensemble
+  `diag(p)` rather than the sampled outcome (a recorded result does not collapse
+  the state).
+  Results derived from it should be labelled
+  `sampling_budget_kind="nominal-model"`, so a consumer can tell a
+  configuration-driven number from a physics-derived one.
+- Only single-mode transmon circuits are invertible to circuit JSON
+  (`circuit_from_terms`); multi-qubit circuits have no inverse mapping.
+
+## Layout
+
+```
+suqu_experiment/
+  units.py       Frequency/Time types, unit validation
+  device.py      Device, TwoLevel, Transmon (Hamiltonian, drive, collapse ops)
+  pulse.py       envelopes + PulseSequence sampling
+  ir.py          Program builder (Suqu IR JSON)
+  run.py         binary discovery + engine invocation + typed errors
+  experiment.py  Experiment base, Rabi, Ramsey, T1, Echo, Spectroscopy
+  results.py     ExperimentResult, fitters
+  measure.py     populations / expectation values (ket or density matrix)
+  plotting.py    plotting helpers
+  circuit.py     circuit JSON + compiler-derived Hamiltonian
+tests/           pytest suite (notebooks behind --slow)
+notebooks/       four worked examples
+data/            saved run outputs
+```

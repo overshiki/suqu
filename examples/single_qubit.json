@@ -1,0 +1,9 @@
+{
+  "structure_index": [1],
+  "capacitance": [[80e-15]],
+  "inductance": [[1.2e-9]],
+  "resistance": [[1000.0]],
+  "flux": [[]],
+  "trunc_ener_level": [5],
+  "junc_ratio": [[1.0]]
+}
