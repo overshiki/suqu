@@ -101,6 +101,32 @@ and skip with a clear message if they cannot be found.
 Each states its units, computes in one engine call, and prints fits with
 standard errors.
 
+## Scripts
+
+Runnable demos that answer one calibration question each and save a PNG in
+`imgs/`. Run them from the repository root; they need the Suqu binaries exactly
+as the tests do, and print a one-line hint if they cannot be found.
+
+```sh
+python3 demo/suqu-experiment/scripts/find_pi_amplitude_by_rabi.py
+python3 demo/suqu-experiment/scripts/ramsey_scan.py --points 200 \
+    --out /tmp/figs
+```
+
+| Script | Answers |
+|---|---|
+| `find_pi_amplitude_by_rabi.py` | π-pulse amplitude from the Rabi period: `A_π = period/2 = π/(|X01|·T)` |
+| `ramsey_scan.py` | a detuning from the fringe period (`1e3/period` MHz) and T2 from the envelope |
+| `dispersive_shift.py` | χ vs qubit–resonator detuning, against `g²α/(Δ(Δ+α))` |
+| `ac_stark_shift.py` | AC Stark shift vs drive amplitude, against second-order theory |
+
+Each takes `--points` (sweep size; defaults 25, 41, 21 and 15) and `--out`
+(default `imgs/`). The Rabi and Ramsey figures are real engine runs; the
+dispersive and Stark figures diagonalise a two-mode / RWA model in numpy built
+from the package's own device energies, so they need no binaries.
+`tests/test_scripts.py` re-runs all four at reduced point counts and checks the
+headline numbers.
+
 ## Known limitations
 
 - **Noise is modelled by shot-averaging in Python** (a Gaussian offset per

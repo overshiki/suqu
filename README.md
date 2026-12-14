@@ -125,6 +125,63 @@ Four worked notebooks (`notebooks/01_rabi.ipynb` … `04_spectroscopy.ipynb`),
 the experiment/fitter reference and the known limitations are in
 `demo/suqu-experiment/README.md`.
 
+### Scripts
+
+`demo/suqu-experiment/scripts/` holds small, self-contained demos that answer
+one calibration question each. They run from the repository root (the package
+finds the binaries itself), take `--points` (sweep size) and `--out` (default
+`demo/suqu-experiment/imgs`), print a short table of headline numbers, and save
+a PNG:
+
+```sh
+python3 demo/suqu-experiment/scripts/find_pi_amplitude_by_rabi.py
+python3 demo/suqu-experiment/scripts/ramsey_scan.py --points 200 --out /tmp/figs
+```
+
+Four scripts, one calibration question each. These are their default figures.
+
+**Rabi: the π-pulse amplitude** — `find_pi_amplitude_by_rabi.py`
+
+![Rabi oscillation of P(|1>) against drive amplitude](demo/suqu-experiment/imgs/find_pi_amplitude_by_rabi.png)
+
+P(|1⟩) at 25 drive amplitudes of a 100 ns pulse, with the fitted sinusoid and
+markers at A_π/2 and A_π: the analytic A_π = π/(|X01|·T) = 0.064242 against
+the fitted 0.064261, 0.03 % apart (r² = 1.000000).
+
+**Ramsey: frame detuning and T2** — `ramsey_scan.py`
+
+![Ramsey fringes with a fitted decaying envelope](demo/suqu-experiment/imgs/ramsey_scan.png)
+
+41 delays from 4 to 600 ns at a 5 MHz detuning, with the fitted decaying fringe
+and its ±e^(−τ/T2) envelope: the 199.448 ns period recovers 5.0138 MHz
+(+0.28 %) and the decay gives T2 = 1221.9 ns where 1200 ns was asked for.
+
+**Dispersive shift: χ against detuning** — `dispersive_shift.py`
+
+![Dispersive shift against qubit–resonator detuning](demo/suqu-experiment/imgs/dispersive_shift.png)
+
+|χ| over Δ ∈ [−2.4, −0.6] GHz at g = 50 MHz and 6+6 levels, for the
+exact dressed states, the second-order `g²α/(Δ(Δ+α))` and the naive
+two-level `g²/Δ`, with the exact/formula ratio below it: the formula holds to
+2.1 % down to Δ = −0.6 GHz.
+
+**AC Stark shift: dressed states against perturbation theory** —
+`ac_stark_shift.py`
+
+![AC Stark shift against drive amplitude and detuning](demo/suqu-experiment/imgs/ac_stark_shift.png)
+
+The shift of f01 against drive amplitude at Δ = +1 GHz, and against detuning at
+A = 0.05 (2π·GHz), each with the exact dressed-state result beside the
+second-order and two-level estimates: at Δ = +1 GHz the exact shift is
+−0.0710 MHz where two-level theory gives +0.298 MHz, the wrong sign, because
+the drive sits nearer the 1→2 transition at Δ + α than the 0→1.
+
+The Rabi and Ramsey figures are real engine runs; the dispersive and Stark
+figures diagonalise a two-mode / rotating-frame model built in numpy from the
+device's own level energies, so they need no binaries. `tests/test_scripts.py`
+re-runs all four at reduced point counts and checks the headline numbers, and
+re-running a script rewrites its figure.
+
 ## Usage
 
 ### Compiler modes (`suquc`)

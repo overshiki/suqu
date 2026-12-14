@@ -8,3 +8,10 @@ data/*.json
 !data/.gitkeep
 data/*.png
 data/*.npz
+imgs/*.png
+!imgs/.gitkeep
+# The four figures quoted in the top-level README.
+!imgs/find_pi_amplitude_by_rabi.png
+!imgs/ramsey_scan.png
+!imgs/dispersive_shift.png
+!imgs/ac_stark_shift.png
