@@ -153,6 +153,26 @@ CTest target validates T1 relaxation, T2 dephasing, and a driven T1+T2 case
 against closed-form and independent SciPy `solve_ivp` references
 (`tests/fixtures/p6_lindblad.json`).
 
+## CUDA backend tests
+
+Configure with `./scripts/build_cuda.sh` (or `cmake -S cpp -B _build_cuda
+-DSUQU_ENABLE_CUDA=ON`) and run:
+
+```sh
+ctest --test-dir _build_cuda --output-on-failure -R '^cuda_'
+```
+
+This registers `cuda_closed_system_dynamics`, `cuda_lindblad_open_system`,
+`cuda_gate_fidelity_parity`, `cuda_transmon_spectrum_parity`,
+`cuda_multi_qubit_coupler_parity`, `cuda_driven_evolution_loop`, and
+`cuda_public_workflow_sweep`, which run the same parity scripts against
+`suqu_engine_cuda`, plus `cuda_engine_parity`
+(`cpp/cuda/test_cuda_engine.py`). The latter covers the cuSOLVER path
+(`d = 160`), every register-warp specialization (`d ∈ {2,3,4,8,16}`), the
+shared-memory block kernel (`d = 20, 24`, `K = 3`), heterogeneous-length sweep
+batching, null initial states, multi-collapse Lindblad evolution up to `d = 32`,
+and CPU (`--backend=cpu`) vs CUDA (`--backend=cuda`) agreement and error parity.
+
 ## Trusted references
 
 The C++ expected values are checked-in JSON generated independently by:

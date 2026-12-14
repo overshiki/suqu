@@ -1,10 +1,10 @@
 #pragma once
 
 #include <cctype>
+#include <map>
 #include <stdexcept>
 #include <string>
 #include <string_view>
-#include <unordered_map>
 #include <variant>
 #include <vector>
 
@@ -16,7 +16,7 @@ struct JsonNull {};
 struct JsonTrue {};
 struct JsonFalse {};
 using JsonArray = std::vector<Json>;
-using JsonObject = std::unordered_map<std::string, Json>;
+using JsonObject = std::map<std::string, Json>;
 
 struct Json {
   enum class Type { Null, Bool, Number, String, Array, Object };
