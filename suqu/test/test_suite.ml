@@ -418,6 +418,177 @@ let test_ir_rejects_invalid_contract _ =
    | _ -> assert_failure "duplicate result labels must be rejected"
    | exception Ir.Parse_error _ -> ())
 
+let test_backend_capabilities _ =
+  let open Backend_capabilities in
+  assert_equal "cpu-eigen" (for_target "cpu").target_name;
+  assert_equal 512 (for_target "cuda").max_ket_dim;
+  (match for_target "tpu" with
+   | _ -> assert_failure "unknown target must be rejected"
+   | exception Invalid_argument _ -> ());
+  let json =
+    Yojson.Safe.from_string
+      {|{"target_name":"test-gpu","max_batch_cases":4,"sm_count":170,"unknown_future_field":123}|}
+  in
+  let caps = with_json cuda_default json in
+  assert_equal "test-gpu" caps.target_name;
+  assert_equal 4 caps.max_batch_cases;
+  assert_equal 512 caps.max_ket_dim;
+  assert_equal (Some 170) caps.sm_count;
+  assert_bool "supports evolve" (supports caps "evolve");
+  (match with_json cuda_default (Yojson.Safe.from_string {|{"max_ket_dim":0}|}) with
+   | _ -> assert_failure "non-positive limit must be rejected"
+   | exception Invalid_argument _ -> ());
+  (match with_json cuda_default (Yojson.Safe.from_string {|{"ir_version":2}|}) with
+   | _ -> assert_failure "unsupported IR version must be rejected"
+   | exception Invalid_argument _ -> ())
+
+let test_fuse_cse_and_labels _ =
+  let prog factor =
+    {
+      Ir.ops =
+        [
+          Ir.BuildOperator { kind = Number; nlevel = [3]; qubit_index = 0 };
+          Ir.Identity { nlevel = [3] };
+          Ir.Scale { operand = 0; factor = Ir.real factor };
+          Ir.StoreResult { label = "x"; operand = 2 };
+        ];
+    }
+  in
+  let fused = Fuse.fuse_programs [ ("a", prog (-0.0)); ("b", prog 0.0) ] in
+  assert_equal 5 (List.length fused.Ir.ops);
+  (match List.rev fused.Ir.ops with
+   | Ir.StoreResult { label = "b/x"; operand = 2 } :: Ir.StoreResult { label = "a/x"; operand = 2 } :: _ ->
+       ()
+   | _ -> assert_failure "unexpected fused store_result labels");
+  let unfused = Fuse.fuse_programs ~cse:false [ ("a", prog 1.0); ("b", prog 1.0) ] in
+  assert_equal 8 (List.length unfused.Ir.ops);
+  (match Fuse.fuse_programs [ ("a", { Ir.ops = [ Ir.LiteralMatrix { matrix = [| [| Ir.real nan |] |] } ] }) ] with
+   | _ -> assert_failure "NaN literal must be rejected"
+   | exception Invalid_argument _ -> ())
+
+let grid_circuit_json () =
+  `Assoc
+    [
+      ("structure_index", `List [ `Int 1 ]);
+      ("capacitance", `List [ `List [ `Float 80e-15 ] ]);
+      ("inductance", `List [ `List [ `Float 1.2e-9 ] ]);
+      ("resistance", `List [ `List [ `Float 1000.0 ] ]);
+      ("flux", `List [ `List [ `Float 0.125 ] ]);
+      ("trunc_ener_level", `List [ `Int 3 ]);
+      ("junc_ratio", `List [ `List [ `Float 1.0 ] ]);
+    ]
+
+let test_grid_compiler_expansion_and_chunking _ =
+  let device name =
+    `Assoc
+      [
+        ("name", `String name);
+        ("circuit", grid_circuit_json ());
+        ( "experiment",
+          `Assoc
+            [
+              ("kind", `String "drive");
+              ( "base",
+                `Assoc
+                  [
+                    ("duration", `Float 10.0);
+                    ("sample_dt", `Float 0.1);
+                    ("shape", `String "cosine");
+                    ("peak_amp", `Float 0.05);
+                  ] );
+              ("axes", `Assoc [ ("peak_amp", `List [ `Float 0.02; `Float 0.04; `Float 0.06 ]) ]);
+              ("shots", `Int 2);
+            ] );
+      ]
+  in
+  let grid = `Assoc [ ("devices", `List [ device "q0"; device "q1" ]) ] in
+  let caps = { Backend_capabilities.cuda_default with max_batch_cases = 5 } in
+  let out = Grid_compiler.compile ~base_dir:"." ~capabilities:caps grid in
+  assert_equal 12 out.branch_count;
+  assert_equal 3 out.chunk_count;
+  (match out.ir_json with
+   | `Assoc fields -> (
+       match List.assoc_opt "programs" fields with
+       | Some (`List programs) ->
+           assert_equal 3 (List.length programs);
+           List.iter
+             (fun p ->
+               let ops = match p with `Assoc f -> (match List.assoc_opt "operations" f with Some (`List l) -> l | _ -> []) | _ -> [] in
+               let build_ops =
+                 List.fold_left
+                   (fun acc -> function
+                     | `Assoc f -> (match List.assoc_opt "op" f with Some (`String "build_operator") -> acc + 1 | _ -> acc)
+                     | _ -> acc)
+                   0 ops
+               in
+               assert_equal 5 build_ops)
+             programs
+       | _ -> assert_failure "expected multi-program envelope")
+   | _ -> assert_failure "expected envelope object");
+  (match out.manifest_json with
+   | `Assoc fields -> (
+       match List.assoc_opt "chunks" fields with
+       | Some (`List [ `Assoc c0; `Assoc c1; `Assoc c2 ]) ->
+           let count_results c = match List.assoc_opt "results" c with Some (`List r) -> List.length r | _ -> 0 in
+           assert_equal (10, 10, 4)
+             (count_results c0, count_results c1, count_results c2)
+       | _ -> assert_failure "expected three manifest chunks")
+   | _ -> assert_failure "expected manifest object");
+  let strict_caps = { Backend_capabilities.cuda_default with max_ket_dim = 2 } in
+  (match Grid_compiler.compile ~base_dir:"." ~capabilities:strict_caps ~strict:true grid with
+   | _ -> assert_failure "strict target must reject d=3 > max_ket_dim=2"
+   | exception Frontend.Input_error _ -> ());
+  (* Distinct flux patches must produce distinct drive Hamiltonians, while
+     repeated shots at the same patch must deduplicate via CSE. *)
+  let patched =
+    `Assoc
+      [
+        ( "devices",
+          `List
+            [
+              `Assoc
+                [
+                  ("name", `String "q0");
+                  ("circuit", grid_circuit_json ());
+                  ( "patches",
+                    `List
+                      [
+                        `Assoc [ ("flux", `List [ `List [ `Float 0.10 ] ]) ];
+                        `Assoc [ ("flux", `List [ `List [ `Float 0.20 ] ]) ];
+                      ] );
+                  ( "experiment",
+                    `Assoc
+                      [
+                        ("kind", `String "drive");
+                        ( "base",
+                          `Assoc
+                            [
+                              ("duration", `Float 10.0);
+                              ("sample_dt", `Float 0.1);
+                              ("peak_amp", `Float 0.05);
+                            ] );
+                        ("shots", `Int 2);
+                      ] );
+                ];
+            ] );
+      ]
+  in
+  let patched_out = Grid_compiler.compile ~base_dir:"." ~capabilities:Backend_capabilities.cuda_default patched in
+  let evolve_count =
+    match patched_out.ir_json with
+    | `Assoc fields -> (
+        match List.assoc_opt "operations" fields with
+        | Some (`List ops) ->
+            List.fold_left
+              (fun acc -> function
+                | `Assoc f -> (match List.assoc_opt "op" f with Some (`String "evolve") -> acc + 1 | _ -> acc)
+                | _ -> acc)
+              0 ops
+        | Some _ | None -> 0)
+    | _ -> 0
+  in
+  assert_equal 2 evolve_count
+
 let suite =
   "suqu test suite"
   >::: [
@@ -441,6 +612,9 @@ let suite =
          "ir_legacy_real_matrix" >:: test_ir_legacy_real_matrix;
          "ir_evolve_samples_roundtrip" >:: test_ir_evolve_samples_roundtrip;
          "ir_rejects_invalid_contract" >:: test_ir_rejects_invalid_contract;
+         "backend_capabilities" >:: test_backend_capabilities;
+         "fuse_cse_and_labels" >:: test_fuse_cse_and_labels;
+         "grid_compiler_expansion_and_chunking" >:: test_grid_compiler_expansion_and_chunking;
        ]
 
 let () = run_test_tt_main suite

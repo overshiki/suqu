@@ -28,6 +28,19 @@ struct DensityCaseInput {
   int num_times = 0;
 };
 
+struct DeviceInfo {
+  bool available = false;
+  std::string name;
+  int sm_count = 0;
+  std::size_t total_memory_bytes = 0;
+  std::size_t memory_budget_bytes = 24ULL * 1000 * 1000 * 1000;
+};
+
+DeviceInfo query_device_info();
+
+// Releases all cached device buffers in the current thread's buffer pool.
+void clear_device_pool();
+
 int device_count();
 
 bool select_device(int ordinal, std::string& error);
@@ -44,5 +57,16 @@ bool launch_density_batch(int d, const std::vector<DensityCaseInput>& cases,
 
 bool launch_diagonalize(int d, const Complex* matrix, double* eigenvalues,
                         Complex* eigenvectors, std::string& error);
+
+// Batched small-matrix complex Hermitian eigensolver (cyclic Jacobi) for
+// d <= 32. Inputs are B column-major d x d matrices (already symmetrized).
+// Outputs B ascending eigenvalue arrays (B * d) and column-major eigenvector
+// matrices (B * d * d). converged[b] is set to 0 if a matrix did not converge
+// within the sweep budget so the caller can fall back to CPU Eigen.
+bool launch_jacobi_batch(int d, int B, const Complex* matrices,
+                         double* eigenvalues, Complex* eigenvectors,
+                         std::vector<int>& converged, std::string& error);
+
+int sm_count();
 
 } // namespace suqu::cuda

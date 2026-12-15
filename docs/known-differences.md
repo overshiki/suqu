@@ -105,13 +105,19 @@ change and no GPU-specific operation. Execution is hybrid:
   assembly (`build_operator`, sparse `matmul`/`add`/`scale`/`kronecker_product`),
   `truncate`, small eigensolves (`d < 1536`), `expectation`, `analyze_spectrum`,
   `coupling_metrics`, and result serialization.
-- **Automatic sweep batching:** consecutive independent `evolve` operations in
-  one program (interleaved with `literal_matrix`/`store_result`, as emitted by
-  `suqu_experiment`) are grouped by `(d, K, C, lindblad)` and executed in one
-  kernel launch (one warp or block per case so cases spread across SMs),
-  supporting heterogeneous `time_points` lengths per case. RK4 drive
-  interpolation uses the current output interval's sample segment directly, so
-  the 200-substep inner loop performs no binary searches or sample loads.
+- **Automatic sweep and grid batching:** independent `evolve` operations in one
+  program or `{"version":1,"programs":[...]}` envelope are grouped by
+  `(d, K, C, lindblad)` and executed on a persistent `atomicAdd` work queue
+  sorted by descending trajectory length, supporting heterogeneous `time_points`
+  per case. `suquc --grid` fuses device × patch × sweep × shot branches with
+  common subexpression elimination and chunks against `suqu_engine_cuda
+  --capabilities` (see `docs/parallel-compilation.md`). Small Hermitian
+  eigensolves (`d ≤ 32`, batch ≥ 8), including deferred `initial_state: null`
+  ground states, run in a batched cyclic-Jacobi kernel. A `--serve` worker mode
+  reuses one CUDA context across requests (used automatically by
+  `suqu_experiment`). RK4 drive interpolation uses the current output interval's
+  sample segment directly, so the 200-substep inner loop performs no binary
+  searches or sample loads.
 - **Precision:** all GPU kernels use double precision to preserve fixture
   parity (measured population/density differences vs CPU are ~1e-15). Consumer
   GeForce GPUs have only 2 FP64 lanes per SM (1:64 FP64:FP32), so one-warp-per-SM

@@ -232,6 +232,12 @@ if(BUILD_TESTING)
           )
         set_tests_properties(cuda_engine_parity PROPERTIES TIMEOUT 300)
         add_test(
+          NAME cuda_parallel_batch
+          COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/cuda/test_cuda_batch.py
+                  $<TARGET_FILE:suqu_engine_cuda> ${SUQU_COMPILER_EXECUTABLE}
+          )
+        set_tests_properties(cuda_parallel_batch PROPERTIES TIMEOUT 300)
+        add_test(
           NAME cuda_closed_system_dynamics
           COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_dynamics.py
                   $<TARGET_FILE:suqu_engine_cuda>

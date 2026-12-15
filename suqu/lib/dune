@@ -2,5 +2,5 @@
  (name suqu)
  (public_name suqu)
  (libraries yojson)
- (modules ast circuit decoherence hamiltonian ir noise_decoherence parameterized qubit waveform)
+ (modules ast backend_capabilities circuit decoherence frontend fuse grid_compiler hamiltonian ir noise_decoherence parameterized qubit waveform)
  (flags (:standard -w +a-4-6-29-40-42-44-45-48-66-70 -warn-error +a)))

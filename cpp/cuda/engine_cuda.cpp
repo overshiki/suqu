@@ -20,6 +20,7 @@ struct RunStats {
   int density_cases_gpu = 0;
   int density_cases_cpu = 0;
   int eig_gpu = 0;
+  int eig_jacobi_gpu = 0;
   int gate_gpu = 0;
   double gpu_seconds = 0.0;
 };
@@ -75,7 +76,17 @@ int max_ket_dim() {
   return value;
 }
 
-Spectrum diagonalize_host(const Matrix& matrix) {
+int jacobi_min_batch() {
+  static const int value = static_cast<int>(std::max(1L, env_long("SUQU_CUDA_JACOBI_MIN_BATCH", 8)));
+  return value;
+}
+
+int jacobi_max_dim() {
+  static const int value = std::clamp(static_cast<int>(env_long("SUQU_CUDA_JACOBI_MAX_DIM", 32)), 1, 32);
+  return value;
+}
+
+Matrix validate_hermitian(const Matrix& matrix) {
   if (matrix.rows() == 0 || matrix.rows() != matrix.cols()) {
     throw std::runtime_error("diagonalize requires a nonempty square matrix");
   }
@@ -84,7 +95,11 @@ Spectrum diagonalize_host(const Matrix& matrix) {
   if (asymmetry > tolerance(1e-14, 1e-13, scale)) {
     throw std::runtime_error("diagonalize requires a Hermitian matrix");
   }
-  Matrix hermitian = (matrix + matrix.adjoint()) * 0.5;
+  return (matrix + matrix.adjoint()) * 0.5;
+}
+
+Spectrum diagonalize_host(const Matrix& matrix) {
+  Matrix hermitian = validate_hermitian(matrix);
   Eigen::SelfAdjointEigenSolver<Matrix> solver;
   solver.compute(hermitian, Eigen::ComputeEigenvectors);
   if (solver.info() != Eigen::Success) throw std::runtime_error("eigensolver failed");
@@ -95,15 +110,7 @@ Spectrum diagonalize_host(const Matrix& matrix) {
 }
 
 Value diagonalize_gpu(const Matrix& matrix) {
-  if (matrix.rows() == 0 || matrix.rows() != matrix.cols()) {
-    throw std::runtime_error("diagonalize requires a nonempty square matrix");
-  }
-  double scale = matrix.cwiseAbs().maxCoeff();
-  double asymmetry = (matrix - matrix.adjoint()).cwiseAbs().maxCoeff();
-  if (asymmetry > tolerance(1e-14, 1e-13, scale)) {
-    throw std::runtime_error("diagonalize requires a Hermitian matrix");
-  }
-  Matrix hermitian = (matrix + matrix.adjoint()) * 0.5;
+  Matrix hermitian = validate_hermitian(matrix);
   const int d = static_cast<int>(hermitian.rows());
   Eigen::VectorXd eigenvalues(d);
   Matrix eigenvectors(d, d);
@@ -122,6 +129,56 @@ Value diagonalize_gpu(const Matrix& matrix) {
   return Spectrum{std::move(eigenvalues), std::move(eigenvectors)};
 }
 
+void solve_hermitian_batch(const std::vector<Matrix>& inputs, bool use_cuda,
+                           std::vector<Spectrum>& outputs) {
+  outputs.clear();
+  outputs.reserve(inputs.size());
+  if (inputs.empty()) return;
+  const int d = static_cast<int>(inputs.front().rows());
+  if (!use_cuda || static_cast<int>(inputs.size()) < jacobi_min_batch() || d > jacobi_max_dim()) {
+    for (const auto& m : inputs) outputs.push_back(diagonalize_host(m));
+    return;
+  }
+
+  std::vector<Matrix> symmetrized;
+  symmetrized.reserve(inputs.size());
+  std::vector<Complex> flat;
+  flat.reserve(static_cast<std::size_t>(inputs.size()) * d * d);
+  for (const auto& m : inputs) {
+    symmetrized.push_back(validate_hermitian(m));
+    const auto* ptr = reinterpret_cast<const Complex*>(symmetrized.back().data());
+    flat.insert(flat.end(), ptr, ptr + static_cast<std::size_t>(d) * d);
+  }
+  std::vector<double> evals(static_cast<std::size_t>(inputs.size()) * d);
+  std::vector<Complex> evecs(static_cast<std::size_t>(inputs.size()) * d * d);
+  std::vector<int> converged;
+  std::string error;
+  auto t0 = std::chrono::steady_clock::now();
+  if (!launch_jacobi_batch(d, static_cast<int>(inputs.size()), flat.data(),
+                           evals.data(), evecs.data(), converged, error)) {
+    throw std::runtime_error(error);
+  }
+  auto t1 = std::chrono::steady_clock::now();
+  g_stats.gpu_seconds += std::chrono::duration<double>(t1 - t0).count();
+
+  for (std::size_t b = 0; b < inputs.size(); ++b) {
+    if (converged[b] == 0) {
+      outputs.push_back(diagonalize_host(inputs[b]));
+      continue;
+    }
+    ++g_stats.eig_jacobi_gpu;
+    Eigen::VectorXd ev(d);
+    Matrix evec(d, d);
+    std::copy_n(evals.data() + b * d, d, ev.data());
+    std::copy_n(evecs.data() + b * d * d, static_cast<std::size_t>(d) * d,
+                reinterpret_cast<Complex*>(evec.data()));
+    if (!ev.allFinite() || !evec.allFinite()) {
+      throw std::runtime_error("eigensolver produced non-finite results");
+    }
+    outputs.push_back(Spectrum{std::move(ev), std::move(evec)});
+  }
+}
+
 struct ParsedEvolve {
   std::size_t slot = 0;
   const Json* source = nullptr;
@@ -130,6 +187,7 @@ struct ParsedEvolve {
   std::vector<std::vector<Complex>> drive_samples;
   std::vector<double> time_points;
   Vector initial_state;
+  bool needs_ground_state = false;
   std::vector<Matrix> collapse_operators;
   std::vector<Matrix> collapse_ldl;
 
@@ -236,19 +294,63 @@ ParsedEvolve parse_evolve(const Json& operation, const std::vector<Value>& value
     out.initial_state.resize(dimension);
     for (Eigen::Index i = 0; i < dimension; ++i) out.initial_state(i) = scalar_from_json(init[i]);
   } else {
-    Spectrum spectrum = diagonalize_host(out.static_hamiltonian);
-    out.initial_state = spectrum.eigenvectors.col(0);
+    (void)validate_hermitian(out.static_hamiltonian);
+    out.initial_state = Vector::Zero(dimension);
+    out.needs_ground_state = true;
   }
   return out;
 }
 
-void flush_ket_group(const std::vector<std::pair<std::size_t, ParsedEvolve>>& group,
-                     bool use_cuda, std::vector<Value>& values) {
-  const int d = static_cast<int>(group.front().second.static_hamiltonian.rows());
+struct ProgramState {
+  const JsonArray* operations = nullptr;
+  std::vector<Value> values;
+  std::vector<bool> unready;
+  std::unordered_set<std::string> labels;
+  std::vector<std::size_t> deferred_ops;
+
+  void ensure_slot(std::size_t slot) {
+    if (values.size() <= slot) {
+      values.resize(slot + 1);
+      unready.resize(slot + 1, false);
+    }
+  }
+
+  bool is_unready(std::size_t slot) const {
+    return slot < unready.size() && unready[slot];
+  }
+};
+
+struct PendingEvolve {
+  ProgramState* state = nullptr;
+  std::size_t slot = 0;
+  ParsedEvolve parsed;
+};
+
+void resolve_ground_states(std::vector<PendingEvolve>& group, bool use_cuda) {
+  std::vector<Matrix> mats;
+  std::vector<ParsedEvolve*> targets;
+  for (auto& entry : group) {
+    if (entry.parsed.needs_ground_state) {
+      mats.push_back(entry.parsed.static_hamiltonian);
+      targets.push_back(&entry.parsed);
+    }
+  }
+  if (mats.empty()) return;
+  std::vector<Spectrum> spectra;
+  solve_hermitian_batch(mats, use_cuda, spectra);
+  for (std::size_t i = 0; i < targets.size(); ++i) {
+    targets[i]->initial_state = spectra[i].eigenvectors.col(0);
+    targets[i]->needs_ground_state = false;
+  }
+}
+
+void flush_ket_group(std::vector<PendingEvolve>& group, bool use_cuda) {
+  resolve_ground_states(group, use_cuda);
+  const int d = static_cast<int>(group.front().parsed.static_hamiltonian.rows());
   std::vector<KetCaseInput> inputs;
   inputs.reserve(group.size());
-  for (const auto& [slot, item] : group) {
-    (void)slot;
+  for (const auto& entry : group) {
+    const auto& item = entry.parsed;
     KetCaseInput in;
     in.h0 = reinterpret_cast<const Complex*>(item.static_hamiltonian.data());
     in.drives.reserve(item.drive_operators.size());
@@ -280,30 +382,33 @@ void flush_ket_group(const std::vector<std::pair<std::size_t, ParsedEvolve>>& gr
       const int T = inputs[b].num_times;
       Evolution evo;
       evo.time_points.resize(T);
-      for (int t = 0; t < T; ++t) evo.time_points(t) = group[b].second.time_points[t];
+      for (int t = 0; t < T; ++t) evo.time_points(t) = group[b].parsed.time_points[t];
       evo.states.resize(d, T);
       const Complex* src = output.data() + b * static_cast<std::size_t>(max_T) * d;
       for (int t = 0; t < T; ++t)
         for (int i = 0; i < d; ++i) evo.states(i, t) = src[t * d + i];
-      values[group[b].first] = std::move(evo);
+      group[b].state->values[group[b].slot] = std::move(evo);
+      group[b].state->unready[group[b].slot] = false;
     }
     return;
   }
 
   g_stats.ket_cases_cpu += static_cast<int>(group.size());
-  for (const auto& [slot, item] : group) {
-    values[slot] = execute_static_operation(*item.source, slot, values);
+  for (const auto& entry : group) {
+    auto& values = entry.state->values;
+    values[entry.slot] = execute_static_operation(*entry.parsed.source, entry.slot, values);
+    entry.state->unready[entry.slot] = false;
   }
 }
 
-void flush_density_group(const std::vector<std::pair<std::size_t, ParsedEvolve>>& group,
-                         bool use_cuda, std::vector<Value>& values) {
-  const int d = static_cast<int>(group.front().second.static_hamiltonian.rows());
+void flush_density_group(std::vector<PendingEvolve>& group, bool use_cuda) {
+  resolve_ground_states(group, use_cuda);
+  const int d = static_cast<int>(group.front().parsed.static_hamiltonian.rows());
   std::vector<DensityCaseInput> inputs;
   inputs.reserve(group.size());
   int max_T = 1;
-  for (const auto& [slot, item] : group) {
-    (void)slot;
+  for (const auto& entry : group) {
+    const auto& item = entry.parsed;
     DensityCaseInput in;
     in.h0 = reinterpret_cast<const Complex*>(item.static_hamiltonian.data());
     for (std::size_t k = 0; k < item.drive_operators.size(); ++k) {
@@ -338,41 +443,43 @@ void flush_density_group(const std::vector<std::pair<std::size_t, ParsedEvolve>>
       const int T = inputs[b].num_times;
       DensityEvolution evo;
       evo.time_points.resize(T);
-      for (int t = 0; t < T; ++t) evo.time_points(t) = group[b].second.time_points[t];
+      for (int t = 0; t < T; ++t) evo.time_points(t) = group[b].parsed.time_points[t];
       evo.densities.resize(T);
       const Complex* src = output.data() + b * static_cast<std::size_t>(max_T) * n2;
       for (int t = 0; t < T; ++t) {
         evo.densities[t].resize(d, d);
         std::copy_n(src + t * n2, n2, evo.densities[t].data());
       }
-      values[group[b].first] = std::move(evo);
+      group[b].state->values[group[b].slot] = std::move(evo);
+      group[b].state->unready[group[b].slot] = false;
     }
     return;
   }
 
   g_stats.density_cases_cpu += static_cast<int>(group.size());
-  for (const auto& [slot, item] : group) {
-    values[slot] = execute_static_operation(*item.source, slot, values);
+  for (const auto& entry : group) {
+    auto& values = entry.state->values;
+    values[entry.slot] = execute_static_operation(*entry.parsed.source, entry.slot, values);
+    entry.state->unready[entry.slot] = false;
   }
 }
 
-void flush_pending(std::vector<std::pair<std::size_t, ParsedEvolve>>& pending,
-                   bool use_cuda, std::vector<Value>& values) {
+void flush_pending(std::vector<PendingEvolve>& pending, bool use_cuda) {
   std::size_t pos = 0;
   while (pos < pending.size()) {
-    auto key = pending[pos].second.key();
+    auto key = pending[pos].parsed.key();
     std::size_t end = pos + 1;
-    while (end < pending.size() && pending[end].second.key() == key) ++end;
-    std::vector<std::pair<std::size_t, ParsedEvolve>> group(
+    while (end < pending.size() && pending[end].parsed.key() == key) ++end;
+    std::vector<PendingEvolve> group(
         std::make_move_iterator(pending.begin() + pos),
         std::make_move_iterator(pending.begin() + end));
     const int d = std::get<0>(key);
     const bool lindblad = std::get<3>(key);
     const bool eligible = use_cuda && d >= evolve_min_dim() && d <= max_ket_dim();
     if (lindblad) {
-      flush_density_group(group, eligible, values);
+      flush_density_group(group, eligible);
     } else {
-      flush_ket_group(group, eligible, values);
+      flush_ket_group(group, eligible);
     }
     pos = end;
   }
@@ -500,25 +607,62 @@ Value densify_copy(const Value& stored) {
   return stored;
 }
 
-} // namespace
-
-std::vector<Value> execute_program(const Json& program, Backend backend) {
-  g_stats = RunStats{};
-  if (index_from_json(program["version"], "version") != 1) {
-    throw std::runtime_error("unsupported IR version");
-  }
-  const bool use_cuda = (backend == Backend::Cuda);
-  if (use_cuda) {
-    std::string error;
-    if (!select_device(static_cast<int>(env_long("SUQU_CUDA_DEVICE", 0)), error)) {
-      throw std::runtime_error(error);
+void execute_deferred(ProgramState& st) {
+  const auto& operations = *st.operations;
+  for (std::size_t slot : st.deferred_ops) {
+    st.ensure_slot(slot);
+    const auto& op = operations[slot];
+    if (op["op"].as_string() == "store_result") {
+      const std::size_t operand = index_from_json(op["operand"], "operand");
+      st.values[slot] = densify_copy(st.values[operand]);
+    } else {
+      st.values[slot] = execute_static_operation(op, slot, st.values);
     }
+    st.unready[slot] = false;
   }
+  st.deferred_ops.clear();
+}
 
-  const auto& operations = program["operations"].as_array();
-  std::vector<Value> values;
-  values.reserve(operations.size());
-  std::unordered_set<std::string> result_labels;
+struct PendingDiag {
+  ProgramState* state = nullptr;
+  std::size_t slot = 0;
+  Matrix matrix;
+};
+
+void flush_diags(std::vector<PendingDiag>& diags, bool use_cuda) {
+  std::size_t pos = 0;
+  while (pos < diags.size()) {
+    const Eigen::Index d = diags[pos].matrix.rows();
+    std::size_t end = pos + 1;
+    while (end < diags.size() && diags[end].matrix.rows() == d) ++end;
+    std::vector<Matrix> mats;
+    mats.reserve(end - pos);
+    for (std::size_t k = pos; k < end; ++k) mats.push_back(std::move(diags[k].matrix));
+    std::vector<Spectrum> spectra;
+    solve_hermitian_batch(mats, use_cuda, spectra);
+    for (std::size_t k = pos; k < end; ++k) {
+      const std::size_t idx = k - pos;
+      diags[k].state->values[diags[k].slot] = std::move(spectra[idx]);
+      diags[k].state->unready[diags[k].slot] = false;
+    }
+    pos = end;
+  }
+  diags.clear();
+}
+
+void flush_all(ProgramState& st, bool use_cuda, std::vector<PendingEvolve>& pending,
+               std::vector<PendingDiag>& diags) {
+  if (!diags.empty()) flush_diags(diags, use_cuda);
+  if (!pending.empty()) flush_pending(pending, use_cuda);
+  if (!st.deferred_ops.empty()) execute_deferred(st);
+}
+
+void process_program_ops(ProgramState& st, bool use_cuda, std::vector<PendingEvolve>& pending,
+                         std::vector<PendingDiag>& diags) {
+  const auto& operations = *st.operations;
+  st.values.reserve(operations.size());
+  auto& values = st.values;
+  auto& result_labels = st.labels;
 
   for (std::size_t i = 0; i < operations.size(); ++i) {
     const auto& operation = operations[i];
@@ -527,56 +671,16 @@ std::vector<Value> execute_program(const Json& program, Backend backend) {
       throw std::runtime_error("operation index must equal its array position");
     }
     const std::string_view type = operation["op"].as_string();
+    const bool has_pending = !pending.empty() || !diags.empty() || !st.deferred_ops.empty();
 
     if (use_cuda && type == "evolve") {
-      // A contiguous run of evolve/literal_matrix/store_result ops is independent:
-      // none of these ops can consume an Evolution or DensityEvolution operand.
-      std::size_t run_end = i;
-      while (run_end < operations.size()) {
-        if (!operations[run_end].is_object()) break;
-        const std::string_view t = operations[run_end]["op"].as_string();
-        if (t != "evolve" && t != "literal_matrix" && t != "store_result") break;
-        ++run_end;
+      st.ensure_slot(i);
+      ParsedEvolve parsed = parse_evolve(operation, values, i);
+      if (!pending.empty() && parsed.key() != pending.back().parsed.key()) {
+        flush_all(st, true, pending, diags);
       }
-      values.resize(run_end);
-      std::vector<std::pair<std::size_t, ParsedEvolve>> pending;
-      std::vector<std::size_t> deferred_stores;
-
-      for (std::size_t j = i; j < run_end; ++j) {
-        const auto& op_j = operations[j];
-        if (!op_j.is_object()) throw std::runtime_error("operation must be an object");
-        if (index_from_json(op_j["index"], "index") != j) {
-          throw std::runtime_error("operation index must equal its array position");
-        }
-        const std::string_view tj = op_j["op"].as_string();
-        if (tj == "evolve") {
-          ParsedEvolve parsed = parse_evolve(op_j, values, j);
-          if (!pending.empty() && parsed.key() != pending.front().second.key()) {
-            flush_pending(pending, true, values);
-          }
-          pending.emplace_back(j, std::move(parsed));
-        } else if (tj == "literal_matrix") {
-          values[j] = matrix_from_json(op_j["matrix"]);
-        } else if (tj == "store_result") {
-          const std::string& label = op_j["label"].as_string();
-          if (!result_labels.insert(label).second) {
-            throw std::runtime_error("duplicate store_result label: " + label);
-          }
-          std::size_t operand = index_from_json(op_j["operand"], "operand");
-          if (operand >= j) {
-            throw std::runtime_error("store_result operand must refer to an earlier slot");
-          }
-          deferred_stores.push_back(j);
-        } else {
-          throw std::runtime_error("unsupported operation in evolve batch: " + std::string(tj));
-        }
-      }
-      flush_pending(pending, true, values);
-      for (std::size_t slot : deferred_stores) {
-        const std::size_t operand = index_from_json(operations[slot]["operand"], "operand");
-        values[slot] = densify_copy(values[operand]);
-      }
-      i = run_end - 1;
+      pending.push_back(PendingEvolve{&st, i, std::move(parsed)});
+      st.unready[i] = true;
       continue;
     }
 
@@ -589,14 +693,70 @@ std::vector<Value> execute_program(const Json& program, Backend backend) {
       if (operand >= i) {
         throw std::runtime_error("store_result operand must refer to an earlier slot");
       }
-      values.push_back(densify_copy(values[operand]));
+      if (use_cuda && has_pending) {
+        st.ensure_slot(i);
+        st.unready[i] = true;
+        st.deferred_ops.push_back(i);
+      } else {
+        st.ensure_slot(i);
+        st.values[i] = densify_copy(values[operand]);
+      }
+      continue;
+    }
+
+    if (use_cuda && type == "expectation" && has_pending) {
+      const std::size_t state_slot = index_from_json(operation["state"], "state");
+      const std::size_t op_slot = index_from_json(operation["operator"], "operator");
+      if (state_slot >= i || op_slot >= i) {
+        throw std::runtime_error("expectation operands must refer to earlier slots");
+      }
+      if (st.is_unready(state_slot) || st.is_unready(op_slot)) {
+        st.ensure_slot(i);
+        st.unready[i] = true;
+        st.deferred_ops.push_back(i);
+        continue;
+      }
+    }
+
+    if (type == "literal_matrix" || type == "build_operator" || type == "identity") {
+      st.ensure_slot(i);
+      st.values[i] = execute_static_operation(operation, i, values);
       continue;
     }
 
     if (use_cuda && type == "diagonalize") {
       Matrix m = matrix_from_json(operation["matrix"]);
+      if (m.rows() <= jacobi_max_dim()) {
+        (void)validate_hermitian(m);
+        st.ensure_slot(i);
+        st.unready[i] = true;
+        diags.push_back(PendingDiag{&st, i, std::move(m)});
+        continue;
+      }
+    }
+    if (use_cuda && type == "diagonalize_operand") {
+      const auto& operand = previous_operand(values, operation["matrix"], type);
+      if (std::holds_alternative<Matrix>(operand)) {
+        const auto& m = std::get<Matrix>(operand);
+        if (m.rows() <= jacobi_max_dim()) {
+          (void)validate_hermitian(m);
+          st.ensure_slot(i);
+          st.unready[i] = true;
+          diags.push_back(PendingDiag{&st, i, m});
+          continue;
+        }
+      }
+    }
+
+    // Any remaining op is a synchronization point for this program's pending
+    // batch and deferred continuations.
+    if (use_cuda) flush_all(st, true, pending, diags);
+    st.ensure_slot(i);
+
+    if (use_cuda && type == "diagonalize") {
+      Matrix m = matrix_from_json(operation["matrix"]);
       if (m.rows() >= eig_min_dim() && m.rows() == m.cols()) {
-        values.push_back(diagonalize_gpu(m));
+        st.values[i] = diagonalize_gpu(m);
         continue;
       }
     }
@@ -605,7 +765,7 @@ std::vector<Value> execute_program(const Json& program, Backend backend) {
       if (std::holds_alternative<Matrix>(operand)) {
         const auto& m = std::get<Matrix>(operand);
         if (m.rows() >= eig_min_dim() && m.rows() == m.cols()) {
-          values.push_back(diagonalize_gpu(m));
+          st.values[i] = diagonalize_gpu(m);
           continue;
         }
       }
@@ -614,13 +774,142 @@ std::vector<Value> execute_program(const Json& program, Backend backend) {
       bool handled = false;
       Value result = execute_gate_fidelity_gpu(operation, values, handled);
       if (handled) {
-        values.push_back(std::move(result));
+        st.values[i] = std::move(result);
         continue;
       }
     }
-    values.push_back(execute_static_operation(operation, i, values));
+    st.values[i] = execute_static_operation(operation, i, values);
   }
-  return values;
+}
+
+void finalize_program(ProgramState& st, std::ostream& out) {
+  const auto& operations = *st.operations;
+  out << '{';
+  bool first = true;
+  for (std::size_t index = 0; index < operations.size(); ++index) {
+    const auto& operation = operations[index];
+    if (operation["op"].as_string() != "store_result") continue;
+    if (!first) out << ',';
+    first = false;
+    print_json_string(out, operation["label"].as_string());
+    out << ':';
+    print_value(out, st.values[index]);
+  }
+  out << '}';
+}
+
+void ensure_backend(bool use_cuda) {
+  if (use_cuda) {
+    std::string error;
+    if (!select_device(static_cast<int>(env_long("SUQU_CUDA_DEVICE", 0)), error)) {
+      throw std::runtime_error(error);
+    }
+  }
+}
+
+} // namespace
+
+std::vector<Value> execute_program(const Json& program, Backend backend) {
+  g_stats = RunStats{};
+  if (index_from_json(program["version"], "version") != 1) {
+    throw std::runtime_error("unsupported IR version");
+  }
+  const bool use_cuda = (backend == Backend::Cuda);
+  ensure_backend(use_cuda);
+  ProgramState st;
+  st.operations = &program["operations"].as_array();
+  std::vector<PendingEvolve> pending;
+  std::vector<PendingDiag> diags;
+  process_program_ops(st, use_cuda, pending, diags);
+  flush_all(st, use_cuda, pending, diags);
+  return std::move(st.values);
+}
+
+void execute_to_json(const Json& input, Backend backend, std::ostream& out) {
+  g_stats = RunStats{};
+  if (index_from_json(input["version"], "version") != 1) {
+    throw std::runtime_error("unsupported IR version");
+  }
+  const bool use_cuda = (backend == Backend::Cuda);
+  const auto& fields = input.as_object();
+  if (fields.count("programs") == 0) {
+    ensure_backend(use_cuda);
+    ProgramState st;
+    st.operations = &input["operations"].as_array();
+    std::vector<PendingEvolve> pending;
+    std::vector<PendingDiag> diags;
+    process_program_ops(st, use_cuda, pending, diags);
+    flush_all(st, use_cuda, pending, diags);
+    finalize_program(st, out);
+    return;
+  }
+
+  const auto& programs = input["programs"].as_array();
+  std::vector<ProgramState> states;
+  states.reserve(programs.size());
+  std::vector<PendingEvolve> pending;
+  std::vector<PendingDiag> diags;
+  for (const auto& sub : programs) {
+    if (!sub.is_object()) throw std::runtime_error("envelope program must be an object");
+    const auto& sub_fields = sub.as_object();
+    if (sub_fields.count("version") > 0 && index_from_json(sub["version"], "version") != 1) {
+      throw std::runtime_error("unsupported IR version in envelope program");
+    }
+    if (sub_fields.count("operations") == 0) {
+      throw std::runtime_error("envelope program requires operations");
+    }
+    if (use_cuda && states.empty()) ensure_backend(true);
+    states.push_back(ProgramState{&sub["operations"].as_array(), {}, {}, {}, {}});
+    process_program_ops(states.back(), use_cuda, pending, diags);
+  }
+  flush_diags(diags, use_cuda);
+  flush_pending(pending, use_cuda);
+  for (auto& st : states) {
+    if (!st.deferred_ops.empty()) execute_deferred(st);
+  }
+
+  out << "{\"version\":1,\"results\":[";
+  for (std::size_t i = 0; i < states.size(); ++i) {
+    if (i > 0) out << ',';
+    finalize_program(states[i], out);
+  }
+  out << "]}";
+}
+
+std::string capabilities_json() {
+  const DeviceInfo info = query_device_info();
+  const long max_dim = std::numeric_limits<int>::max();
+  std::ostringstream os;
+  os << "{\n"
+     << "  \"target_name\": \"";
+  if (info.available) {
+    for (const char* p = info.name.c_str(); *p != '\0'; ++p) {
+      if (*p == '"' || *p == '\\') os << '\\';
+      os << *p;
+    }
+    os << "\"";
+  } else {
+    os << "cuda-generic\"";
+  }
+  os << ",\n"
+     << "  \"ir_version\": 1,\n"
+     << "  \"supported_ops\": [\"diagonalize\", \"diagonalize_operand\", \"literal_matrix\", "
+        "\"build_operator\", \"identity\", \"kronecker_product\", \"matmul\", \"scale\", "
+        "\"add\", \"truncate\", \"evolve\", \"analyze_spectrum\", \"coupling_metrics\", "
+        "\"expectation\", \"gate_fidelity\", \"store_result\"],\n"
+     << "  \"precision\": \"fp64\",\n"
+     << "  \"max_ket_dim\": " << max_ket_dim() << ",\n"
+     << "  \"max_lindblad_dim\": " << max_density_dimension() << ",\n"
+     << "  \"max_drives\": " << max_dim << ",\n"
+     << "  \"max_collapse_ops\": 3,\n"
+     << "  \"eig_gpu_min_dim\": " << eig_min_dim() << ",\n"
+     << "  \"max_batch_cases\": 65536,\n"
+     << "  \"device_memory_budget_bytes\": " << info.memory_budget_bytes << ",\n"
+     << "  \"sm_count\": ";
+  if (info.available) os << info.sm_count;
+  else os << "null";
+  os << "\n}\n";
+  return os.str();
 }
 
 std::string last_run_summary() {
@@ -630,6 +919,7 @@ std::string last_run_summary() {
      << " gpu_density_cases=" << g_stats.density_cases_gpu
      << " cpu_density_cases=" << g_stats.density_cases_cpu
      << " gpu_diagonalize=" << g_stats.eig_gpu
+     << " gpu_jacobi_eig=" << g_stats.eig_jacobi_gpu
      << " gpu_gate_fidelity=" << g_stats.gate_gpu
      << " gpu_kernel_time_s=" << g_stats.gpu_seconds;
   return os.str();

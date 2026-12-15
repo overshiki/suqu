@@ -1,0 +1,230 @@
+#!/usr/bin/env python3
+"""End-to-end tests for parallel compilation, batched Jacobi spectra, load
+balancing, and the persistent --serve worker (docs/parallel-compilation.md).
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import struct
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import test_cuda_engine as base  # noqa: E402
+
+op = base.op
+encode_matrix = base.encode_matrix
+encode_scalar = base.encode_scalar
+decode_matrix = base.decode_matrix
+
+
+def run_engine(engine: str, program: dict, backend: str = "cuda") -> tuple[dict, str]:
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "p.json"
+        path.write_text(json.dumps(program), encoding="utf-8")
+        proc = subprocess.run(
+            [engine, f"--backend={backend}", "--stats", str(path)],
+            capture_output=True, text=True, timeout=180, check=True,
+        )
+    return json.loads(proc.stdout), proc.stderr.strip()
+
+
+def test_batched_jacobi(engine: str, rng: np.random.Generator) -> None:
+    for d in (2, 3, 8, 16, 32):
+        mats = [base.random_hermitian(rng, d) for _ in range(48)]
+        mats.append(np.diag(np.linspace(-2.0, 3.0, d)).astype(complex))  # already diagonal
+        deg = rng.standard_normal((d, d)) + 1j * rng.standard_normal((d, d))
+        q, _ = np.linalg.qr(deg)
+        mats.append(q @ np.diag([1.0] * (d - 1) + [2.0]) @ q.conj().T)  # degenerate
+
+        operations = []
+        for i, m in enumerate(mats):
+            operations.append(op(len(operations), "literal_matrix", matrix=encode_matrix(m)))
+            operations.append(op(len(operations), "diagonalize_operand", matrix=len(operations) - 1))
+            operations.append(op(len(operations), "store_result", label=f"spec_{i}", operand=len(operations) - 1))
+        # Also exercise deferred ground states (initial_state = null) in evolve.
+        for i in range(16):
+            times = [0.0, 0.5, 1.0]
+            operations.append(op(
+                len(operations), "evolve", static_hamiltonian=encode_matrix(mats[i] * 0.1),
+                static_hamiltonian_operand=None, drive_operators=[], drive_operands=[],
+                drive_samples=[], time_points=times, initial_state=None,
+                collapse_operators=[], collapse_operands=[],
+            ))
+            operations.append(op(len(operations), "store_result", label=f"evo_{i}", operand=len(operations) - 1))
+
+        result, stats = run_engine(engine, {"version": 1, "operations": operations})
+        assert "gpu_jacobi_eig=" in stats, stats
+        jacobi_count = int(stats.split("gpu_jacobi_eig=")[1].split()[0])
+        assert jacobi_count >= len(mats) + 16, stats
+
+        for i, m in enumerate(mats):
+            payload = result[f"spec_{i}"]
+            evals = np.array(payload["eigenvalues"], dtype=float)
+            evecs = decode_matrix(payload["eigenvectors"])
+            ref = np.linalg.eigvalsh(m)
+            np.testing.assert_allclose(evals, ref, atol=1e-11, rtol=1e-12)
+            residual = np.linalg.norm(m @ evecs - evecs @ np.diag(evals), ord=2)
+            ortho = np.linalg.norm(evecs.conj().T @ evecs - np.eye(d), ord=2)
+            assert residual < 1e-9, (d, i, residual)
+            assert ortho < 1e-10, (d, i, ortho)
+
+        for i in range(16):
+            kets = decode_matrix(result[f"evo_{i}"]["states"])
+            w, v = np.linalg.eigh(mats[i] * 0.1)
+            psi0 = v[:, 0]
+            t = 1.0
+            expected = np.exp(-1j * w[0] * t) * psi0
+            # Eigenvector global phase is not part of the IR golden contract.
+            got_rho = np.outer(kets[-1], kets[-1].conj())
+            ref_rho = np.outer(expected, expected.conj())
+            np.testing.assert_allclose(got_rho, ref_rho, atol=1e-10, rtol=1e-10)
+    print("PASS batched cyclic-Jacobi eigensolver + deferred ground states (d=2..32)")
+
+
+def test_load_balanced_heterogeneous_batch(engine: str, rng: np.random.Generator) -> None:
+    operations = []
+    lengths = [5, 160, 20, 80] * 6
+    for case, T in enumerate(lengths):
+        d = 3
+        h0 = base.random_hermitian(rng, d) * 0.2
+        times = np.linspace(0.0, 0.05 * T, T).tolist()
+        operations.append(op(len(operations), "literal_matrix", matrix=encode_matrix(h0)))
+        operations.append(op(
+            len(operations), "evolve", static_hamiltonian=None,
+            static_hamiltonian_operand=len(operations) - 1, drive_operators=[], drive_operands=[],
+            drive_samples=[], time_points=times, initial_state=[encode_scalar(1.0), 0.0, 0.0],
+            collapse_operators=[], collapse_operands=[],
+        ))
+        operations.append(op(len(operations), "store_result", label=f"case_{case}", operand=len(operations) - 1))
+
+    program = {"version": 1, "operations": operations}
+    gpu, stats = run_engine(engine, program, "cuda")
+    cpu, _ = run_engine(engine, program, "cpu")
+    assert "gpu_ket_cases=24" in stats, stats
+    for case in range(len(lengths)):
+        g = decode_matrix(gpu[f"case_{case}"]["states"])
+        c = decode_matrix(cpu[f"case_{case}"]["states"])
+        np.testing.assert_allclose(g, c, atol=1e-13, rtol=1e-13)
+    print("PASS load-balanced persistent scheduler with 32x trajectory-length variance")
+
+
+class ServeClient:
+    def __init__(self, engine: str) -> None:
+        self.proc = subprocess.Popen(
+            [engine, "--serve"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE
+        )
+
+    def send(self, obj: dict) -> dict:
+        payload = json.dumps(obj).encode("utf-8")
+        assert self.proc.stdin is not None and self.proc.stdout is not None
+        self.proc.stdin.write(struct.pack("<I", len(payload)) + payload)
+        self.proc.stdin.flush()
+        header = self.proc.stdout.read(4)
+        assert len(header) == 4
+        (length,) = struct.unpack("<I", header)
+        return json.loads(self.proc.stdout.read(length))
+
+    def close(self) -> None:
+        resp = self.send({"op": "shutdown"})
+        assert resp["ok"]
+        assert self.proc.stdin is not None
+        self.proc.stdin.close()
+        assert self.proc.wait(timeout=10) == 0
+
+
+def test_serve_and_compiler_grid(engine: str, suquc: str, rng: np.random.Generator) -> None:
+    repo = Path(suquc).resolve().parent
+    while not (repo / "examples" / "grounded_transmon.json").is_file():
+        if repo.parent == repo:
+            raise RuntimeError("could not locate examples/grounded_transmon.json from suquc path")
+        repo = repo.parent
+    circuit = json.loads((repo / "examples" / "grounded_transmon.json").read_text())
+    devices = []
+    for idx, scale in enumerate([1.0, 1.05, 1.10, 1.15]):
+        c = json.loads(json.dumps(circuit))
+        c["resistance"] = [[r / scale for r in row] for row in c["resistance"]]
+        devices.append({
+            "name": f"q{idx}",
+            "circuit": c,
+            "experiment": {
+                "kind": "drive",
+                "base": {"duration": 12.0, "sample_dt": 0.1, "shape": "cosine", "peak_amp": 0.05},
+                "axes": {"peak_amp": [0.02, 0.04, 0.06, 0.08, 0.10, 0.12, 0.14, 0.16]},
+                "shots": 2,
+            },
+        })
+    grid = {"devices": devices}
+
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_path = Path(tmp)
+        grid_path = tmp_path / "grid.json"
+        ir_path = tmp_path / "grid.ir.json"
+        manifest_path = tmp_path / "grid.manifest.json"
+        grid_path.write_text(json.dumps(grid), encoding="utf-8")
+        subprocess.run(
+            [suquc, "--grid", str(grid_path), "--target=cuda",
+             "--manifest", str(manifest_path), "-o", str(ir_path)],
+            check=True, capture_output=True, text=True,
+        )
+        ir = json.loads(ir_path.read_text())
+        manifest = json.loads(manifest_path.read_text())
+        # 4 devices x 8 points x 2 shots = 64 branches; CSE shares workspace/drive
+        # operators across all devices (5 build_operator ops instead of 64*5=320).
+        build_count = sum(1 for o in ir["operations"] if o["op"] == "build_operator")
+        assert build_count == 5, build_count
+        assert manifest["branch_count"] == 64
+
+        client = ServeClient(engine)
+        resp = client.send({"id": "grid", "program": ir})
+        assert resp["ok"], resp
+        result = resp["result"]
+        assert len(result) == 128
+        manifest_labels = {r["label"] for c in manifest["chunks"] for r in c["results"]}
+        assert manifest_labels == set(result.keys())
+
+        bad = client.send({"id": "bad", "program": {"version": 1, "operations": [{"op": "bad", "index": 0}]}})
+        assert not bad["ok"]
+        good = client.send({"id": "ok", "program": ir})
+        assert good["ok"] and good["result"] == result
+        client.close()
+
+        # Compare against independent single-point suquc --drive compilations.
+        for dev_idx, amp in [(0, 0.02), (2, 0.10), (3, 0.16)]:
+            c = devices[dev_idx]["circuit"]
+            c_path = tmp_path / "c.json"
+            d_path = tmp_path / "d.json"
+            single_ir = tmp_path / "single.ir.json"
+            c_path.write_text(json.dumps(c))
+            d_path.write_text(json.dumps({
+                "duration": 12.0, "sample_dt": 0.1, "shape": "cosine", "peak_amp": amp,
+            }))
+            subprocess.run([suquc, str(c_path), "--drive", str(d_path), "-o", str(single_ir)], check=True)
+            single_res, _ = run_engine(engine, json.loads(single_ir.read_text()))
+            label = f"q{dev_idx}/p0/x{[0.02, 0.04, 0.06, 0.08, 0.10, 0.12, 0.14, 0.16].index(amp)}/s0/observable"
+            np.testing.assert_allclose(
+                [base.decode_scalar(v) for v in result[label]],
+                [base.decode_scalar(v) for v in single_res["observable"]],
+                atol=1e-12, rtol=1e-12,
+            )
+    print("PASS suquc --grid CSE + manifest + --serve recovery + sequential parity (64 branches)")
+
+
+def main() -> None:
+    if len(sys.argv) != 3:
+        raise SystemExit("usage: test_cuda_batch.py <suqu_engine_cuda> <suquc>")
+    engine, suquc = sys.argv[1], sys.argv[2]
+    rng = np.random.default_rng(20261215)
+    test_batched_jacobi(engine, rng)
+    test_load_balanced_heterogeneous_batch(engine, rng)
+    test_serve_and_compiler_grid(engine, suquc, rng)
+
+
+if __name__ == "__main__":
+    main()

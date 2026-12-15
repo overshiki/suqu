@@ -53,7 +53,10 @@ def make_parser() -> argparse.ArgumentParser:
         prog="suqu",
         description="Run suquc followed by suqu_engine and emit JSON results.",
     )
-    parser.add_argument("input", help="Circuit specification JSON")
+    parser.add_argument(
+        "input", nargs="?", default=None,
+        help="Circuit specification JSON (omit when forwarding --grid to suquc)",
+    )
     parser.add_argument(
         "-o", "--output", metavar="PATH", help="Write result JSON here instead of stdout"
     )
@@ -69,6 +72,18 @@ def make_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--keep-ir", metavar="PATH", help="Retain the generated IR at this path"
+    )
+    parser.add_argument(
+        "--target", choices=["cpu", "cuda"], default=None,
+        help="Compile a fused program for this backend target (queries engine capabilities)",
+    )
+    parser.add_argument(
+        "--capabilities", metavar="PATH", default=None,
+        help="Explicit backend capabilities JSON (default: query --engine --capabilities)",
+    )
+    parser.add_argument(
+        "--manifest", metavar="PATH", default=None,
+        help="Write the compiler's parallel-grid result manifest here",
     )
     parser.add_argument(
         "--pretty", action="store_true", help="Indent result JSON for readability"
@@ -136,34 +151,102 @@ def check_stage(stage: str, result: subprocess.CompletedProcess[str]) -> None:
     raise GlueError("", status=status)
 
 
-def run_pipeline(args: argparse.Namespace) -> dict:
-    with tempfile.TemporaryDirectory(prefix="suqu-") as directory:
-        ir_path = Path(directory) / "program.ir.json"
-        compiler = launch(
-            "compiler",
-            [args.compiler, args.input, *args.compiler_arg, "--output", str(ir_path)],
+def copy_atomic(source: Path, destination: Path) -> None:
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(
+        mode="w", encoding="utf-8", dir=destination.parent,
+        prefix=f".{destination.name}.", suffix=".tmp", delete=False
+    ) as handle:
+        temporary = Path(handle.name)
+        with source.open("r", encoding="utf-8") as src:
+            shutil.copyfileobj(src, handle)
+        handle.flush()
+        os.fsync(handle.fileno())
+    try:
+        os.replace(temporary, destination)
+    except OSError:
+        temporary.unlink(missing_ok=True)
+        raise
+
+
+def discover_capabilities(engine: str, directory: Path) -> Path | None:
+    """Query `<engine> --capabilities`; return None if unsupported."""
+    try:
+        proc = subprocess.run(
+            [engine, "--capabilities"],
+            text=True, capture_output=True, check=False, timeout=15.0,
         )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if proc.returncode != 0 or not proc.stdout.strip():
+        return None
+    try:
+        parsed = json.loads(proc.stdout)
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(parsed, dict):
+        return None
+    caps_path = directory / "capabilities.json"
+    caps_path.write_text(json.dumps(parsed), encoding="utf-8")
+    return caps_path
+
+
+def merge_envelope_results(result: dict) -> dict:
+    """Flatten a multi-program engine envelope into one label -> value object."""
+    if "results" not in result or "version" not in result:
+        return result
+    if not isinstance(result["results"], list):
+        raise GlueError("engine envelope field 'results' must be an array")
+    merged: dict = {}
+    for sub in result["results"]:
+        if not isinstance(sub, dict):
+            raise GlueError("engine envelope results must be objects")
+        for key, value in sub.items():
+            if key in merged:
+                raise GlueError(f"duplicate result label across chunks: {key}")
+            merged[key] = value
+    return merged
+
+
+def run_pipeline(args: argparse.Namespace) -> dict:
+    has_grid = any(
+        arg == "--grid" or arg.startswith("--grid=") for arg in args.compiler_arg
+    )
+    if args.input is None and not has_grid:
+        raise GlueError(
+            "missing input circuit JSON (or forward --grid via --compiler-arg)", status=2
+        )
+    with tempfile.TemporaryDirectory(prefix="suqu-") as directory:
+        work = Path(directory)
+        ir_path = work / "program.ir.json"
+        compiler_cmd = [args.compiler]
+        if args.input is not None:
+            compiler_cmd.append(args.input)
+        compiler_cmd.extend(args.compiler_arg)
+        if args.target is not None:
+            compiler_cmd.append(f"--target={args.target}")
+            caps_path = (
+                Path(args.capabilities)
+                if args.capabilities is not None
+                else discover_capabilities(args.engine, work)
+            )
+            if caps_path is not None:
+                compiler_cmd.append(f"--capabilities={caps_path}")
+            manifest_tmp = work / "manifest.json"
+            compiler_cmd.extend(["--manifest", str(manifest_tmp)])
+        compiler_cmd.extend(["--output", str(ir_path)])
+
+        compiler = launch("compiler", compiler_cmd)
         check_stage("compiler", compiler)
         try:
             if not ir_path.is_file():
                 raise GlueError("compiler succeeded without producing its IR output")
             if args.keep_ir is not None:
-                destination = Path(args.keep_ir)
-                destination.parent.mkdir(parents=True, exist_ok=True)
-                with tempfile.NamedTemporaryFile(
-                    mode="w", encoding="utf-8", dir=destination.parent,
-                    prefix=f".{destination.name}.", suffix=".tmp", delete=False
-                ) as handle:
-                    retained_temporary = Path(handle.name)
-                    with ir_path.open("r", encoding="utf-8") as source:
-                        shutil.copyfileobj(source, handle)
-                    handle.flush()
-                    os.fsync(handle.fileno())
-                try:
-                    os.replace(retained_temporary, destination)
-                except OSError:
-                    retained_temporary.unlink(missing_ok=True)
-                    raise
+                copy_atomic(ir_path, Path(args.keep_ir))
+            if args.target is not None and args.manifest is not None:
+                manifest_tmp = work / "manifest.json"
+                if manifest_tmp.is_file():
+                    copy_atomic(manifest_tmp, Path(args.manifest))
         except OSError as exc:
             raise GlueError(f"cannot retain or inspect generated IR: {exc}") from exc
 
@@ -181,6 +264,8 @@ def run_pipeline(args: argparse.Namespace) -> dict:
             ) from exc
         if not isinstance(result, dict):
             raise GlueError("engine result JSON must be an object")
+        if args.target is not None:
+            result = merge_envelope_results(result)
         return result
 
 

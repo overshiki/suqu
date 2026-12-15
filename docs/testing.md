@@ -173,6 +173,19 @@ shared-memory block kernel (`d = 20, 24`, `K = 3`), heterogeneous-length sweep
 batching, null initial states, multi-collapse Lindblad evolution up to `d = 32`,
 and CPU (`--backend=cpu`) vs CUDA (`--backend=cuda`) agreement and error parity.
 
+`cuda_parallel_batch` (`cpp/cuda/test_cuda_batch.py`) covers the parallel
+compilation design (`docs/parallel-compilation.md`): batched cyclic-Jacobi
+spectra and deferred ground states (`d = 2..32`, including degenerate spectra),
+persistent SM work-queue scheduling under 32× trajectory-length variance,
+`suquc --grid` CSE + manifest parity against sequential compilations, and
+`--serve` error isolation and shutdown.
+
+The OCaml unit suite (`suqu/test/test_suite.ml`) additionally covers
+`Backend_capabilities` JSON overlays and validation, `Fuse` CSE soundness
+(`-0.0` normalization, label namespacing, NaN rejection), and `Grid_compiler`
+expansion, chunk boundaries, strict-target rejection, and patched-snapshot
+drive Hamiltonians.
+
 ## Trusted references
 
 The C++ expected values are checked-in JSON generated independently by:

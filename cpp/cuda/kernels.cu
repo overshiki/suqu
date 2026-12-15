@@ -6,7 +6,9 @@
 
 #include <algorithm>
 #include <cstring>
+#include <map>
 #include <mutex>
+#include <numeric>
 #include <sstream>
 
 namespace suqu::cuda {
@@ -22,6 +24,47 @@ static_assert(sizeof(Complex) == sizeof(Cpx), "complex size mismatch");
 constexpr int kRkSteps = 200;
 constexpr int kMaxDensityDim = 64;
 constexpr int kMaxWarpDim = 16;
+constexpr std::size_t kPoolMaxCachedBytes = 512ULL * 1024 * 1024;
+constexpr std::size_t kPoolMaxPerBucket = 16;
+
+struct PoolState {
+  std::map<std::size_t, std::vector<void*>> buckets;
+  std::size_t cached_bytes = 0;
+};
+
+thread_local PoolState g_pool;
+
+std::size_t round_bytes(std::size_t bytes) {
+  if (bytes == 0) bytes = 1;
+  return (bytes + 255) & ~static_cast<std::size_t>(255);
+}
+
+void* pool_acquire(std::size_t bytes) {
+  const std::size_t rounded = round_bytes(bytes);
+  auto it = g_pool.buckets.find(rounded);
+  if (it != g_pool.buckets.end() && !it->second.empty()) {
+    void* ptr = it->second.back();
+    it->second.pop_back();
+    g_pool.cached_bytes -= rounded;
+    return ptr;
+  }
+  void* ptr = nullptr;
+  cudaError_t err = cudaMalloc(&ptr, rounded);
+  if (err != cudaSuccess) throw std::runtime_error(cudaGetErrorString(err));
+  return ptr;
+}
+
+void pool_release(void* ptr, std::size_t bytes) {
+  if (ptr == nullptr) return;
+  const std::size_t rounded = round_bytes(bytes);
+  auto& bucket = g_pool.buckets[rounded];
+  if (bucket.size() < kPoolMaxPerBucket && g_pool.cached_bytes + rounded <= kPoolMaxCachedBytes) {
+    bucket.push_back(ptr);
+    g_pool.cached_bytes += rounded;
+  } else {
+    cudaFree(ptr);
+  }
+}
 
 template <typename T>
 class DeviceBuffer {
@@ -35,14 +78,15 @@ class DeviceBuffer {
   void allocate(std::size_t count) {
     reset();
     if (count == 0) count = 1;
-    cudaError_t err = cudaMalloc(&ptr_, count * sizeof(T));
-    if (err != cudaSuccess) throw std::runtime_error(cudaGetErrorString(err));
+    bytes_ = count * sizeof(T);
+    ptr_ = static_cast<T*>(pool_acquire(bytes_));
   }
 
   void reset() {
     if (ptr_ != nullptr) {
-      cudaFree(ptr_);
+      pool_release(ptr_, bytes_);
       ptr_ = nullptr;
+      bytes_ = 0;
     }
   }
 
@@ -50,6 +94,7 @@ class DeviceBuffer {
 
  private:
   T* ptr_ = nullptr;
+  std::size_t bytes_ = 0;
 };
 
 std::string cuda_error(const char* prefix, cudaError_t err) {
@@ -119,101 +164,105 @@ __global__ void ket_warp_kernel(
     int B, int max_T, const Cpx* __restrict__ h0_all, const Cpx* __restrict__ drives_all,
     const Cpx* __restrict__ samples_all, const double* __restrict__ tp_all,
     const Cpx* __restrict__ init_all, const int* __restrict__ num_times,
-    int renormalize, int store_all_times, Cpx* __restrict__ out_all) {
-  const int b = (blockIdx.x * blockDim.x + threadIdx.x) >> 5;
+    int renormalize, int store_all_times, int* __restrict__ work_counter,
+    Cpx* __restrict__ out_all) {
   const int lane = threadIdx.x & 31;
-  if (b >= B) return;
-  const int T = num_times[b];
-  const double* tp = tp_all + b * max_T;
-  const Cpx* samp = samples_all + b * K * max_T;
-  const Cpx* h0 = h0_all + b * D * D;
-  const Cpx* drv = drives_all + b * K * D * D;
+  for (;;) {
+    const int next = (lane == 0) ? atomicAdd(work_counter, 1) : 0;
+    const int b = __shfl_sync(0xffffffffu, next, 0);
+    if (b >= B) break;
+    const int T = num_times[b];
+    const double* tp = tp_all + b * max_T;
+    const Cpx* samp = samples_all + b * K * max_T;
+    const Cpx* h0 = h0_all + b * D * D;
+    const Cpx* drv = drives_all + b * K * D * D;
 
-  Cpx h0_row[D];
-  Cpx d0_row[D];
-  Cpx d1_row[D];
-  if (lane < D) {
-    #pragma unroll
-    for (int c = 0; c < D; ++c) {
-      h0_row[c] = h0[c * D + lane];
-      if constexpr (K >= 1) d0_row[c] = drv[c * D + lane];
-      if constexpr (K >= 2) d1_row[c] = drv[D * D + c * D + lane];
+    Cpx h0_row[D];
+    Cpx d0_row[D];
+    Cpx d1_row[D];
+    if (lane < D) {
+      #pragma unroll
+      for (int c = 0; c < D; ++c) {
+        h0_row[c] = h0[c * D + lane];
+        if constexpr (K >= 1) d0_row[c] = drv[c * D + lane];
+        if constexpr (K >= 2) d1_row[c] = drv[D * D + c * D + lane];
+      }
     }
-  }
 
-  Cpx state = (lane < D) ? init_all[b * D + lane] : cpx(0.0, 0.0);
-  if (store_all_times && lane < D) out_all[(b * max_T) * D + lane] = state;
+    Cpx state = (lane < D) ? init_all[b * D + lane] : cpx(0.0, 0.0);
+    if (store_all_times && lane < D) out_all[(b * max_T) * D + lane] = state;
 
-  for (int interval = 1; interval < T; ++interval) {
-    const double t_start = tp[interval - 1];
-    const double t_end = tp[interval];
-    const double dt = (t_end - t_start) / kRkSteps;
-    const double inv_span = 1.0 / (t_end - t_start);
-    Cpx s0_0 = cpx(0.0, 0.0), ds_0 = cpx(0.0, 0.0);
-    Cpx s0_1 = cpx(0.0, 0.0), ds_1 = cpx(0.0, 0.0);
-    if constexpr (K >= 1) {
-      s0_0 = samp[interval - 1];
-      ds_0 = csub(samp[interval], s0_0);
-    }
-    if constexpr (K >= 2) {
-      s0_1 = samp[max_T + interval - 1];
-      ds_1 = csub(samp[max_T + interval], s0_1);
-    }
-    for (int step = 0; step < kRkSteps; ++step) {
-      const double t = t_start + step * dt;
-      const double t_mid = t + 0.5 * dt;
-      const double t_next = t + dt;
-      Cpx c_t[2] = {cpx(0.0, 0.0), cpx(0.0, 0.0)};
-      Cpx c_mid[2] = {cpx(0.0, 0.0), cpx(0.0, 0.0)};
-      Cpx c_end[2] = {cpx(0.0, 0.0), cpx(0.0, 0.0)};
+    for (int interval = 1; interval < T; ++interval) {
+      const double t_start = tp[interval - 1];
+      const double t_end = tp[interval];
+      const double dt = (t_end - t_start) / kRkSteps;
+      const double inv_span = 1.0 / (t_end - t_start);
+      Cpx s0_0 = cpx(0.0, 0.0), ds_0 = cpx(0.0, 0.0);
+      Cpx s0_1 = cpx(0.0, 0.0), ds_1 = cpx(0.0, 0.0);
       if constexpr (K >= 1) {
-        c_t[0] = interp_segment(s0_0, ds_0, t_start, t_end, inv_span, t);
-        c_mid[0] = interp_segment(s0_0, ds_0, t_start, t_end, inv_span, t_mid);
-        c_end[0] = interp_segment(s0_0, ds_0, t_start, t_end, inv_span, t_next);
+        s0_0 = samp[interval - 1];
+        ds_0 = csub(samp[interval], s0_0);
       }
       if constexpr (K >= 2) {
-        c_t[1] = interp_segment(s0_1, ds_1, t_start, t_end, inv_span, t);
-        c_mid[1] = interp_segment(s0_1, ds_1, t_start, t_end, inv_span, t_mid);
-        c_end[1] = interp_segment(s0_1, ds_1, t_start, t_end, inv_span, t_next);
+        s0_1 = samp[max_T + interval - 1];
+        ds_1 = csub(samp[max_T + interval], s0_1);
       }
-      Cpx x = state;
-      Cpx k1 = warp_matvec<D, K>(lane, x, h0_row, d0_row, d1_row, c_t);
-      x = cadd(state, cscale(k1, 0.5 * dt));
-      Cpx k2 = warp_matvec<D, K>(lane, x, h0_row, d0_row, d1_row, c_mid);
-      x = cadd(state, cscale(k2, 0.5 * dt));
-      Cpx k3 = warp_matvec<D, K>(lane, x, h0_row, d0_row, d1_row, c_mid);
-      x = cadd(state, cscale(k3, dt));
-      Cpx k4 = warp_matvec<D, K>(lane, x, h0_row, d0_row, d1_row, c_end);
-      state = cadd(state, cscale(cadd(cadd(cadd(k1, cscale(k2, 2.0)), cscale(k3, 2.0)), k4), dt / 6.0));
+      for (int step = 0; step < kRkSteps; ++step) {
+        const double t = t_start + step * dt;
+        const double t_mid = t + 0.5 * dt;
+        const double t_next = t + dt;
+        Cpx c_t[2] = {cpx(0.0, 0.0), cpx(0.0, 0.0)};
+        Cpx c_mid[2] = {cpx(0.0, 0.0), cpx(0.0, 0.0)};
+        Cpx c_end[2] = {cpx(0.0, 0.0), cpx(0.0, 0.0)};
+        if constexpr (K >= 1) {
+          c_t[0] = interp_segment(s0_0, ds_0, t_start, t_end, inv_span, t);
+          c_mid[0] = interp_segment(s0_0, ds_0, t_start, t_end, inv_span, t_mid);
+          c_end[0] = interp_segment(s0_0, ds_0, t_start, t_end, inv_span, t_next);
+        }
+        if constexpr (K >= 2) {
+          c_t[1] = interp_segment(s0_1, ds_1, t_start, t_end, inv_span, t);
+          c_mid[1] = interp_segment(s0_1, ds_1, t_start, t_end, inv_span, t_mid);
+          c_end[1] = interp_segment(s0_1, ds_1, t_start, t_end, inv_span, t_next);
+        }
+        Cpx x = state;
+        Cpx k1 = warp_matvec<D, K>(lane, x, h0_row, d0_row, d1_row, c_t);
+        x = cadd(state, cscale(k1, 0.5 * dt));
+        Cpx k2 = warp_matvec<D, K>(lane, x, h0_row, d0_row, d1_row, c_mid);
+        x = cadd(state, cscale(k2, 0.5 * dt));
+        Cpx k3 = warp_matvec<D, K>(lane, x, h0_row, d0_row, d1_row, c_mid);
+        x = cadd(state, cscale(k3, dt));
+        Cpx k4 = warp_matvec<D, K>(lane, x, h0_row, d0_row, d1_row, c_end);
+        state = cadd(state, cscale(cadd(cadd(cadd(k1, cscale(k2, 2.0)), cscale(k3, 2.0)), k4), dt / 6.0));
+      }
+      if (renormalize) {
+        double nrm2 = (lane < D) ? cnorm(state) : 0.0;
+        #pragma unroll
+        for (int off = 16; off > 0; off >>= 1) nrm2 += __shfl_xor_sync(0xffffffffu, nrm2, off);
+        state = cscale(state, 1.0 / sqrt(nrm2));
+      }
+      if (store_all_times && lane < D) out_all[(b * max_T + interval) * D + lane] = state;
     }
-    if (renormalize) {
-      double nrm2 = (lane < D) ? cnorm(state) : 0.0;
-      #pragma unroll
-      for (int off = 16; off > 0; off >>= 1) nrm2 += __shfl_xor_sync(0xffffffffu, nrm2, off);
-      state = cscale(state, 1.0 / sqrt(nrm2));
-    }
-    if (store_all_times && lane < D) out_all[(b * max_T + interval) * D + lane] = state;
+    if (!store_all_times && lane < D) out_all[(b * max_T) * D + lane] = state;
   }
-  if (!store_all_times && lane < D) out_all[(b * max_T) * D + lane] = state;
 }
 
 template <int D>
 bool dispatch_warp_k(int K, int B, int max_T, const Cpx* h0, const Cpx* drv,
                      const Cpx* samp, const double* tp, const Cpx* init, const int* nt,
-                     int renorm, int store_all, Cpx* out, std::string& error) {
-  // One warp per block: each case gets its own SM so FP64 units are not shared
-  // across cases on GeForce GPUs (which have very few FP64 lanes per SM).
+                     int renorm, int store_all, int* work_counter, Cpx* out, std::string& error) {
+  // One warp per block: each active case gets its own SM so FP64 units are not
+  // shared across cases on GeForce GPUs (which have few FP64 lanes per SM).
   const int threads = 32;
-  const int blocks = B;
+  const int blocks = std::max(1, std::min(B, 2 * sm_count()));
   switch (K) {
     case 0:
-      ket_warp_kernel<D, 0><<<blocks, threads>>>(B, max_T, h0, drv, samp, tp, init, nt, renorm, store_all, out);
+      ket_warp_kernel<D, 0><<<blocks, threads>>>(B, max_T, h0, drv, samp, tp, init, nt, renorm, store_all, work_counter, out);
       break;
     case 1:
-      ket_warp_kernel<D, 1><<<blocks, threads>>>(B, max_T, h0, drv, samp, tp, init, nt, renorm, store_all, out);
+      ket_warp_kernel<D, 1><<<blocks, threads>>>(B, max_T, h0, drv, samp, tp, init, nt, renorm, store_all, work_counter, out);
       break;
     case 2:
-      ket_warp_kernel<D, 2><<<blocks, threads>>>(B, max_T, h0, drv, samp, tp, init, nt, renorm, store_all, out);
+      ket_warp_kernel<D, 2><<<blocks, threads>>>(B, max_T, h0, drv, samp, tp, init, nt, renorm, store_all, work_counter, out);
       break;
     default:
       return false;
@@ -262,9 +311,7 @@ __global__ void ket_block_kernel(
     const Cpx* __restrict__ drives_all, const Cpx* __restrict__ samples_all,
     const double* __restrict__ tp_all, const Cpx* __restrict__ init_all,
     const int* __restrict__ num_times, int renormalize, int store_all_times,
-    Cpx* __restrict__ out_all) {
-  const int b = blockIdx.x;
-  if (b >= B) return;
+    int* __restrict__ work_counter, Cpx* __restrict__ out_all) {
   extern __shared__ Cpx sh[];
   Cpx* sh_psi = sh;
   Cpx* sh_x = sh_psi + d;
@@ -272,77 +319,86 @@ __global__ void ket_block_kernel(
   Cpx* sh_coeff = sh_x + 5 * d;
   __shared__ double sh_reduce[32];
   __shared__ double sh_norm;
+  __shared__ int sh_case;
 
   const int tid = threadIdx.x;
-  const int T = num_times[b];
-  const double* tp = tp_all + b * max_T;
-  const Cpx* samp = samples_all + b * K * max_T;
-  const Cpx* h0 = h0_all + b * d * d;
-  const Cpx* drv = drives_all + b * K * d * d;
+  for (;;) {
+    if (tid == 0) sh_case = atomicAdd(work_counter, 1);
+    __syncthreads();
+    const int b = sh_case;
+    if (b >= B) break;
 
-  for (int i = tid; i < d; i += blockDim.x) {
-    sh_psi[i] = init_all[b * d + i];
-    if (store_all_times) out_all[(b * max_T) * d + i] = sh_psi[i];
-  }
-  __syncthreads();
+    const int T = num_times[b];
+    const double* tp = tp_all + b * max_T;
+    const Cpx* samp = samples_all + b * K * max_T;
+    const Cpx* h0 = h0_all + b * d * d;
+    const Cpx* drv = drives_all + b * K * d * d;
 
-  for (int interval = 1; interval < T; ++interval) {
-    const double t_start = tp[interval - 1];
-    const double t_end = tp[interval];
-    const double dt = (t_end - t_start) / kRkSteps;
-    const double inv_span = 1.0 / (t_end - t_start);
-    for (int step = 0; step < kRkSteps; ++step) {
-      const double t = t_start + step * dt;
-      if (tid == 0) {
-        for (int k = 0; k < K; ++k) {
-          const Cpx* sk = samp + k * max_T;
-          Cpx s0 = sk[interval - 1];
-          Cpx ds = csub(sk[interval], s0);
-          sh_coeff[k] = interp_segment(s0, ds, t_start, t_end, inv_span, t);
-          sh_coeff[K + k] = interp_segment(s0, ds, t_start, t_end, inv_span, t + 0.5 * dt);
-          sh_coeff[2 * K + k] = interp_segment(s0, ds, t_start, t_end, inv_span, t + dt);
+    for (int i = tid; i < d; i += blockDim.x) {
+      sh_psi[i] = init_all[b * d + i];
+      if (store_all_times) out_all[(b * max_T) * d + i] = sh_psi[i];
+    }
+    __syncthreads();
+
+    for (int interval = 1; interval < T; ++interval) {
+      const double t_start = tp[interval - 1];
+      const double t_end = tp[interval];
+      const double dt = (t_end - t_start) / kRkSteps;
+      const double inv_span = 1.0 / (t_end - t_start);
+      for (int step = 0; step < kRkSteps; ++step) {
+        const double t = t_start + step * dt;
+        if (tid == 0) {
+          for (int k = 0; k < K; ++k) {
+            const Cpx* sk = samp + k * max_T;
+            Cpx s0 = sk[interval - 1];
+            Cpx ds = csub(sk[interval], s0);
+            sh_coeff[k] = interp_segment(s0, ds, t_start, t_end, inv_span, t);
+            sh_coeff[K + k] = interp_segment(s0, ds, t_start, t_end, inv_span, t + 0.5 * dt);
+            sh_coeff[2 * K + k] = interp_segment(s0, ds, t_start, t_end, inv_span, t + dt);
+          }
         }
-      }
-      __syncthreads();
-      for (int stage = 0; stage < 4; ++stage) {
-        const Cpx* coeff = (stage == 0) ? sh_coeff : (stage == 3 ? sh_coeff + 2 * K : sh_coeff + K);
-        const double scale = (stage == 0) ? 0.0 : (stage == 3 ? dt : 0.5 * dt);
-        const Cpx* prev = (stage == 0) ? nullptr : sh_k[stage - 1];
-        for (int i = tid; i < d; i += blockDim.x)
-          sh_x[i] = (prev == nullptr) ? sh_psi[i] : cadd(sh_psi[i], cscale(prev[i], scale));
         __syncthreads();
+        for (int stage = 0; stage < 4; ++stage) {
+          const Cpx* coeff = (stage == 0) ? sh_coeff : (stage == 3 ? sh_coeff + 2 * K : sh_coeff + K);
+          const double scale = (stage == 0) ? 0.0 : (stage == 3 ? dt : 0.5 * dt);
+          const Cpx* prev = (stage == 0) ? nullptr : sh_k[stage - 1];
+          for (int i = tid; i < d; i += blockDim.x)
+            sh_x[i] = (prev == nullptr) ? sh_psi[i] : cadd(sh_psi[i], cscale(prev[i], scale));
+          __syncthreads();
+          for (int i = tid; i < d; i += blockDim.x)
+            sh_k[stage][i] = block_h_matvec(i, d, K, h0, drv, coeff, sh_x);
+          __syncthreads();
+        }
         for (int i = tid; i < d; i += blockDim.x)
-          sh_k[stage][i] = block_h_matvec(i, d, K, h0, drv, coeff, sh_x);
+          sh_psi[i] = cadd(sh_psi[i], cscale(cadd(cadd(cadd(sh_k[0][i], cscale(sh_k[1][i], 2.0)),
+                                                      cscale(sh_k[2][i], 2.0)), sh_k[3][i]), dt / 6.0));
         __syncthreads();
       }
-      for (int i = tid; i < d; i += blockDim.x)
-        sh_psi[i] = cadd(sh_psi[i], cscale(cadd(cadd(cadd(sh_k[0][i], cscale(sh_k[1][i], 2.0)),
-                                                    cscale(sh_k[2][i], 2.0)), sh_k[3][i]), dt / 6.0));
-      __syncthreads();
-    }
-    if (renormalize) {
-      double local = 0.0;
-      for (int i = tid; i < d; i += blockDim.x) local += cnorm(sh_psi[i]);
-      #pragma unroll
-      for (int off = 16; off > 0; off >>= 1) local += __shfl_xor_sync(0xffffffffu, local, off);
-      if ((tid & 31) == 0) sh_reduce[tid >> 5] = local;
-      __syncthreads();
-      if (tid == 0) {
-        double sum = 0.0;
-        for (int w = 0; w < (blockDim.x + 31) / 32; ++w) sum += sh_reduce[w];
-        sh_norm = sum;
+      if (renormalize) {
+        double local = 0.0;
+        for (int i = tid; i < d; i += blockDim.x) local += cnorm(sh_psi[i]);
+        #pragma unroll
+        for (int off = 16; off > 0; off >>= 1) local += __shfl_xor_sync(0xffffffffu, local, off);
+        if ((tid & 31) == 0) sh_reduce[tid >> 5] = local;
+        __syncthreads();
+        if (tid == 0) {
+          double sum = 0.0;
+          for (int w = 0; w < (blockDim.x + 31) / 32; ++w) sum += sh_reduce[w];
+          sh_norm = sum;
+        }
+        __syncthreads();
+        const double inv = 1.0 / sqrt(sh_norm);
+        for (int i = tid; i < d; i += blockDim.x) sh_psi[i] = cscale(sh_psi[i], inv);
+        __syncthreads();
       }
-      __syncthreads();
-      const double inv = 1.0 / sqrt(sh_norm);
-      for (int i = tid; i < d; i += blockDim.x) sh_psi[i] = cscale(sh_psi[i], inv);
-      __syncthreads();
+      if (store_all_times) {
+        for (int i = tid; i < d; i += blockDim.x) out_all[(b * max_T + interval) * d + i] = sh_psi[i];
+      }
     }
-    if (store_all_times) {
-      for (int i = tid; i < d; i += blockDim.x) out_all[(b * max_T + interval) * d + i] = sh_psi[i];
+    if (!store_all_times) {
+      for (int i = tid; i < d; i += blockDim.x) out_all[(b * max_T) * d + i] = sh_psi[i];
     }
-  }
-  if (!store_all_times) {
-    for (int i = tid; i < d; i += blockDim.x) out_all[(b * max_T) * d + i] = sh_psi[i];
+    __syncthreads();
   }
 }
 
@@ -378,100 +434,106 @@ __global__ void lindblad_warp_kernel(
     const Cpx* __restrict__ samples_all, const double* __restrict__ tp_all,
     const Cpx* __restrict__ init_all, const Cpx* __restrict__ collapse_all,
     const Cpx* __restrict__ ldl_all, const int* __restrict__ num_times,
-    Cpx* __restrict__ out_all) {
-  const int b = blockIdx.x;
+    int* __restrict__ work_counter, Cpx* __restrict__ out_all) {
   const int lane = threadIdx.x;
-  if (b >= B) return;
   const int r = lane % D;
   const int c = lane / D;
   const bool active = (lane < D * D);
 
-  const int T = num_times[b];
-  const double* tp = tp_all + b * max_T;
-  const Cpx* samp = samples_all + b * K * max_T;
-  const Cpx* h0 = h0_all + b * D * D;
-  const Cpx* drv = drives_all + b * K * D * D;
-  const Cpx* col = collapse_all + b * C * D * D;
-  const Cpx* ldl = ldl_all + b * C * D * D;
+  for (;;) {
+    const int next = (lane == 0) ? atomicAdd(work_counter, 1) : 0;
+    const int b = __shfl_sync(0xffffffffu, next, 0);
+    if (b >= B) break;
 
-  Cpx h0_r = active ? h0[lane] : cpx(0.0, 0.0);
-  Cpx drv_r[K > 0 ? K : 1];
-  Cpx col_r[C > 0 ? C : 1];
-  Cpx ldl_r[C > 0 ? C : 1];
-  #pragma unroll
-  for (int k = 0; k < K; ++k) drv_r[k] = active ? drv[k * D * D + lane] : cpx(0.0, 0.0);
-  #pragma unroll
-  for (int k = 0; k < C; ++k) {
-    col_r[k] = active ? col[k * D * D + lane] : cpx(0.0, 0.0);
-    ldl_r[k] = active ? ldl[k * D * D + lane] : cpx(0.0, 0.0);
-  }
+    const int T = num_times[b];
+    const double* tp = tp_all + b * max_T;
+    const Cpx* samp = samples_all + b * K * max_T;
+    const Cpx* h0 = h0_all + b * D * D;
+    const Cpx* drv = drives_all + b * K * D * D;
+    const Cpx* col = collapse_all + b * C * D * D;
+    const Cpx* ldl = ldl_all + b * C * D * D;
 
-  Cpx init_lane = (lane < D) ? init_all[b * D + lane] : cpx(0.0, 0.0);
-  Cpx init_r = shfl(init_lane, r);
-  Cpx init_c = shfl(init_lane, c);
-  Cpx cur = active ? cmul(init_r, cconj(init_c)) : cpx(0.0, 0.0);
-  if (active) out_all[(b * max_T) * D * D + lane] = cur;
-
-  for (int interval = 1; interval < T; ++interval) {
-    const double t_start = tp[interval - 1];
-    const double t_end = tp[interval];
-    const double dt = (t_end - t_start) / kRkSteps;
-    const double inv_span = 1.0 / (t_end - t_start);
-    Cpx s0[K > 0 ? K : 1];
-    Cpx ds[K > 0 ? K : 1];
+    Cpx h0_r = active ? h0[lane] : cpx(0.0, 0.0);
+    Cpx drv_r[K > 0 ? K : 1];
+    Cpx col_r[C > 0 ? C : 1];
+    Cpx ldl_r[C > 0 ? C : 1];
     #pragma unroll
-    for (int k = 0; k < K; ++k) {
-      s0[k] = samp[k * max_T + interval - 1];
-      ds[k] = csub(samp[k * max_T + interval], s0[k]);
+    for (int k = 0; k < K; ++k) drv_r[k] = active ? drv[k * D * D + lane] : cpx(0.0, 0.0);
+    #pragma unroll
+    for (int k = 0; k < C; ++k) {
+      col_r[k] = active ? col[k * D * D + lane] : cpx(0.0, 0.0);
+      ldl_r[k] = active ? ldl[k * D * D + lane] : cpx(0.0, 0.0);
     }
 
-    for (int step = 0; step < kRkSteps; ++step) {
-      const double t = t_start + step * dt;
-      Cpx ks[4];
+    Cpx init_lane = (lane < D) ? init_all[b * D + lane] : cpx(0.0, 0.0);
+    Cpx init_r = shfl(init_lane, r);
+    Cpx init_c = shfl(init_lane, c);
+    Cpx cur = active ? cmul(init_r, cconj(init_c)) : cpx(0.0, 0.0);
+    if (active) out_all[(b * max_T) * D * D + lane] = cur;
+
+    for (int interval = 1; interval < T; ++interval) {
+      const double t_start = tp[interval - 1];
+      const double t_end = tp[interval];
+      const double dt = (t_end - t_start) / kRkSteps;
+      const double inv_span = 1.0 / (t_end - t_start);
+      Cpx s0[K > 0 ? K : 1];
+      Cpx ds[K > 0 ? K : 1];
       #pragma unroll
-      for (int stage = 0; stage < 4; ++stage) {
-        const double tq = (stage == 0) ? t : (stage == 3 ? t + dt : t + 0.5 * dt);
-        const double sc = (stage == 0) ? 0.0 : (stage == 3 ? dt : 0.5 * dt);
-        Cpx rho_in = (stage == 0) ? cur : cadd(cur, cscale(ks[stage - 1], sc));
-        Cpx h = h0_r;
-        #pragma unroll
-        for (int k = 0; k < K; ++k) {
-          Cpx ck = interp_segment(s0[k], ds[k], t_start, t_end, inv_span, tq);
-          if (!cis_zero(ck)) h = cadd(h, cmul(ck, drv_r[k]));
-        }
-        Cpx hr = gemm_warp<D>(lane, h, rho_in, Trans::None, Trans::None);
-        Cpx rh = gemm_warp<D>(lane, rho_in, h, Trans::None, Trans::None);
-        Cpx dr = cneg_i(csub(hr, rh));
-        #pragma unroll
-        for (int k = 0; k < C; ++k) {
-          Cpx lr = gemm_warp<D>(lane, col_r[k], rho_in, Trans::None, Trans::None);
-          Cpx lrl = gemm_warp<D>(lane, lr, col_r[k], Trans::None, Trans::ConjTrans);
-          Cpx p1 = gemm_warp<D>(lane, ldl_r[k], rho_in, Trans::None, Trans::None);
-          Cpx p2 = gemm_warp<D>(lane, rho_in, ldl_r[k], Trans::None, Trans::None);
-          dr = cadd(dr, csub(lrl, cscale(cadd(p1, p2), 0.5)));
-        }
-        ks[stage] = dr;
+      for (int k = 0; k < K; ++k) {
+        s0[k] = samp[k * max_T + interval - 1];
+        ds[k] = csub(samp[k * max_T + interval], s0[k]);
       }
-      cur = cadd(cur, cscale(cadd(cadd(cadd(ks[0], cscale(ks[1], 2.0)), cscale(ks[2], 2.0)), ks[3]), dt / 6.0));
-    }
 
-    Cpx cur_tc = shfl(cur, (c + r * D) & 31);
-    Cpx rho = active ? cscale(cadd(cur, cconj(cur_tc)), 0.5) : cpx(0.0, 0.0);
-    double tr = (active && r == c) ? rho.x : 0.0;
-    #pragma unroll
-    for (int off = 16; off > 0; off >>= 1) tr += __shfl_xor_sync(0xffffffffu, tr, off);
-    if (active && tr != 0.0) rho = cscale(rho, 1.0 / tr);
-    cur = rho;
-    if (active) out_all[(b * max_T + interval) * D * D + lane] = rho;
+      for (int step = 0; step < kRkSteps; ++step) {
+        const double t = t_start + step * dt;
+        Cpx ks[4];
+        #pragma unroll
+        for (int stage = 0; stage < 4; ++stage) {
+          const double tq = (stage == 0) ? t : (stage == 3 ? t + dt : t + 0.5 * dt);
+          const double sc = (stage == 0) ? 0.0 : (stage == 3 ? dt : 0.5 * dt);
+          Cpx rho_in = (stage == 0) ? cur : cadd(cur, cscale(ks[stage - 1], sc));
+          Cpx h = h0_r;
+          #pragma unroll
+          for (int k = 0; k < K; ++k) {
+            Cpx ck = interp_segment(s0[k], ds[k], t_start, t_end, inv_span, tq);
+            if (!cis_zero(ck)) h = cadd(h, cmul(ck, drv_r[k]));
+          }
+          Cpx hr = gemm_warp<D>(lane, h, rho_in, Trans::None, Trans::None);
+          Cpx rh = gemm_warp<D>(lane, rho_in, h, Trans::None, Trans::None);
+          Cpx dr = cneg_i(csub(hr, rh));
+          #pragma unroll
+          for (int k = 0; k < C; ++k) {
+            Cpx lr = gemm_warp<D>(lane, col_r[k], rho_in, Trans::None, Trans::None);
+            Cpx lrl = gemm_warp<D>(lane, lr, col_r[k], Trans::None, Trans::ConjTrans);
+            Cpx p1 = gemm_warp<D>(lane, ldl_r[k], rho_in, Trans::None, Trans::None);
+            Cpx p2 = gemm_warp<D>(lane, rho_in, ldl_r[k], Trans::None, Trans::None);
+            dr = cadd(dr, csub(lrl, cscale(cadd(p1, p2), 0.5)));
+          }
+          ks[stage] = dr;
+        }
+        cur = cadd(cur, cscale(cadd(cadd(cadd(ks[0], cscale(ks[1], 2.0)), cscale(ks[2], 2.0)), ks[3]), dt / 6.0));
+      }
+
+      Cpx cur_tc = shfl(cur, (c + r * D) & 31);
+      Cpx rho = active ? cscale(cadd(cur, cconj(cur_tc)), 0.5) : cpx(0.0, 0.0);
+      double tr = (active && r == c) ? rho.x : 0.0;
+      #pragma unroll
+      for (int off = 16; off > 0; off >>= 1) tr += __shfl_xor_sync(0xffffffffu, tr, off);
+      if (active && tr != 0.0) rho = cscale(rho, 1.0 / tr);
+      cur = rho;
+      if (active) out_all[(b * max_T + interval) * D * D + lane] = rho;
+    }
   }
 }
 
 template <int D>
 bool dispatch_lindblad_warp_kc(int K, int C, int B, int max_T, const Cpx* h0, const Cpx* drv,
                                const Cpx* samp, const double* tp, const Cpx* init,
-                               const Cpx* col, const Cpx* ldl, const int* nt, Cpx* out) {
+                               const Cpx* col, const Cpx* ldl, const int* nt,
+                               int* work_counter, Cpx* out) {
+  const int blocks = std::max(1, std::min(B, 2 * sm_count()));
   #define SUQU_LAUNCH_LIND_WARP(KV, CV) \
-    lindblad_warp_kernel<D, KV, CV><<<B, 32>>>(B, max_T, h0, drv, samp, tp, init, col, ldl, nt, out)
+    lindblad_warp_kernel<D, KV, CV><<<blocks, 32>>>(B, max_T, h0, drv, samp, tp, init, col, ldl, nt, work_counter, out)
   #define SUQU_LIND_WARP_C(KV) \
     case KV: \
       switch (C) { \
@@ -595,9 +657,8 @@ __global__ void lindblad_block_kernel(
     const Cpx* __restrict__ samples_all, const double* __restrict__ tp_all,
     const Cpx* __restrict__ init_all, const Cpx* __restrict__ collapse_all,
     const Cpx* __restrict__ ldl_all, const int* __restrict__ num_times,
-    Cpx* __restrict__ scratch_all, Cpx* __restrict__ out_all) {
-  const int b = blockIdx.x;
-  if (b >= B) return;
+    int* __restrict__ work_counter, Cpx* __restrict__ scratch_all,
+    Cpx* __restrict__ out_all) {
   const int n2 = d * d;
   extern __shared__ Cpx sh[];
   Cpx* sh_rho = sh;
@@ -607,91 +668,100 @@ __global__ void lindblad_block_kernel(
   __shared__ Cpx Bs[16][17];
   __shared__ double sh_reduce[32];
   __shared__ double sh_trace;
+  __shared__ int sh_case;
 
   const int tid = threadIdx.x;
-  const int T = num_times[b];
-  const double* tp = tp_all + b * max_T;
-  const Cpx* samp = samples_all + b * K * max_T;
-  const Cpx* h0 = h0_all + b * n2;
-  const Cpx* drv = drives_all + b * K * n2;
-  const Cpx* collapse = collapse_all + b * C_count * n2;
-  const Cpx* ldl = ldl_all + b * C_count * n2;
-  const Cpx* init = init_all + b * d;
-  Cpx* cur = scratch_all + b * 7 * n2;
-  Cpx* ks[4] = {cur + n2, cur + 2 * n2, cur + 3 * n2, cur + 4 * n2};
-  Cpx* tmp1 = cur + 5 * n2;
-  Cpx* tmp2 = cur + 6 * n2;
+  for (;;) {
+    if (tid == 0) sh_case = atomicAdd(work_counter, 1);
+    __syncthreads();
+    const int b = sh_case;
+    if (b >= B) break;
 
-  for (int idx = tid; idx < n2; idx += blockDim.x) {
-    const int r = idx % d;
-    const int c = idx / d;
-    Cpx v = cmul(init[r], cconj(init[c]));
-    sh_rho[idx] = v;
-    cur[idx] = v;
-    out_all[(b * max_T) * n2 + idx] = v;
-  }
-  __syncthreads();
-
-  for (int interval = 1; interval < T; ++interval) {
-    const double t_start = tp[interval - 1];
-    const double dt = (tp[interval] - t_start) / kRkSteps;
-    for (int step = 0; step < kRkSteps; ++step) {
-      const double t = t_start + step * dt;
-      lindblad_rhs(d, K, C_count, h0, drv, samp, tp, interval, max_T, collapse, ldl,
-                   sh_rho, t, sh_h, sh_dr, tmp1, tmp2, As, Bs);
-      for (int idx = tid; idx < n2; idx += blockDim.x) {
-        ks[0][idx] = sh_dr[idx];
-        sh_rho[idx] = cadd(cur[idx], cscale(ks[0][idx], 0.5 * dt));
-      }
-      __syncthreads();
-      lindblad_rhs(d, K, C_count, h0, drv, samp, tp, interval, max_T, collapse, ldl,
-                   sh_rho, t + 0.5 * dt, sh_h, sh_dr, tmp1, tmp2, As, Bs);
-      for (int idx = tid; idx < n2; idx += blockDim.x) {
-        ks[1][idx] = sh_dr[idx];
-        sh_rho[idx] = cadd(cur[idx], cscale(ks[1][idx], 0.5 * dt));
-      }
-      __syncthreads();
-      lindblad_rhs(d, K, C_count, h0, drv, samp, tp, interval, max_T, collapse, ldl,
-                   sh_rho, t + 0.5 * dt, sh_h, sh_dr, tmp1, tmp2, As, Bs);
-      for (int idx = tid; idx < n2; idx += blockDim.x) {
-        ks[2][idx] = sh_dr[idx];
-        sh_rho[idx] = cadd(cur[idx], cscale(ks[2][idx], dt));
-      }
-      __syncthreads();
-      lindblad_rhs(d, K, C_count, h0, drv, samp, tp, interval, max_T, collapse, ldl,
-                   sh_rho, t + dt, sh_h, sh_dr, tmp1, tmp2, As, Bs);
-      for (int idx = tid; idx < n2; idx += blockDim.x) {
-        ks[3][idx] = sh_dr[idx];
-        sh_rho[idx] = cadd(cur[idx], cscale(cadd(cadd(cadd(ks[0][idx], cscale(ks[1][idx], 2.0)),
-                                                      cscale(ks[2][idx], 2.0)), ks[3][idx]), dt / 6.0));
-        cur[idx] = sh_rho[idx];
-      }
-      __syncthreads();
-    }
+    const int T = num_times[b];
+    const double* tp = tp_all + b * max_T;
+    const Cpx* samp = samples_all + b * K * max_T;
+    const Cpx* h0 = h0_all + b * n2;
+    const Cpx* drv = drives_all + b * K * n2;
+    const Cpx* collapse = collapse_all + b * C_count * n2;
+    const Cpx* ldl = ldl_all + b * C_count * n2;
+    const Cpx* init = init_all + b * d;
+    Cpx* cur = scratch_all + b * 7 * n2;
+    Cpx* ks[4] = {cur + n2, cur + 2 * n2, cur + 3 * n2, cur + 4 * n2};
+    Cpx* tmp1 = cur + 5 * n2;
+    Cpx* tmp2 = cur + 6 * n2;
 
     for (int idx = tid; idx < n2; idx += blockDim.x) {
       const int r = idx % d;
       const int c = idx / d;
-      sh_rho[idx] = cscale(cadd(sh_rho[idx], cconj(sh_rho[c + r * d])), 0.5);
+      Cpx v = cmul(init[r], cconj(init[c]));
+      sh_rho[idx] = v;
+      cur[idx] = v;
+      out_all[(b * max_T) * n2 + idx] = v;
     }
     __syncthreads();
-    double local_tr = 0.0;
-    for (int r = tid; r < d; r += blockDim.x) local_tr += sh_rho[r + r * d].x;
-    #pragma unroll
-    for (int off = 16; off > 0; off >>= 1) local_tr += __shfl_xor_sync(0xffffffffu, local_tr, off);
-    if ((tid & 31) == 0) sh_reduce[tid >> 5] = local_tr;
-    __syncthreads();
-    if (tid == 0) {
-      double sum = 0.0;
-      for (int w = 0; w < (blockDim.x + 31) / 32; ++w) sum += sh_reduce[w];
-      sh_trace = sum;
-    }
-    __syncthreads();
-    const double tr = sh_trace;
-    for (int idx = tid; idx < n2; idx += blockDim.x) {
-      if (tr != 0.0) sh_rho[idx] = cscale(sh_rho[idx], 1.0 / tr);
-      cur[idx] = sh_rho[idx];
-      out_all[(b * max_T + interval) * n2 + idx] = sh_rho[idx];
+
+    for (int interval = 1; interval < T; ++interval) {
+      const double t_start = tp[interval - 1];
+      const double dt = (tp[interval] - t_start) / kRkSteps;
+      for (int step = 0; step < kRkSteps; ++step) {
+        const double t = t_start + step * dt;
+        lindblad_rhs(d, K, C_count, h0, drv, samp, tp, interval, max_T, collapse, ldl,
+                     sh_rho, t, sh_h, sh_dr, tmp1, tmp2, As, Bs);
+        for (int idx = tid; idx < n2; idx += blockDim.x) {
+          ks[0][idx] = sh_dr[idx];
+          sh_rho[idx] = cadd(cur[idx], cscale(ks[0][idx], 0.5 * dt));
+        }
+        __syncthreads();
+        lindblad_rhs(d, K, C_count, h0, drv, samp, tp, interval, max_T, collapse, ldl,
+                     sh_rho, t + 0.5 * dt, sh_h, sh_dr, tmp1, tmp2, As, Bs);
+        for (int idx = tid; idx < n2; idx += blockDim.x) {
+          ks[1][idx] = sh_dr[idx];
+          sh_rho[idx] = cadd(cur[idx], cscale(ks[1][idx], 0.5 * dt));
+        }
+        __syncthreads();
+        lindblad_rhs(d, K, C_count, h0, drv, samp, tp, interval, max_T, collapse, ldl,
+                     sh_rho, t + 0.5 * dt, sh_h, sh_dr, tmp1, tmp2, As, Bs);
+        for (int idx = tid; idx < n2; idx += blockDim.x) {
+          ks[2][idx] = sh_dr[idx];
+          sh_rho[idx] = cadd(cur[idx], cscale(ks[2][idx], dt));
+        }
+        __syncthreads();
+        lindblad_rhs(d, K, C_count, h0, drv, samp, tp, interval, max_T, collapse, ldl,
+                     sh_rho, t + dt, sh_h, sh_dr, tmp1, tmp2, As, Bs);
+        for (int idx = tid; idx < n2; idx += blockDim.x) {
+          ks[3][idx] = sh_dr[idx];
+          sh_rho[idx] = cadd(cur[idx], cscale(cadd(cadd(cadd(ks[0][idx], cscale(ks[1][idx], 2.0)),
+                                                        cscale(ks[2][idx], 2.0)), ks[3][idx]), dt / 6.0));
+          cur[idx] = sh_rho[idx];
+        }
+        __syncthreads();
+      }
+
+      for (int idx = tid; idx < n2; idx += blockDim.x) {
+        const int r = idx % d;
+        const int c = idx / d;
+        sh_rho[idx] = cscale(cadd(sh_rho[idx], cconj(sh_rho[c + r * d])), 0.5);
+      }
+      __syncthreads();
+      double local_tr = 0.0;
+      for (int r = tid; r < d; r += blockDim.x) local_tr += sh_rho[r + r * d].x;
+      #pragma unroll
+      for (int off = 16; off > 0; off >>= 1) local_tr += __shfl_xor_sync(0xffffffffu, local_tr, off);
+      if ((tid & 31) == 0) sh_reduce[tid >> 5] = local_tr;
+      __syncthreads();
+      if (tid == 0) {
+        double sum = 0.0;
+        for (int w = 0; w < (blockDim.x + 31) / 32; ++w) sum += sh_reduce[w];
+        sh_trace = sum;
+      }
+      __syncthreads();
+      const double tr = sh_trace;
+      for (int idx = tid; idx < n2; idx += blockDim.x) {
+        if (tr != 0.0) sh_rho[idx] = cscale(sh_rho[idx], 1.0 / tr);
+        cur[idx] = sh_rho[idx];
+        out_all[(b * max_T + interval) * n2 + idx] = sh_rho[idx];
+      }
+      __syncthreads();
     }
     __syncthreads();
   }
@@ -722,6 +792,7 @@ bool copy_to_device(DeviceBuffer<Cpx>& dst, const std::vector<Complex>& src, std
 
 std::once_flag g_shared_mem_once;
 int g_max_shared_optin = 48 * 1024;
+int g_sm_count = 1;
 
 int configure_block_shared_mem(const void* kernel, int device_limit) {
   cudaFuncAttributes attr{};
@@ -747,6 +818,7 @@ void init_shared_mem_limit() {
   int device_limit = 48 * 1024;
   if (cudaGetDevice(&dev) == cudaSuccess && cudaGetDeviceProperties(&prop, dev) == cudaSuccess) {
     device_limit = static_cast<int>(prop.sharedMemPerBlockOptin);
+    g_sm_count = std::max(1, prop.multiProcessorCount);
   }
   int ket_limit = configure_block_shared_mem(reinterpret_cast<const void*>(ket_block_kernel), device_limit);
   int lindblad_limit = configure_block_shared_mem(reinterpret_cast<const void*>(lindblad_block_kernel), device_limit);
@@ -755,6 +827,32 @@ void init_shared_mem_limit() {
 }
 
 } // namespace
+
+DeviceInfo query_device_info() {
+  DeviceInfo info;
+  if (device_count() <= 0) return info;
+  int dev = 0;
+  cudaDeviceProp prop{};
+  if (cudaGetDevice(&dev) != cudaSuccess || dev < 0) dev = 0;
+  if (cudaGetDeviceProperties(&prop, dev) == cudaSuccess) {
+    info.available = true;
+    info.name = prop.name;
+    info.sm_count = prop.multiProcessorCount;
+    info.total_memory_bytes = static_cast<std::size_t>(prop.totalGlobalMem);
+    const std::size_t three_quarters = info.total_memory_bytes / 4 * 3;
+    info.memory_budget_bytes = std::min<std::size_t>(three_quarters, 24ULL * 1000 * 1000 * 1000);
+  }
+  (void)cudaGetLastError();
+  return info;
+}
+
+void clear_device_pool() {
+  for (auto& [size, bucket] : g_pool.buckets) {
+    for (void* ptr : bucket) cudaFree(ptr);
+  }
+  g_pool.buckets.clear();
+  g_pool.cached_bytes = 0;
+}
 
 int device_count() {
   int count = 0;
@@ -786,6 +884,24 @@ bool select_device(int ordinal, std::string& error) {
 
 int max_density_dimension() { return kMaxDensityDim; }
 
+int sm_count() {
+  std::call_once(g_shared_mem_once, init_shared_mem_limit);
+  return g_sm_count;
+}
+
+namespace {
+
+std::vector<int> descending_work_order(const std::vector<int>& num_times) {
+  std::vector<int> order(num_times.size());
+  std::iota(order.begin(), order.end(), 0);
+  std::stable_sort(order.begin(), order.end(), [&](int a, int b) {
+    return num_times[a] > num_times[b];
+  });
+  return order;
+}
+
+} // namespace
+
 bool launch_ket_batch(int d, const std::vector<KetCaseInput>& cases,
                       bool renormalize, bool store_all_times,
                       std::vector<Complex>& output, std::string& error) {
@@ -793,13 +909,17 @@ bool launch_ket_batch(int d, const std::vector<KetCaseInput>& cases,
   if (B == 0) return true;
   int max_T = 1;
   int K = static_cast<int>(cases[0].drives.size());
-  for (const auto& c : cases) {
+  std::vector<int> lengths(B);
+  for (int b = 0; b < B; ++b) {
+    const auto& c = cases[b];
+    lengths[b] = c.num_times;
     max_T = std::max(max_T, c.num_times);
     if (static_cast<int>(c.drives.size()) != K || static_cast<int>(c.samples.size()) != K) {
       error = "inconsistent drive count in ket batch";
       return false;
     }
   }
+  const std::vector<int> order = descending_work_order(lengths);
 
   const std::size_t mat_n = static_cast<std::size_t>(B) * d * d;
   std::vector<Complex> h0_host(mat_n);
@@ -809,28 +929,30 @@ bool launch_ket_batch(int d, const std::vector<KetCaseInput>& cases,
   std::vector<Complex> init_host(static_cast<std::size_t>(B) * d);
   std::vector<int> nt_host(B);
 
-  for (int b = 0; b < B; ++b) {
+  for (int slot = 0; slot < B; ++slot) {
+    const int b = order[slot];
     const auto& c = cases[b];
     const int T = c.num_times;
-    nt_host[b] = T;
-    std::memcpy(h0_host.data() + static_cast<std::size_t>(b) * d * d, c.h0,
+    nt_host[slot] = T;
+    std::memcpy(h0_host.data() + static_cast<std::size_t>(slot) * d * d, c.h0,
                 static_cast<std::size_t>(d) * d * sizeof(Complex));
     for (int k = 0; k < K; ++k) {
-      std::memcpy(drv_host.data() + (static_cast<std::size_t>(b) * K + k) * d * d, c.drives[k],
+      std::memcpy(drv_host.data() + (static_cast<std::size_t>(slot) * K + k) * d * d, c.drives[k],
                   static_cast<std::size_t>(d) * d * sizeof(Complex));
-      std::memcpy(samp_host.data() + (static_cast<std::size_t>(b) * K + k) * max_T, c.samples[k],
+      std::memcpy(samp_host.data() + (static_cast<std::size_t>(slot) * K + k) * max_T, c.samples[k],
                   static_cast<std::size_t>(T) * sizeof(Complex));
     }
-    std::memcpy(tp_host.data() + static_cast<std::size_t>(b) * max_T, c.time_points,
+    std::memcpy(tp_host.data() + static_cast<std::size_t>(slot) * max_T, c.time_points,
                 static_cast<std::size_t>(T) * sizeof(double));
-    std::memcpy(init_host.data() + static_cast<std::size_t>(b) * d, c.initial_state,
+    std::memcpy(init_host.data() + static_cast<std::size_t>(slot) * d, c.initial_state,
                 static_cast<std::size_t>(d) * sizeof(Complex));
   }
 
   try {
     DeviceBuffer<Cpx> d_h0, d_drv, d_samp, d_init, d_out;
     DeviceBuffer<double> d_tp;
-    DeviceBuffer<int> d_nt;
+    DeviceBuffer<int> d_nt, d_counter(1);
+    cudaMemset(d_counter.get(), 0, sizeof(int));
     if (!copy_to_device(d_h0, h0_host, error) ||
         !copy_to_device(d_drv, drv_host, error) ||
         !copy_to_device(d_samp, samp_host, error) ||
@@ -847,6 +969,7 @@ bool launch_ket_batch(int d, const std::vector<KetCaseInput>& cases,
     const auto* tp = d_tp.get();
     const auto* init = reinterpret_cast<const Cpx*>(d_init.get());
     const auto* nt = d_nt.get();
+    auto* counter = d_counter.get();
     auto* out = reinterpret_cast<Cpx*>(d_out.get());
     const int renorm = renormalize ? 1 : 0;
     const int store_all = store_all_times ? 1 : 0;
@@ -856,7 +979,7 @@ bool launch_ket_batch(int d, const std::vector<KetCaseInput>& cases,
       launched = dispatch_warp_d(d, K,
           [&]<int D>(int k_val, std::string& err) -> bool {
             return dispatch_warp_k<D>(k_val, B, max_T, h0, drv, samp, tp, init, nt,
-                                      renorm, store_all, out, err);
+                                      renorm, store_all, counter, out, err);
           }, error);
       if (!launched && !error.empty()) return false;
     }
@@ -866,8 +989,9 @@ bool launch_ket_batch(int d, const std::vector<KetCaseInput>& cases,
         error = "ket dimension exceeds GPU shared-memory budget";
         return false;
       }
-      ket_block_kernel<<<B, 256, sh_bytes>>>(B, d, K, max_T, h0, drv, samp, tp, init, nt,
-                                             renorm, store_all, out);
+      const int blocks = std::max(1, std::min(B, 2 * sm_count()));
+      ket_block_kernel<<<blocks, 256, sh_bytes>>>(B, d, K, max_T, h0, drv, samp, tp, init, nt,
+                                                  renorm, store_all, counter, out);
       cudaError_t err = cudaGetLastError();
       if (err != cudaSuccess) {
         error = cuda_error("ket_block_kernel launch failed", err);
@@ -880,12 +1004,19 @@ bool launch_ket_batch(int d, const std::vector<KetCaseInput>& cases,
       error = cuda_error("ket batch execution failed", sync_err);
       return false;
     }
-    output.resize(static_cast<std::size_t>(B) * max_T * d);
-    cudaError_t copy_err = cudaMemcpy(output.data(), d_out.get(),
-                                      output.size() * sizeof(Complex), cudaMemcpyDeviceToHost);
+    std::vector<Complex> sorted_output(static_cast<std::size_t>(B) * max_T * d);
+    cudaError_t copy_err = cudaMemcpy(sorted_output.data(), d_out.get(),
+                                      sorted_output.size() * sizeof(Complex), cudaMemcpyDeviceToHost);
     if (copy_err != cudaSuccess) {
       error = cuda_error("D2H copy failed", copy_err);
       return false;
+    }
+    output.resize(sorted_output.size());
+    const std::size_t case_stride = static_cast<std::size_t>(max_T) * d;
+    for (int slot = 0; slot < B; ++slot) {
+      std::memcpy(output.data() + static_cast<std::size_t>(order[slot]) * case_stride,
+                  sorted_output.data() + static_cast<std::size_t>(slot) * case_stride,
+                  case_stride * sizeof(Complex));
     }
     return true;
   } catch (const std::exception& ex) {
@@ -905,7 +1036,10 @@ bool launch_density_batch(int d, const std::vector<DensityCaseInput>& cases,
   int max_T = 1;
   int K = static_cast<int>(cases[0].drives.size());
   int C_count = static_cast<int>(cases[0].collapse.size());
-  for (const auto& c : cases) {
+  std::vector<int> lengths(B);
+  for (int b = 0; b < B; ++b) {
+    const auto& c = cases[b];
+    lengths[b] = c.num_times;
     max_T = std::max(max_T, c.num_times);
     if (static_cast<int>(c.drives.size()) != K || static_cast<int>(c.samples.size()) != K ||
         static_cast<int>(c.collapse.size()) != C_count ||
@@ -914,6 +1048,7 @@ bool launch_density_batch(int d, const std::vector<DensityCaseInput>& cases,
       return false;
     }
   }
+  const std::vector<int> order = descending_work_order(lengths);
 
   const std::size_t n2 = static_cast<std::size_t>(d) * d;
   std::vector<Complex> h0_host(B * n2);
@@ -925,28 +1060,30 @@ bool launch_density_batch(int d, const std::vector<DensityCaseInput>& cases,
   std::vector<Complex> ldl_host(static_cast<std::size_t>(B) * C_count * n2);
   std::vector<int> nt_host(B);
 
-  for (int b = 0; b < B; ++b) {
+  for (int slot = 0; slot < B; ++slot) {
+    const int b = order[slot];
     const auto& c = cases[b];
     const int T = c.num_times;
-    nt_host[b] = T;
-    std::memcpy(h0_host.data() + b * n2, c.h0, n2 * sizeof(Complex));
+    nt_host[slot] = T;
+    std::memcpy(h0_host.data() + slot * n2, c.h0, n2 * sizeof(Complex));
     for (int k = 0; k < K; ++k) {
-      std::memcpy(drv_host.data() + (static_cast<std::size_t>(b) * K + k) * n2, c.drives[k], n2 * sizeof(Complex));
-      std::memcpy(samp_host.data() + (static_cast<std::size_t>(b) * K + k) * max_T, c.samples[k],
+      std::memcpy(drv_host.data() + (static_cast<std::size_t>(slot) * K + k) * n2, c.drives[k], n2 * sizeof(Complex));
+      std::memcpy(samp_host.data() + (static_cast<std::size_t>(slot) * K + k) * max_T, c.samples[k],
                   static_cast<std::size_t>(T) * sizeof(Complex));
     }
     for (int k = 0; k < C_count; ++k) {
-      std::memcpy(col_host.data() + (static_cast<std::size_t>(b) * C_count + k) * n2, c.collapse[k], n2 * sizeof(Complex));
-      std::memcpy(ldl_host.data() + (static_cast<std::size_t>(b) * C_count + k) * n2, c.collapse_ldl[k], n2 * sizeof(Complex));
+      std::memcpy(col_host.data() + (static_cast<std::size_t>(slot) * C_count + k) * n2, c.collapse[k], n2 * sizeof(Complex));
+      std::memcpy(ldl_host.data() + (static_cast<std::size_t>(slot) * C_count + k) * n2, c.collapse_ldl[k], n2 * sizeof(Complex));
     }
-    std::memcpy(tp_host.data() + static_cast<std::size_t>(b) * max_T, c.time_points, T * sizeof(double));
-    std::memcpy(init_host.data() + static_cast<std::size_t>(b) * d, c.initial_state, d * sizeof(Complex));
+    std::memcpy(tp_host.data() + static_cast<std::size_t>(slot) * max_T, c.time_points, T * sizeof(double));
+    std::memcpy(init_host.data() + static_cast<std::size_t>(slot) * d, c.initial_state, d * sizeof(Complex));
   }
 
   try {
     DeviceBuffer<Cpx> d_h0, d_drv, d_samp, d_init, d_col, d_ldl, d_scratch, d_out;
     DeviceBuffer<double> d_tp;
-    DeviceBuffer<int> d_nt;
+    DeviceBuffer<int> d_nt, d_counter(1);
+    cudaMemset(d_counter.get(), 0, sizeof(int));
     if (!copy_to_device(d_h0, h0_host, error) ||
         !copy_to_device(d_drv, drv_host, error) ||
         !copy_to_device(d_samp, samp_host, error) ||
@@ -968,13 +1105,14 @@ bool launch_density_batch(int d, const std::vector<DensityCaseInput>& cases,
     const auto* col = reinterpret_cast<const Cpx*>(d_col.get());
     const auto* ldl = reinterpret_cast<const Cpx*>(d_ldl.get());
     const auto* nt = d_nt.get();
+    auto* counter = d_counter.get();
     auto* out = reinterpret_cast<Cpx*>(d_out.get());
 
     bool launched = false;
     if (d <= 4 && K <= 2 && C_count <= 3) {
       launched = dispatch_lindblad_warp_d(d, [&]<int D>() -> bool {
         return dispatch_lindblad_warp_kc<D>(K, C_count, B, max_T, h0, drv, samp, tp,
-                                            init, col, ldl, nt, out);
+                                            init, col, ldl, nt, counter, out);
       });
     }
     if (!launched) {
@@ -983,8 +1121,9 @@ bool launch_density_batch(int d, const std::vector<DensityCaseInput>& cases,
         error = "density dimension exceeds GPU shared-memory budget";
         return false;
       }
-      lindblad_block_kernel<<<B, 256, sh_bytes>>>(
-          B, d, K, C_count, max_T, h0, drv, samp, tp, init, col, ldl, nt,
+      const int blocks = std::max(1, std::min(B, 2 * sm_count()));
+      lindblad_block_kernel<<<blocks, 256, sh_bytes>>>(
+          B, d, K, C_count, max_T, h0, drv, samp, tp, init, col, ldl, nt, counter,
           reinterpret_cast<Cpx*>(d_scratch.get()), out);
     }
     cudaError_t err = cudaGetLastError();
@@ -997,12 +1136,19 @@ bool launch_density_batch(int d, const std::vector<DensityCaseInput>& cases,
       error = cuda_error("density batch execution failed", sync_err);
       return false;
     }
-    output.resize(static_cast<std::size_t>(B) * max_T * n2);
-    cudaError_t copy_err = cudaMemcpy(output.data(), d_out.get(),
-                                      output.size() * sizeof(Complex), cudaMemcpyDeviceToHost);
+    std::vector<Complex> sorted_output(static_cast<std::size_t>(B) * max_T * n2);
+    cudaError_t copy_err = cudaMemcpy(sorted_output.data(), d_out.get(),
+                                      sorted_output.size() * sizeof(Complex), cudaMemcpyDeviceToHost);
     if (copy_err != cudaSuccess) {
       error = cuda_error("D2H copy failed", copy_err);
       return false;
+    }
+    output.resize(sorted_output.size());
+    const std::size_t case_stride = static_cast<std::size_t>(max_T) * n2;
+    for (int slot = 0; slot < B; ++slot) {
+      std::memcpy(output.data() + static_cast<std::size_t>(order[slot]) * case_stride,
+                  sorted_output.data() + static_cast<std::size_t>(slot) * case_stride,
+                  case_stride * sizeof(Complex));
     }
     return true;
   } catch (const std::exception& ex) {
@@ -1059,6 +1205,211 @@ bool launch_diagonalize(int d, const Complex* matrix, double* eigenvalues,
   } catch (const std::exception& ex) {
     error = ex.what();
     cusolverDnDestroy(handle);
+    return false;
+  }
+}
+
+namespace {
+
+constexpr int kJacobiMaxDim = 32;
+constexpr int kJacobiStride = kJacobiMaxDim + 1;
+constexpr int kJacobiMaxSweeps = 30;
+
+// One block per complex Hermitian matrix; cyclic Jacobi rotations in shared
+// memory with eigenvector accumulation V <- V * J.
+__global__ void jacobi_eig_kernel(
+    int B, int d, const Cpx* __restrict__ in_all,
+    double* __restrict__ evals_all, Cpx* __restrict__ evecs_all,
+    int* __restrict__ converged_all) {
+  const int b = blockIdx.x;
+  if (b >= B) return;
+  extern __shared__ Cpx sh_mem[];
+  Cpx* sh_A = sh_mem;
+  Cpx* sh_V = sh_mem + kJacobiMaxDim * kJacobiStride;
+  __shared__ double sh_eval[kJacobiMaxDim];
+  __shared__ int sh_order[kJacobiMaxDim];
+  __shared__ double sh_reduce[32];
+  __shared__ double sh_tol;
+  __shared__ double sh_apq_abs;
+  __shared__ double sh_app;
+  __shared__ double sh_aqq;
+  __shared__ double sh_t;
+  __shared__ Cpx sh_rot[2];
+  __shared__ int sh_active;
+
+  const int tid = threadIdx.x;
+  const Cpx* in = in_all + b * d * d;
+  const int n2 = d * d;
+
+  double local_frob2 = 0.0;
+  for (int idx = tid; idx < n2; idx += blockDim.x) {
+    const int r = idx % d;
+    const int c = idx / d;
+    Cpx v = in[idx];
+    sh_A[r + c * kJacobiStride] = v;
+    sh_V[r + c * kJacobiStride] = (r == c) ? cpx(1.0, 0.0) : cpx(0.0, 0.0);
+    local_frob2 += cnorm(v);
+  }
+  #pragma unroll
+  for (int off = 16; off > 0; off >>= 1) local_frob2 += __shfl_xor_sync(0xffffffffu, local_frob2, off);
+  if ((tid & 31) == 0) sh_reduce[tid >> 5] = local_frob2;
+  __syncthreads();
+  if (tid == 0) {
+    double sum = 0.0;
+    for (int w = 0; w < (blockDim.x + 31) / 32; ++w) sum += sh_reduce[w];
+    sh_tol = 1e-14 * sqrt(sum);
+  }
+  __syncthreads();
+  const double tol = sh_tol;
+  int converged = 1;
+
+  for (int sweep = 0; sweep < kJacobiMaxSweeps; ++sweep) {
+    double local_off2 = 0.0;
+    for (int c = 0; c < d; ++c) {
+      for (int r = tid; r < c; r += blockDim.x) {
+        local_off2 += cnorm(sh_A[r + c * kJacobiStride]);
+      }
+    }
+    #pragma unroll
+    for (int off = 16; off > 0; off >>= 1) local_off2 += __shfl_xor_sync(0xffffffffu, local_off2, off);
+    if ((tid & 31) == 0) sh_reduce[tid >> 5] = local_off2;
+    __syncthreads();
+    if (tid == 0) {
+      double sum = 0.0;
+      for (int w = 0; w < (blockDim.x + 31) / 32; ++w) sum += sh_reduce[w];
+      sh_reduce[0] = sum;
+    }
+    __syncthreads();
+    const double off2 = sh_reduce[0];
+    if (off2 <= tol * tol || off2 == 0.0) break;
+    if (sweep == kJacobiMaxSweeps - 1) converged = 0;
+
+    for (int p = 0; p < d - 1; ++p) {
+      for (int q = p + 1; q < d; ++q) {
+        if (tid == 0) {
+          const Cpx apq = sh_A[p + q * kJacobiStride];
+          const double apq_abs = sqrt(cnorm(apq));
+          const double app = sh_A[p + p * kJacobiStride].x;
+          const double aqq = sh_A[q + q * kJacobiStride].x;
+          sh_apq_abs = apq_abs;
+          sh_app = app;
+          sh_aqq = aqq;
+          sh_t = 0.0;
+          sh_active = 0;
+          if (apq_abs > 0.0 && apq_abs > 1e-16 * (fabs(app) + fabs(aqq))) {
+            const double tau = (app - aqq) / (2.0 * apq_abs);
+            const double t = (tau >= 0.0 ? 1.0 : -1.0) / (fabs(tau) + sqrt(1.0 + tau * tau));
+            const double c = 1.0 / sqrt(1.0 + t * t);
+            const double s = t * c;
+            const Cpx phase = cscale(apq, 1.0 / apq_abs);
+            sh_rot[0] = cpx(c, 0.0);
+            sh_rot[1] = cscale(phase, s);
+            sh_t = t;
+            sh_active = 1;
+          }
+        }
+        __syncthreads();
+        if (sh_active) {
+          const double c = sh_rot[0].x;
+          const Cpx s_phase = sh_rot[1];
+          const Cpx conj_s_phase = cconj(s_phase);
+          for (int k = tid; k < d; k += blockDim.x) {
+            if (k != p && k != q) {
+              const Cpx akp = sh_A[k + p * kJacobiStride];
+              const Cpx akq = sh_A[k + q * kJacobiStride];
+              const Cpx new_kp = cadd(cscale(akp, c), cmul(conj_s_phase, akq));
+              const Cpx new_kq = cadd(cmul(cscale(s_phase, -1.0), akp), cscale(akq, c));
+              sh_A[k + p * kJacobiStride] = new_kp;
+              sh_A[p + k * kJacobiStride] = cconj(new_kp);
+              sh_A[k + q * kJacobiStride] = new_kq;
+              sh_A[q + k * kJacobiStride] = cconj(new_kq);
+            }
+            const Cpx vkp = sh_V[k + p * kJacobiStride];
+            const Cpx vkq = sh_V[k + q * kJacobiStride];
+            sh_V[k + p * kJacobiStride] = cadd(cscale(vkp, c), cmul(conj_s_phase, vkq));
+            sh_V[k + q * kJacobiStride] = cadd(cmul(cscale(s_phase, -1.0), vkp), cscale(vkq, c));
+          }
+          if (tid == 0) {
+            sh_A[p + p * kJacobiStride] = cpx(sh_app + sh_t * sh_apq_abs, 0.0);
+            sh_A[q + q * kJacobiStride] = cpx(sh_aqq - sh_t * sh_apq_abs, 0.0);
+            sh_A[p + q * kJacobiStride] = cpx(0.0, 0.0);
+            sh_A[q + p * kJacobiStride] = cpx(0.0, 0.0);
+          }
+          __syncthreads();
+        }
+      }
+    }
+  }
+
+  if (tid == 0) {
+    for (int i = 0; i < d; ++i) {
+      sh_eval[i] = sh_A[i + i * kJacobiStride].x;
+      sh_order[i] = i;
+    }
+    for (int i = 1; i < d; ++i) {
+      const int key = sh_order[i];
+      const double val = sh_eval[key];
+      int j = i - 1;
+      while (j >= 0 && sh_eval[sh_order[j]] > val) {
+        sh_order[j + 1] = sh_order[j];
+        --j;
+      }
+      sh_order[j + 1] = key;
+    }
+  }
+  __syncthreads();
+  for (int i = tid; i < d; i += blockDim.x) {
+    const int col = sh_order[i];
+    evals_all[b * d + i] = sh_eval[col];
+    for (int k = 0; k < d; ++k) {
+      evecs_all[b * d * d + k + i * d] = sh_V[k + col * kJacobiStride];
+    }
+  }
+  if (tid == 0) converged_all[b] = converged;
+}
+
+} // namespace
+
+bool launch_jacobi_batch(int d, int B, const Complex* matrices,
+                         double* eigenvalues, Complex* eigenvectors,
+                         std::vector<int>& converged, std::string& error) {
+  if (B <= 0) return true;
+  if (d < 1 || d > kJacobiMaxDim) {
+    error = "jacobi batch dimension exceeds 32";
+    return false;
+  }
+  try {
+    const std::size_t mat_elems = static_cast<std::size_t>(B) * d * d;
+    DeviceBuffer<Cpx> d_in(mat_elems);
+    DeviceBuffer<double> d_evals(static_cast<std::size_t>(B) * d);
+    DeviceBuffer<Cpx> d_evecs(mat_elems);
+    DeviceBuffer<int> d_conv(B);
+    cudaError_t err = cudaMemcpy(d_in.get(), matrices, mat_elems * sizeof(Complex),
+                                 cudaMemcpyHostToDevice);
+    if (err != cudaSuccess) throw std::runtime_error(cuda_error("jacobi H2D failed", err));
+
+    const int threads = (d <= 8) ? 32 : 128;
+    const std::size_t sh_bytes = 2 * kJacobiMaxDim * kJacobiStride * sizeof(Cpx);
+    jacobi_eig_kernel<<<B, threads, sh_bytes>>>(
+        B, d, d_in.get(), d_evals.get(), d_evecs.get(), d_conv.get());
+    err = cudaGetLastError();
+    if (err != cudaSuccess) throw std::runtime_error(cuda_error("jacobi launch failed", err));
+    err = cudaDeviceSynchronize();
+    if (err != cudaSuccess) throw std::runtime_error(cuda_error("jacobi execution failed", err));
+
+    err = cudaMemcpy(eigenvalues, d_evals.get(), static_cast<std::size_t>(B) * d * sizeof(double),
+                     cudaMemcpyDeviceToHost);
+    if (err != cudaSuccess) throw std::runtime_error(cuda_error("jacobi eigenvalue copy failed", err));
+    err = cudaMemcpy(eigenvectors, d_evecs.get(), mat_elems * sizeof(Complex),
+                     cudaMemcpyDeviceToHost);
+    if (err != cudaSuccess) throw std::runtime_error(cuda_error("jacobi eigenvector copy failed", err));
+    converged.resize(B);
+    err = cudaMemcpy(converged.data(), d_conv.get(), static_cast<std::size_t>(B) * sizeof(int),
+                     cudaMemcpyDeviceToHost);
+    if (err != cudaSuccess) throw std::runtime_error(cuda_error("jacobi status copy failed", err));
+    return true;
+  } catch (const std::exception& ex) {
+    error = ex.what();
     return false;
   }
 }

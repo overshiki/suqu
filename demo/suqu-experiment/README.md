@@ -75,6 +75,13 @@ Failures are typed: `EngineNotFound` (nothing found), `SuquEngineError` (the
 engine exited non-zero — carries its stderr), `SuquInvalidProgram` (the
 compiler or IR was rejected).
 
+When the engine supports `--serve` (such as `suqu_engine_cuda`), `Engine`
+instances in the same process share one reference-counted persistent worker per
+`(binary, CUDA_VISIBLE_DEVICES)`, so repeated `.run()` calls reuse a single CUDA
+context instead of paying startup on every call (or exhausting GPU memory with
+one context per `Engine`). Call `engine.close()` to release its reference; the
+worker shuts down when the last reference is released or the interpreter exits.
+
 ## Testing
 
 One command runs the whole package:
