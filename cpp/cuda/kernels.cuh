@@ -17,6 +17,18 @@ struct KetCaseInput {
   int num_times = 0;
 };
 
+enum class CollapseKind : int { Dense = 0, Diagonal = 1, SingleEntry = 2 };
+
+struct LindbladStructure {
+  int h0_diagonal = 0;                  // static_hamiltonian is diagonal
+  std::vector<int> drive_diagonal;      // K entries: 1 if drive op k is diagonal
+  std::vector<int> collapse_kind;       // C entries: CollapseKind as int
+  std::vector<int> collapse_p;          // C entries: row of single entry
+  std::vector<int> collapse_q;          // C entries: col of single entry
+  std::vector<double> collapse_w;       // C entries: |L[p,q]|^2 for single entry
+  std::vector<Complex> diag_coeff;      // C * d * d: l_r*conj(l_c) - 0.5*(d_r + d_c) for diagonal L
+};
+
 struct DensityCaseInput {
   const Complex* h0 = nullptr;
   std::vector<const Complex*> drives;
@@ -26,6 +38,7 @@ struct DensityCaseInput {
   const double* time_points = nullptr;
   const Complex* initial_state = nullptr;
   int num_times = 0;
+  LindbladStructure structure;
 };
 
 struct DeviceInfo {
@@ -53,7 +66,8 @@ bool launch_ket_batch(int d, const std::vector<KetCaseInput>& cases,
                       std::vector<Complex>& output, std::string& error);
 
 bool launch_density_batch(int d, const std::vector<DensityCaseInput>& cases,
-                          std::vector<Complex>& output, std::string& error);
+                          std::vector<Complex>& output, std::string& error,
+                          int* structured_cases = nullptr);
 
 bool launch_diagonalize(int d, const Complex* matrix, double* eigenvalues,
                         Complex* eigenvectors, std::string& error);

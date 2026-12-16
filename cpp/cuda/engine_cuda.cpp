@@ -19,6 +19,7 @@ struct RunStats {
   int ket_cases_cpu = 0;
   int density_cases_gpu = 0;
   int density_cases_cpu = 0;
+  int lindblad_structured = 0;
   int eig_gpu = 0;
   int eig_jacobi_gpu = 0;
   int gate_gpu = 0;
@@ -198,6 +199,7 @@ struct ParsedEvolve {
   bool needs_ground_state = false;
   std::vector<Matrix> collapse_operators;
   std::vector<Matrix> collapse_ldl;
+  LindbladStructure structure;
 
   bool lindblad() const { return !collapse_operators.empty(); }
   std::tuple<int, int, int, bool> key() const {
@@ -206,6 +208,63 @@ struct ParsedEvolve {
             static_cast<int>(collapse_operators.size()), lindblad()};
   }
 };
+
+bool is_diagonal_matrix(const Matrix& m) {
+  for (Eigen::Index c = 0; c < m.cols(); ++c)
+    for (Eigen::Index r = 0; r < m.rows(); ++r)
+      if (r != c && m(r, c) != Complex(0.0, 0.0)) return false;
+  return true;
+}
+
+void analyze_lindblad_structure(ParsedEvolve& out) {
+  const Eigen::Index d = out.static_hamiltonian.rows();
+  out.structure = LindbladStructure{};
+  out.structure.h0_diagonal = is_diagonal_matrix(out.static_hamiltonian) ? 1 : 0;
+  for (const auto& drv : out.drive_operators)
+    out.structure.drive_diagonal.push_back(is_diagonal_matrix(drv) ? 1 : 0);
+
+  for (std::size_t k = 0; k < out.collapse_operators.size(); ++k) {
+    const auto& L = out.collapse_operators[k];
+    const auto& Ldl = out.collapse_ldl[k];
+    int nonzero = 0;
+    Eigen::Index p = 0, q = 0;
+    for (Eigen::Index c = 0; c < d; ++c) {
+      for (Eigen::Index r = 0; r < d; ++r) {
+        if (L(r, c) != Complex(0.0, 0.0)) {
+          ++nonzero;
+          p = r;
+          q = c;
+        }
+      }
+    }
+    if (nonzero <= 1) {
+      out.structure.collapse_kind.push_back(static_cast<int>(CollapseKind::SingleEntry));
+      out.structure.collapse_p.push_back(static_cast<int>(p));
+      out.structure.collapse_q.push_back(static_cast<int>(q));
+      out.structure.collapse_w.push_back(nonzero == 1 ? std::norm(L(p, q)) : 0.0);
+      out.structure.diag_coeff.insert(out.structure.diag_coeff.end(),
+                                      static_cast<std::size_t>(d) * d, Complex(0.0, 0.0));
+    } else if (is_diagonal_matrix(L)) {
+      out.structure.collapse_kind.push_back(static_cast<int>(CollapseKind::Diagonal));
+      out.structure.collapse_p.push_back(0);
+      out.structure.collapse_q.push_back(0);
+      out.structure.collapse_w.push_back(0.0);
+      for (Eigen::Index c = 0; c < d; ++c) {
+        for (Eigen::Index r = 0; r < d; ++r) {
+          out.structure.diag_coeff.push_back(
+              L(r, r) * std::conj(L(c, c)) - 0.5 * (Ldl(r, r) + Ldl(c, c)));
+        }
+      }
+    } else {
+      out.structure.collapse_kind.push_back(static_cast<int>(CollapseKind::Dense));
+      out.structure.collapse_p.push_back(0);
+      out.structure.collapse_q.push_back(0);
+      out.structure.collapse_w.push_back(0.0);
+      out.structure.diag_coeff.insert(out.structure.diag_coeff.end(),
+                                      static_cast<std::size_t>(d) * d, Complex(0.0, 0.0));
+    }
+  }
+}
 
 ParsedEvolve parse_evolve(const Json& operation, const std::vector<Value>& values, std::size_t slot) {
   ParsedEvolve out;
@@ -306,6 +365,7 @@ ParsedEvolve parse_evolve(const Json& operation, const std::vector<Value>& value
     out.initial_state = Vector::Zero(dimension);
     out.needs_ground_state = true;
   }
+  if (out.lindblad()) analyze_lindblad_structure(out);
   return out;
 }
 
@@ -430,15 +490,17 @@ void flush_density_group(std::vector<PendingEvolve>& group, bool use_cuda) {
     in.time_points = item.time_points.data();
     in.initial_state = reinterpret_cast<const Complex*>(item.initial_state.data());
     in.num_times = static_cast<int>(item.time_points.size());
+    in.structure = item.structure;
     max_T = std::max(max_T, in.num_times);
     inputs.push_back(in);
   }
 
   std::vector<Complex> output;
   std::string error;
+  int structured_cases = 0;
   auto t0 = std::chrono::steady_clock::now();
   bool ok = use_cuda && d <= max_density_dimension() &&
-            launch_density_batch(d, inputs, output, error);
+            launch_density_batch(d, inputs, output, error, &structured_cases);
   auto t1 = std::chrono::steady_clock::now();
   if (use_cuda && !ok && error.find("exceeds GPU") == std::string::npos) {
     throw std::runtime_error(error);
@@ -446,6 +508,7 @@ void flush_density_group(std::vector<PendingEvolve>& group, bool use_cuda) {
   if (ok) {
     g_stats.gpu_seconds += std::chrono::duration<double>(t1 - t0).count();
     g_stats.density_cases_gpu += static_cast<int>(group.size());
+    g_stats.lindblad_structured += structured_cases;
     const std::size_t n2 = static_cast<std::size_t>(d) * d;
     for (std::size_t b = 0; b < group.size(); ++b) {
       const int T = inputs[b].num_times;
@@ -973,6 +1036,7 @@ std::string last_run_summary() {
      << " cpu_ket_cases=" << g_stats.ket_cases_cpu
      << " gpu_density_cases=" << g_stats.density_cases_gpu
      << " cpu_density_cases=" << g_stats.density_cases_cpu
+     << " lindblad_structured_cases=" << g_stats.lindblad_structured
      << " gpu_diagonalize=" << g_stats.eig_gpu
      << " gpu_jacobi_eig=" << g_stats.eig_jacobi_gpu
      << " gpu_gate_fidelity=" << g_stats.gate_gpu

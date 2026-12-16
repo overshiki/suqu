@@ -95,7 +95,15 @@ change and no GPU-specific operation. Execution is hybrid:
   - `evolve` (closed system): a register-resident warp-per-case RK4 kernel for
     `d ≤ 16` with `K ≤ 2` drive operators, and a shared-memory block-per-case
     kernel for other `d ≤ 512` (or `K > 2`).
-  - `evolve` (Lindblad): a tiled-GEMM block-per-case RK4 kernel for `d ≤ 64`.
+  - `evolve` (Lindblad): a register warp-shuffle kernel (`d ≤ 4`) and a
+    shared-memory block-per-case RK4 kernel (`d ≤ 64`). `parse_evolve` analyzes
+    operator structure once at load time: when `H(t)` is diagonal at a stage
+    (e.g. eigenbasis `H0` with zero or diagonal drive coefficients), `-i[H,ρ]`
+    is evaluated elementwise as `-i(λ_r − λ_c)ρ_{rc}` with no GEMMs; collapse
+    operators with a single nonzero entry (`T1` lowering) or diagonal
+    (`T2` dephasing) use `O(d)` / `O(d²)` elementwise updates instead of four
+    dense GEMMs. Stages with an active dense drive or a dense `L_k`
+    automatically fall back to dense GEMMs for just that term.
   - `gate_fidelity`: propagates both basis kets on GPU (`d ≤ 512`); the 2×2
     projection, SVD, and fidelity metrics run on CPU.
   - `diagonalize` / `diagonalize_operand`: cuSOLVER `cusolverDnZheevd` for
@@ -138,6 +146,22 @@ Measured on one RTX 5090 (`suqu_experiment`, single CPU core baseline):
 Each `suqu_engine_cuda` process pays a one-time ~0.4–0.5 s CUDA/cuSOLVER context
 startup on its first device allocation; `--stats` reports `gpu_kernel_time_s`
 including that first-call setup.
+
+### Structured Lindblad fast path (measured on RTX 5090)
+
+For open-system runs with diagonal `H(t)` and single-entry (`T1`) or diagonal
+(`T2`) collapse operators (16 delays per sweep, `t1_ns = 2000`, `t2_ns = 1500`),
+eliminating dense GEMMs gives:
+
+| Workload | CPU wall | Dense-GPU kernel (before) | Structured-GPU kernel (after) | Kernel speedup | Structured GPU wall | GPU wall vs CPU |
+|---|---:|---:|---:|---:|---:|---:|
+| `d = 3` `T1` | 2.79 s | 0.89 s | 0.23 s | **3.9×** | 0.87 s | **3.2×** |
+| `d = 3` `Ramsey` (`T1+T2`) | 11.66 s | 3.68 s | 0.96 s | **3.8×** | 1.68 s | **7.0×** |
+| `d = 8` `T1` | 26.39 s | 21.78 s | 0.83 s | **26.2×** | 1.52 s | **17.3×** |
+| `d = 8` `Ramsey` (`T1+T2`) | 112.03 s | 89.41 s | 3.74 s | **23.9×** | 5.19 s | **21.6×** |
+| `d = 16` `T1` | 158.46 s | — | 1.28 s | — | 2.12 s | **74.6×** |
+
+Max density-matrix difference vs. CPU is `≤ 3e-15` across all cases.
 
 Runtime controls: `CUDA_VISIBLE_DEVICES` / `SUQU_CUDA_DEVICE` (default `0`),
 `SUQU_CUDA_EIG_MIN_DIM` (default `1536`), `SUQU_CUDA_EVOLVE_MIN_DIM` (default `1`),

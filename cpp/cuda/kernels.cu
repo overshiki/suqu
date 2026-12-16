@@ -434,6 +434,10 @@ __global__ void lindblad_warp_kernel(
     const Cpx* __restrict__ samples_all, const double* __restrict__ tp_all,
     const Cpx* __restrict__ init_all, const Cpx* __restrict__ collapse_all,
     const Cpx* __restrict__ ldl_all, const int* __restrict__ num_times,
+    const int* __restrict__ h0_diag_all, const int* __restrict__ drv_diag_all,
+    const int* __restrict__ col_kind_all, const int* __restrict__ col_p_all,
+    const int* __restrict__ col_q_all, const double* __restrict__ col_w_all,
+    const Cpx* __restrict__ diag_coeff_all,
     int* __restrict__ work_counter, Cpx* __restrict__ out_all) {
   const int lane = threadIdx.x;
   const int r = lane % D;
@@ -453,14 +457,32 @@ __global__ void lindblad_warp_kernel(
     const Cpx* col = collapse_all + b * C * D * D;
     const Cpx* ldl = ldl_all + b * C * D * D;
 
+    const int h0_is_diag = h0_diag_all[b];
+    const Cpx h0_diag = (lane < D) ? h0[lane + lane * D] : cpx(0.0, 0.0);
     Cpx h0_r = active ? h0[lane] : cpx(0.0, 0.0);
     Cpx drv_r[K > 0 ? K : 1];
+    Cpx drv_diag[K > 0 ? K : 1];
+    int drv_is_diag[K > 0 ? K : 1];
     Cpx col_r[C > 0 ? C : 1];
     Cpx ldl_r[C > 0 ? C : 1];
+    int col_kind[C > 0 ? C : 1];
+    int col_p[C > 0 ? C : 1];
+    int col_q[C > 0 ? C : 1];
+    double col_w[C > 0 ? C : 1];
+    Cpx diag_c[C > 0 ? C : 1];
     #pragma unroll
-    for (int k = 0; k < K; ++k) drv_r[k] = active ? drv[k * D * D + lane] : cpx(0.0, 0.0);
+    for (int k = 0; k < K; ++k) {
+      drv_is_diag[k] = drv_diag_all[b * K + k];
+      drv_diag[k] = (lane < D) ? drv[k * D * D + lane + lane * D] : cpx(0.0, 0.0);
+      drv_r[k] = active ? drv[k * D * D + lane] : cpx(0.0, 0.0);
+    }
     #pragma unroll
     for (int k = 0; k < C; ++k) {
+      col_kind[k] = col_kind_all[b * C + k];
+      col_p[k] = col_p_all[b * C + k];
+      col_q[k] = col_q_all[b * C + k];
+      col_w[k] = col_w_all[b * C + k];
+      diag_c[k] = active ? diag_coeff_all[(b * C + k) * D * D + lane] : cpx(0.0, 0.0);
       col_r[k] = active ? col[k * D * D + lane] : cpx(0.0, 0.0);
       ldl_r[k] = active ? ldl[k * D * D + lane] : cpx(0.0, 0.0);
     }
@@ -492,22 +514,55 @@ __global__ void lindblad_warp_kernel(
           const double tq = (stage == 0) ? t : (stage == 3 ? t + dt : t + 0.5 * dt);
           const double sc = (stage == 0) ? 0.0 : (stage == 3 ? dt : 0.5 * dt);
           Cpx rho_in = (stage == 0) ? cur : cadd(cur, cscale(ks[stage - 1], sc));
-          Cpx h = h0_r;
+          Cpx ck_arr[K > 0 ? K : 1];
+          bool h_is_diag = (h0_is_diag != 0);
           #pragma unroll
           for (int k = 0; k < K; ++k) {
-            Cpx ck = interp_segment(s0[k], ds[k], t_start, t_end, inv_span, tq);
-            if (!cis_zero(ck)) h = cadd(h, cmul(ck, drv_r[k]));
+            ck_arr[k] = interp_segment(s0[k], ds[k], t_start, t_end, inv_span, tq);
+            if (!cis_zero(ck_arr[k]) && !drv_is_diag[k]) h_is_diag = false;
           }
-          Cpx hr = gemm_warp<D>(lane, h, rho_in, Trans::None, Trans::None);
-          Cpx rh = gemm_warp<D>(lane, rho_in, h, Trans::None, Trans::None);
-          Cpx dr = cneg_i(csub(hr, rh));
+          Cpx h = h0_r;
+          Cpx h_diag = h0_diag;
+          if (h_is_diag) {
+            #pragma unroll
+            for (int k = 0; k < K; ++k)
+              if (!cis_zero(ck_arr[k])) h_diag = cadd(h_diag, cmul(ck_arr[k], drv_diag[k]));
+          } else {
+            #pragma unroll
+            for (int k = 0; k < K; ++k)
+              if (!cis_zero(ck_arr[k])) h = cadd(h, cmul(ck_arr[k], drv_r[k]));
+          }
+          Cpx dr;
+          if (h_is_diag) {
+            Cpx hr_eig = shfl(h_diag, r);
+            Cpx hc_eig = shfl(h_diag, c);
+            dr = cneg_i(cmul(rho_in, csub(hr_eig, hc_eig)));
+          } else {
+            Cpx hr = gemm_warp<D>(lane, h, rho_in, Trans::None, Trans::None);
+            Cpx rh = gemm_warp<D>(lane, rho_in, h, Trans::None, Trans::None);
+            dr = cneg_i(csub(hr, rh));
+          }
           #pragma unroll
           for (int k = 0; k < C; ++k) {
-            Cpx lr = gemm_warp<D>(lane, col_r[k], rho_in, Trans::None, Trans::None);
-            Cpx lrl = gemm_warp<D>(lane, lr, col_r[k], Trans::None, Trans::ConjTrans);
-            Cpx p1 = gemm_warp<D>(lane, ldl_r[k], rho_in, Trans::None, Trans::None);
-            Cpx p2 = gemm_warp<D>(lane, rho_in, ldl_r[k], Trans::None, Trans::None);
-            dr = cadd(dr, csub(lrl, cscale(cadd(p1, p2), 0.5)));
+            if (col_kind[k] == static_cast<int>(CollapseKind::SingleEntry)) {
+              const int p = col_p[k];
+              const int q = col_q[k];
+              const double w = col_w[k];
+              Cpx rqq = shfl(rho_in, (q + q * D) & 31);
+              if (active) {
+                if (r == p && c == p) dr = cadd(dr, cscale(rqq, w));
+                if (r == q) dr = csub(dr, cscale(rho_in, 0.5 * w));
+                if (c == q) dr = csub(dr, cscale(rho_in, 0.5 * w));
+              }
+            } else if (col_kind[k] == static_cast<int>(CollapseKind::Diagonal)) {
+              if (active) dr = cadd(dr, cmul(diag_c[k], rho_in));
+            } else {
+              Cpx lr = gemm_warp<D>(lane, col_r[k], rho_in, Trans::None, Trans::None);
+              Cpx lrl = gemm_warp<D>(lane, lr, col_r[k], Trans::None, Trans::ConjTrans);
+              Cpx p1 = gemm_warp<D>(lane, ldl_r[k], rho_in, Trans::None, Trans::None);
+              Cpx p2 = gemm_warp<D>(lane, rho_in, ldl_r[k], Trans::None, Trans::None);
+              dr = cadd(dr, csub(lrl, cscale(cadd(p1, p2), 0.5)));
+            }
           }
           ks[stage] = dr;
         }
@@ -530,10 +585,15 @@ template <int D>
 bool dispatch_lindblad_warp_kc(int K, int C, int B, int max_T, const Cpx* h0, const Cpx* drv,
                                const Cpx* samp, const double* tp, const Cpx* init,
                                const Cpx* col, const Cpx* ldl, const int* nt,
+                               const int* h0_diag, const int* drv_diag,
+                               const int* col_kind, const int* col_p, const int* col_q,
+                               const double* col_w, const Cpx* diag_coeff,
                                int* work_counter, Cpx* out) {
   const int blocks = std::max(1, std::min(B, 2 * sm_count()));
   #define SUQU_LAUNCH_LIND_WARP(KV, CV) \
-    lindblad_warp_kernel<D, KV, CV><<<blocks, 32>>>(B, max_T, h0, drv, samp, tp, init, col, ldl, nt, work_counter, out)
+    lindblad_warp_kernel<D, KV, CV><<<blocks, 32>>>(B, max_T, h0, drv, samp, tp, init, col, ldl, nt, \
+                                                    h0_diag, drv_diag, col_kind, col_p, col_q, col_w, diag_coeff, \
+                                                    work_counter, out)
   #define SUQU_LIND_WARP_C(KV) \
     case KV: \
       switch (C) { \
@@ -611,10 +671,14 @@ __device__ void lindblad_rhs(
     int d, int K, int C_count, const Cpx* h0, const Cpx* drives,
     const Cpx* samples, const double* tp, int interval, int max_T,
     const Cpx* collapse, const Cpx* ldl, const Cpx* sh_rho, double t,
-    Cpx* sh_h, Cpx* sh_dr, Cpx* tmp1, Cpx* tmp2,
-    Cpx (&As)[16][17], Cpx (&Bs)[16][17]) {
+    int h0_is_diag, const int* drv_diag, const int* col_kind,
+    const int* col_p, const int* col_q, const double* col_w,
+    const Cpx* diag_coeff,
+    Cpx* sh_h, Cpx* sh_hdiag, int* sh_h_is_diag, Cpx* sh_dr,
+    Cpx* tmp1, Cpx* tmp2, Cpx (&As)[16][17], Cpx (&Bs)[16][17]) {
   const int n2 = d * d;
   for (int idx = threadIdx.x; idx < n2; idx += blockDim.x) sh_h[idx] = h0[idx];
+  if (threadIdx.x == 0) sh_h_is_diag[0] = h0_is_diag;
   __syncthreads();
   const double t0 = tp[interval - 1];
   const double t1 = tp[interval];
@@ -625,29 +689,63 @@ __device__ void lindblad_rhs(
     Cpx ds = csub(sk[interval], s0);
     Cpx ck = interp_segment(s0, ds, t0, t1, inv_span, t);
     if (!cis_zero(ck)) {
+      if (threadIdx.x == 0 && !drv_diag[k]) sh_h_is_diag[0] = 0;
       const Cpx* dk = drives + k * n2;
       for (int idx = threadIdx.x; idx < n2; idx += blockDim.x)
         sh_h[idx] = cadd(sh_h[idx], cmul(ck, dk[idx]));
     }
     __syncthreads();
   }
-
-  // sh_dr = -i * (H*rho - rho*H)
-  gemm_shared(sh_dr, sh_h, sh_rho, d, Trans::None, Trans::None, cpx(1.0, 0.0), cpx(0.0, 0.0), As, Bs);
-  gemm_shared(sh_dr, sh_rho, sh_h, d, Trans::None, Trans::None, cpx(-1.0, 0.0), cpx(1.0, 0.0), As, Bs);
-  for (int idx = threadIdx.x; idx < n2; idx += blockDim.x) sh_dr[idx] = cneg_i(sh_dr[idx]);
+  if (threadIdx.x < d) sh_hdiag[threadIdx.x] = sh_h[threadIdx.x + threadIdx.x * d];
   __syncthreads();
 
-  for (int k = 0; k < C_count; ++k) {
-    const Cpx* L = collapse + k * n2;
-    const Cpx* Ldl = ldl + k * n2;
-    gemm_shared(tmp1, L, sh_rho, d, Trans::None, Trans::None, cpx(1.0, 0.0), cpx(0.0, 0.0), As, Bs);
-    gemm_shared(tmp2, tmp1, L, d, Trans::None, Trans::ConjTrans, cpx(1.0, 0.0), cpx(0.0, 0.0), As, Bs);
-    gemm_shared(tmp1, Ldl, sh_rho, d, Trans::None, Trans::None, cpx(1.0, 0.0), cpx(0.0, 0.0), As, Bs);
-    gemm_shared(tmp1, sh_rho, Ldl, d, Trans::None, Trans::None, cpx(1.0, 0.0), cpx(1.0, 0.0), As, Bs);
-    for (int idx = threadIdx.x; idx < n2; idx += blockDim.x)
-      sh_dr[idx] = cadd(sh_dr[idx], csub(tmp2[idx], cscale(tmp1[idx], 0.5)));
+  if (sh_h_is_diag[0]) {
+    for (int idx = threadIdx.x; idx < n2; idx += blockDim.x) {
+      const int r = idx % d;
+      const int c = idx / d;
+      sh_dr[idx] = cneg_i(cmul(sh_rho[idx], csub(sh_hdiag[r], sh_hdiag[c])));
+    }
     __syncthreads();
+  } else {
+    gemm_shared(sh_dr, sh_h, sh_rho, d, Trans::None, Trans::None, cpx(1.0, 0.0), cpx(0.0, 0.0), As, Bs);
+    gemm_shared(sh_dr, sh_rho, sh_h, d, Trans::None, Trans::None, cpx(-1.0, 0.0), cpx(1.0, 0.0), As, Bs);
+    for (int idx = threadIdx.x; idx < n2; idx += blockDim.x) sh_dr[idx] = cneg_i(sh_dr[idx]);
+    __syncthreads();
+  }
+
+  for (int k = 0; k < C_count; ++k) {
+    const int kind = col_kind[k];
+    if (kind == static_cast<int>(CollapseKind::SingleEntry)) {
+      const int p = col_p[k];
+      const int q = col_q[k];
+      const double w = col_w[k];
+      const Cpx rqq = sh_rho[q + q * d];
+      for (int idx = threadIdx.x; idx < n2; idx += blockDim.x) {
+        const int r = idx % d;
+        const int c = idx / d;
+        Cpx term = cpx(0.0, 0.0);
+        if (r == p && c == p) term = cadd(term, cscale(rqq, w));
+        if (r == q) term = csub(term, cscale(sh_rho[idx], 0.5 * w));
+        if (c == q) term = csub(term, cscale(sh_rho[idx], 0.5 * w));
+        sh_dr[idx] = cadd(sh_dr[idx], term);
+      }
+      __syncthreads();
+    } else if (kind == static_cast<int>(CollapseKind::Diagonal)) {
+      const Cpx* dc = diag_coeff + k * n2;
+      for (int idx = threadIdx.x; idx < n2; idx += blockDim.x)
+        sh_dr[idx] = cadd(sh_dr[idx], cmul(dc[idx], sh_rho[idx]));
+      __syncthreads();
+    } else {
+      const Cpx* L = collapse + k * n2;
+      const Cpx* Ldl = ldl + k * n2;
+      gemm_shared(tmp1, L, sh_rho, d, Trans::None, Trans::None, cpx(1.0, 0.0), cpx(0.0, 0.0), As, Bs);
+      gemm_shared(tmp2, tmp1, L, d, Trans::None, Trans::ConjTrans, cpx(1.0, 0.0), cpx(0.0, 0.0), As, Bs);
+      gemm_shared(tmp1, Ldl, sh_rho, d, Trans::None, Trans::None, cpx(1.0, 0.0), cpx(0.0, 0.0), As, Bs);
+      gemm_shared(tmp1, sh_rho, Ldl, d, Trans::None, Trans::None, cpx(1.0, 0.0), cpx(1.0, 0.0), As, Bs);
+      for (int idx = threadIdx.x; idx < n2; idx += blockDim.x)
+        sh_dr[idx] = cadd(sh_dr[idx], csub(tmp2[idx], cscale(tmp1[idx], 0.5)));
+      __syncthreads();
+    }
   }
 }
 
@@ -657,6 +755,10 @@ __global__ void lindblad_block_kernel(
     const Cpx* __restrict__ samples_all, const double* __restrict__ tp_all,
     const Cpx* __restrict__ init_all, const Cpx* __restrict__ collapse_all,
     const Cpx* __restrict__ ldl_all, const int* __restrict__ num_times,
+    const int* __restrict__ h0_diag_all, const int* __restrict__ drv_diag_all,
+    const int* __restrict__ col_kind_all, const int* __restrict__ col_p_all,
+    const int* __restrict__ col_q_all, const double* __restrict__ col_w_all,
+    const Cpx* __restrict__ diag_coeff_all,
     int* __restrict__ work_counter, Cpx* __restrict__ scratch_all,
     Cpx* __restrict__ out_all) {
   const int n2 = d * d;
@@ -664,11 +766,13 @@ __global__ void lindblad_block_kernel(
   Cpx* sh_rho = sh;
   Cpx* sh_h = sh_rho + n2;
   Cpx* sh_dr = sh_h + n2;
+  Cpx* sh_hdiag = sh_dr + n2;
   __shared__ Cpx As[16][17];
   __shared__ Cpx Bs[16][17];
   __shared__ double sh_reduce[32];
   __shared__ double sh_trace;
   __shared__ int sh_case;
+  __shared__ int sh_h_is_diag;
 
   const int tid = threadIdx.x;
   for (;;) {
@@ -685,6 +789,13 @@ __global__ void lindblad_block_kernel(
     const Cpx* collapse = collapse_all + b * C_count * n2;
     const Cpx* ldl = ldl_all + b * C_count * n2;
     const Cpx* init = init_all + b * d;
+    const int h0_is_diag = h0_diag_all[b];
+    const int* drv_diag = drv_diag_all + b * K;
+    const int* col_kind = col_kind_all + b * C_count;
+    const int* col_p = col_p_all + b * C_count;
+    const int* col_q = col_q_all + b * C_count;
+    const double* col_w = col_w_all + b * C_count;
+    const Cpx* diag_coeff = diag_coeff_all + b * C_count * n2;
     Cpx* cur = scratch_all + b * 7 * n2;
     Cpx* ks[4] = {cur + n2, cur + 2 * n2, cur + 3 * n2, cur + 4 * n2};
     Cpx* tmp1 = cur + 5 * n2;
@@ -706,28 +817,32 @@ __global__ void lindblad_block_kernel(
       for (int step = 0; step < kRkSteps; ++step) {
         const double t = t_start + step * dt;
         lindblad_rhs(d, K, C_count, h0, drv, samp, tp, interval, max_T, collapse, ldl,
-                     sh_rho, t, sh_h, sh_dr, tmp1, tmp2, As, Bs);
+                     sh_rho, t, h0_is_diag, drv_diag, col_kind, col_p, col_q, col_w, diag_coeff,
+                     sh_h, sh_hdiag, &sh_h_is_diag, sh_dr, tmp1, tmp2, As, Bs);
         for (int idx = tid; idx < n2; idx += blockDim.x) {
           ks[0][idx] = sh_dr[idx];
           sh_rho[idx] = cadd(cur[idx], cscale(ks[0][idx], 0.5 * dt));
         }
         __syncthreads();
         lindblad_rhs(d, K, C_count, h0, drv, samp, tp, interval, max_T, collapse, ldl,
-                     sh_rho, t + 0.5 * dt, sh_h, sh_dr, tmp1, tmp2, As, Bs);
+                     sh_rho, t + 0.5 * dt, h0_is_diag, drv_diag, col_kind, col_p, col_q, col_w, diag_coeff,
+                     sh_h, sh_hdiag, &sh_h_is_diag, sh_dr, tmp1, tmp2, As, Bs);
         for (int idx = tid; idx < n2; idx += blockDim.x) {
           ks[1][idx] = sh_dr[idx];
           sh_rho[idx] = cadd(cur[idx], cscale(ks[1][idx], 0.5 * dt));
         }
         __syncthreads();
         lindblad_rhs(d, K, C_count, h0, drv, samp, tp, interval, max_T, collapse, ldl,
-                     sh_rho, t + 0.5 * dt, sh_h, sh_dr, tmp1, tmp2, As, Bs);
+                     sh_rho, t + 0.5 * dt, h0_is_diag, drv_diag, col_kind, col_p, col_q, col_w, diag_coeff,
+                     sh_h, sh_hdiag, &sh_h_is_diag, sh_dr, tmp1, tmp2, As, Bs);
         for (int idx = tid; idx < n2; idx += blockDim.x) {
           ks[2][idx] = sh_dr[idx];
           sh_rho[idx] = cadd(cur[idx], cscale(ks[2][idx], dt));
         }
         __syncthreads();
         lindblad_rhs(d, K, C_count, h0, drv, samp, tp, interval, max_T, collapse, ldl,
-                     sh_rho, t + dt, sh_h, sh_dr, tmp1, tmp2, As, Bs);
+                     sh_rho, t + dt, h0_is_diag, drv_diag, col_kind, col_p, col_q, col_w, diag_coeff,
+                     sh_h, sh_hdiag, &sh_h_is_diag, sh_dr, tmp1, tmp2, As, Bs);
         for (int idx = tid; idx < n2; idx += blockDim.x) {
           ks[3][idx] = sh_dr[idx];
           sh_rho[idx] = cadd(cur[idx], cscale(cadd(cadd(cadd(ks[0][idx], cscale(ks[1][idx], 2.0)),
@@ -1026,8 +1141,10 @@ bool launch_ket_batch(int d, const std::vector<KetCaseInput>& cases,
 }
 
 bool launch_density_batch(int d, const std::vector<DensityCaseInput>& cases,
-                          std::vector<Complex>& output, std::string& error) {
+                          std::vector<Complex>& output, std::string& error,
+                          int* structured_cases) {
   const int B = static_cast<int>(cases.size());
+  if (structured_cases != nullptr) *structured_cases = 0;
   if (B == 0) return true;
   if (d > kMaxDensityDim) {
     error = "density dimension exceeds GPU Lindblad limit";
@@ -1043,7 +1160,9 @@ bool launch_density_batch(int d, const std::vector<DensityCaseInput>& cases,
     max_T = std::max(max_T, c.num_times);
     if (static_cast<int>(c.drives.size()) != K || static_cast<int>(c.samples.size()) != K ||
         static_cast<int>(c.collapse.size()) != C_count ||
-        static_cast<int>(c.collapse_ldl.size()) != C_count) {
+        static_cast<int>(c.collapse_ldl.size()) != C_count ||
+        static_cast<int>(c.structure.drive_diagonal.size()) != K ||
+        static_cast<int>(c.structure.collapse_kind.size()) != C_count) {
       error = "inconsistent operator count in density batch";
       return false;
     }
@@ -1059,6 +1178,14 @@ bool launch_density_batch(int d, const std::vector<DensityCaseInput>& cases,
   std::vector<Complex> col_host(static_cast<std::size_t>(B) * C_count * n2);
   std::vector<Complex> ldl_host(static_cast<std::size_t>(B) * C_count * n2);
   std::vector<int> nt_host(B);
+  std::vector<int> h0_diag_host(B);
+  std::vector<int> drv_diag_host(static_cast<std::size_t>(B) * K);
+  std::vector<int> col_kind_host(static_cast<std::size_t>(B) * C_count);
+  std::vector<int> col_p_host(static_cast<std::size_t>(B) * C_count);
+  std::vector<int> col_q_host(static_cast<std::size_t>(B) * C_count);
+  std::vector<double> col_w_host(static_cast<std::size_t>(B) * C_count);
+  std::vector<Complex> diag_coeff_host(static_cast<std::size_t>(B) * C_count * n2);
+  int structured_count = 0;
 
   for (int slot = 0; slot < B; ++slot) {
     const int b = order[slot];
@@ -1070,19 +1197,35 @@ bool launch_density_batch(int d, const std::vector<DensityCaseInput>& cases,
       std::memcpy(drv_host.data() + (static_cast<std::size_t>(slot) * K + k) * n2, c.drives[k], n2 * sizeof(Complex));
       std::memcpy(samp_host.data() + (static_cast<std::size_t>(slot) * K + k) * max_T, c.samples[k],
                   static_cast<std::size_t>(T) * sizeof(Complex));
+      drv_diag_host[slot * K + k] = c.structure.drive_diagonal[k];
     }
+    bool all_sparse = (c.structure.h0_diagonal != 0);
     for (int k = 0; k < C_count; ++k) {
       std::memcpy(col_host.data() + (static_cast<std::size_t>(slot) * C_count + k) * n2, c.collapse[k], n2 * sizeof(Complex));
       std::memcpy(ldl_host.data() + (static_cast<std::size_t>(slot) * C_count + k) * n2, c.collapse_ldl[k], n2 * sizeof(Complex));
+      const int kind = c.structure.collapse_kind[k];
+      col_kind_host[slot * C_count + k] = kind;
+      col_p_host[slot * C_count + k] = c.structure.collapse_p[k];
+      col_q_host[slot * C_count + k] = c.structure.collapse_q[k];
+      col_w_host[slot * C_count + k] = c.structure.collapse_w[k];
+      if (kind != 0) {
+        std::memcpy(diag_coeff_host.data() + (static_cast<std::size_t>(slot) * C_count + k) * n2,
+                    c.structure.diag_coeff.data() + static_cast<std::size_t>(k) * n2, n2 * sizeof(Complex));
+      } else {
+        all_sparse = false;
+      }
     }
+    if (all_sparse) ++structured_count;
     std::memcpy(tp_host.data() + static_cast<std::size_t>(slot) * max_T, c.time_points, T * sizeof(double));
     std::memcpy(init_host.data() + static_cast<std::size_t>(slot) * d, c.initial_state, d * sizeof(Complex));
+    h0_diag_host[slot] = c.structure.h0_diagonal;
   }
+  if (structured_cases != nullptr) *structured_cases = structured_count;
 
   try {
-    DeviceBuffer<Cpx> d_h0, d_drv, d_samp, d_init, d_col, d_ldl, d_scratch, d_out;
-    DeviceBuffer<double> d_tp;
-    DeviceBuffer<int> d_nt, d_counter(1);
+    DeviceBuffer<Cpx> d_h0, d_drv, d_samp, d_init, d_col, d_ldl, d_diag_coeff, d_scratch, d_out;
+    DeviceBuffer<double> d_tp, d_col_w;
+    DeviceBuffer<int> d_nt, d_h0_diag, d_drv_diag, d_col_kind, d_col_p, d_col_q, d_counter(1);
     cudaMemset(d_counter.get(), 0, sizeof(int));
     if (!copy_to_device(d_h0, h0_host, error) ||
         !copy_to_device(d_drv, drv_host, error) ||
@@ -1091,7 +1234,14 @@ bool launch_density_batch(int d, const std::vector<DensityCaseInput>& cases,
         !copy_to_device(d_init, init_host, error) ||
         !copy_to_device(d_col, col_host, error) ||
         !copy_to_device(d_ldl, ldl_host, error) ||
-        !copy_to_device(d_nt, nt_host, error)) {
+        !copy_to_device(d_diag_coeff, diag_coeff_host, error) ||
+        !copy_to_device(d_col_w, col_w_host, error) ||
+        !copy_to_device(d_nt, nt_host, error) ||
+        !copy_to_device(d_h0_diag, h0_diag_host, error) ||
+        !copy_to_device(d_drv_diag, drv_diag_host, error) ||
+        !copy_to_device(d_col_kind, col_kind_host, error) ||
+        !copy_to_device(d_col_p, col_p_host, error) ||
+        !copy_to_device(d_col_q, col_q_host, error)) {
       return false;
     }
     d_scratch.allocate(static_cast<std::size_t>(B) * 7 * n2);
@@ -1104,7 +1254,14 @@ bool launch_density_batch(int d, const std::vector<DensityCaseInput>& cases,
     const auto* init = reinterpret_cast<const Cpx*>(d_init.get());
     const auto* col = reinterpret_cast<const Cpx*>(d_col.get());
     const auto* ldl = reinterpret_cast<const Cpx*>(d_ldl.get());
+    const auto* diag_coeff = reinterpret_cast<const Cpx*>(d_diag_coeff.get());
     const auto* nt = d_nt.get();
+    const auto* h0_diag = d_h0_diag.get();
+    const auto* drv_diag = d_drv_diag.get();
+    const auto* col_kind = d_col_kind.get();
+    const auto* col_p = d_col_p.get();
+    const auto* col_q = d_col_q.get();
+    const auto* col_w = d_col_w.get();
     auto* counter = d_counter.get();
     auto* out = reinterpret_cast<Cpx*>(d_out.get());
 
@@ -1112,18 +1269,20 @@ bool launch_density_batch(int d, const std::vector<DensityCaseInput>& cases,
     if (d <= 4 && K <= 2 && C_count <= 3) {
       launched = dispatch_lindblad_warp_d(d, [&]<int D>() -> bool {
         return dispatch_lindblad_warp_kc<D>(K, C_count, B, max_T, h0, drv, samp, tp,
-                                            init, col, ldl, nt, counter, out);
+                                            init, col, ldl, nt, h0_diag, drv_diag,
+                                            col_kind, col_p, col_q, col_w, diag_coeff, counter, out);
       });
     }
     if (!launched) {
-      const std::size_t sh_bytes = 3 * n2 * sizeof(Cpx);
+      const std::size_t sh_bytes = (3 * n2 + d) * sizeof(Cpx);
       if (sh_bytes > static_cast<std::size_t>(g_max_shared_optin)) {
         error = "density dimension exceeds GPU shared-memory budget";
         return false;
       }
       const int blocks = std::max(1, std::min(B, 2 * sm_count()));
       lindblad_block_kernel<<<blocks, 256, sh_bytes>>>(
-          B, d, K, C_count, max_T, h0, drv, samp, tp, init, col, ldl, nt, counter,
+          B, d, K, C_count, max_T, h0, drv, samp, tp, init, col, ldl, nt,
+          h0_diag, drv_diag, col_kind, col_p, col_q, col_w, diag_coeff, counter,
           reinterpret_cast<Cpx*>(d_scratch.get()), out);
     }
     cudaError_t err = cudaGetLastError();

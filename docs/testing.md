@@ -176,9 +176,12 @@ and CPU (`--backend=cpu`) vs CUDA (`--backend=cuda`) agreement and error parity.
 `cuda_parallel_batch` (`cpp/cuda/test_cuda_batch.py`) covers the parallel
 compilation design (`docs/parallel-compilation.md`): batched cyclic-Jacobi
 spectra and deferred ground states (`d = 2..32`, including degenerate spectra),
-persistent SM work-queue scheduling under 32× trajectory-length variance,
-`suquc --grid` CSE + manifest parity against sequential compilations, and
-`--serve` error isolation and shutdown.
+persistent SM work-queue scheduling under 32× trajectory-length variance, the
+structured Lindblad fast path (`d = 3` warp and `d = 8, 16` block kernels across
+undriven, diagonal-drive, dense-drive, and mixed sparse/dense collapse cases,
+checked against both CPU and SciPy `solve_ivp`), `suquc --grid` CSE + manifest
+parity against sequential compilations, and `--serve` error isolation and
+shutdown.
 
 The OCaml unit suite (`suqu/test/test_suite.ml`) additionally covers
 `Backend_capabilities` JSON overlays and validation, `Fuse` CSE soundness
