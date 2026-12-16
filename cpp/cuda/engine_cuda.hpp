@@ -28,6 +28,10 @@ std::string capabilities_json();
 // Releases cached device buffers held by the current thread's buffer pool.
 void clear_device_pool();
 
+// Overrides the maximum cases per GPU batch for subsequent calls on this
+// thread (<= 0 restores $SUQU_CUDA_MAX_BATCH or the default of 65536).
+void set_max_batch_override(int max_batch);
+
 // Summary of the most recent execution on this thread, for optional --stats
 // diagnostics on stderr.
 std::string last_run_summary();

@@ -71,6 +71,14 @@ int evolve_min_dim() {
   return value;
 }
 
+thread_local int g_max_batch_override = 0;
+
+int max_batch_cases() {
+  if (g_max_batch_override > 0) return g_max_batch_override;
+  static const int value = static_cast<int>(std::max(1L, env_long("SUQU_CUDA_MAX_BATCH", 65536)));
+  return value;
+}
+
 int max_ket_dim() {
   static const int value = static_cast<int>(std::max(1L, env_long("SUQU_CUDA_MAX_KET_DIM", 512)));
   return value;
@@ -465,11 +473,12 @@ void flush_density_group(std::vector<PendingEvolve>& group, bool use_cuda) {
 }
 
 void flush_pending(std::vector<PendingEvolve>& pending, bool use_cuda) {
+  const std::size_t limit = static_cast<std::size_t>(max_batch_cases());
   std::size_t pos = 0;
   while (pos < pending.size()) {
     auto key = pending[pos].parsed.key();
     std::size_t end = pos + 1;
-    while (end < pending.size() && pending[end].parsed.key() == key) ++end;
+    while (end < pending.size() && end - pos < limit && pending[end].parsed.key() == key) ++end;
     std::vector<PendingEvolve> group(
         std::make_move_iterator(pending.begin() + pos),
         std::make_move_iterator(pending.begin() + end));
@@ -630,11 +639,12 @@ struct PendingDiag {
 };
 
 void flush_diags(std::vector<PendingDiag>& diags, bool use_cuda) {
+  const std::size_t limit = static_cast<std::size_t>(max_batch_cases());
   std::size_t pos = 0;
   while (pos < diags.size()) {
     const Eigen::Index d = diags[pos].matrix.rows();
     std::size_t end = pos + 1;
-    while (end < diags.size() && diags[end].matrix.rows() == d) ++end;
+    while (end < diags.size() && end - pos < limit && diags[end].matrix.rows() == d) ++end;
     std::vector<Matrix> mats;
     mats.reserve(end - pos);
     for (std::size_t k = pos; k < end; ++k) mats.push_back(std::move(diags[k].matrix));
@@ -657,6 +667,27 @@ void flush_all(ProgramState& st, bool use_cuda, std::vector<PendingEvolve>& pend
   if (!st.deferred_ops.empty()) execute_deferred(st);
 }
 
+bool any_operand_unready(const ProgramState& st, const Json& operation) {
+  const auto& fields = operation.as_object();
+  auto is_unready_index = [&](const Json& j) {
+    return j.is_number() && st.is_unready(index_from_json(j, "operand"));
+  };
+  if (fields.count("operand") > 0 && is_unready_index(operation["operand"])) return true;
+  if (fields.count("matrix") > 0 && is_unready_index(operation["matrix"])) return true;
+  if (fields.count("static_hamiltonian_operand") > 0 &&
+      is_unready_index(operation["static_hamiltonian_operand"])) {
+    return true;
+  }
+  for (const char* list_key : {"operands", "drive_operands", "collapse_operands"}) {
+    if (fields.count(list_key) > 0 && operation[list_key].is_array()) {
+      for (const auto& j : operation[list_key].as_array()) {
+        if (is_unready_index(j)) return true;
+      }
+    }
+  }
+  return false;
+}
+
 void process_program_ops(ProgramState& st, bool use_cuda, std::vector<PendingEvolve>& pending,
                          std::vector<PendingDiag>& diags) {
   const auto& operations = *st.operations;
@@ -671,9 +702,9 @@ void process_program_ops(ProgramState& st, bool use_cuda, std::vector<PendingEvo
       throw std::runtime_error("operation index must equal its array position");
     }
     const std::string_view type = operation["op"].as_string();
-    const bool has_pending = !pending.empty() || !diags.empty() || !st.deferred_ops.empty();
 
     if (use_cuda && type == "evolve") {
+      if (any_operand_unready(st, operation)) flush_all(st, true, pending, diags);
       st.ensure_slot(i);
       ParsedEvolve parsed = parse_evolve(operation, values, i);
       if (!pending.empty() && parsed.key() != pending.back().parsed.key()) {
@@ -693,7 +724,7 @@ void process_program_ops(ProgramState& st, bool use_cuda, std::vector<PendingEvo
       if (operand >= i) {
         throw std::runtime_error("store_result operand must refer to an earlier slot");
       }
-      if (use_cuda && has_pending) {
+      if (use_cuda && st.is_unready(operand)) {
         st.ensure_slot(i);
         st.unready[i] = true;
         st.deferred_ops.push_back(i);
@@ -704,13 +735,31 @@ void process_program_ops(ProgramState& st, bool use_cuda, std::vector<PendingEvo
       continue;
     }
 
-    if (use_cuda && type == "expectation" && has_pending) {
-      const std::size_t state_slot = index_from_json(operation["state"], "state");
-      const std::size_t op_slot = index_from_json(operation["operator"], "operator");
-      if (state_slot >= i || op_slot >= i) {
-        throw std::runtime_error("expectation operands must refer to earlier slots");
+    if (use_cuda && (type == "expectation" || type == "analyze_spectrum" ||
+                     type == "coupling_metrics")) {
+      bool needs_wait = false;
+      if (type == "expectation") {
+        const std::size_t state_slot = index_from_json(operation["state"], "state");
+        const std::size_t op_slot = index_from_json(operation["operator"], "operator");
+        if (state_slot >= i || op_slot >= i) {
+          throw std::runtime_error("expectation operands must refer to earlier slots");
+        }
+        needs_wait = st.is_unready(state_slot) || st.is_unready(op_slot);
+      } else if (type == "analyze_spectrum") {
+        const std::size_t spec_slot = index_from_json(operation["spectrum"], "spectrum");
+        if (spec_slot >= i) {
+          throw std::runtime_error("analyze_spectrum operand must refer to an earlier slot");
+        }
+        needs_wait = st.is_unready(spec_slot);
+      } else {
+        const std::size_t spec_slot = index_from_json(operation["spectrum"], "spectrum");
+        const std::size_t ham_slot = index_from_json(operation["hamiltonian"], "hamiltonian");
+        if (spec_slot >= i || ham_slot >= i) {
+          throw std::runtime_error("coupling_metrics operands must refer to earlier slots");
+        }
+        needs_wait = st.is_unready(spec_slot) || st.is_unready(ham_slot);
       }
-      if (st.is_unready(state_slot) || st.is_unready(op_slot)) {
+      if (needs_wait) {
         st.ensure_slot(i);
         st.unready[i] = true;
         st.deferred_ops.push_back(i);
@@ -722,6 +771,10 @@ void process_program_ops(ProgramState& st, bool use_cuda, std::vector<PendingEvo
       st.ensure_slot(i);
       st.values[i] = execute_static_operation(operation, i, values);
       continue;
+    }
+
+    if (use_cuda && any_operand_unready(st, operation)) {
+      flush_all(st, true, pending, diags);
     }
 
     if (use_cuda && type == "diagonalize") {
@@ -748,9 +801,7 @@ void process_program_ops(ProgramState& st, bool use_cuda, std::vector<PendingEvo
       }
     }
 
-    // Any remaining op is a synchronization point for this program's pending
-    // batch and deferred continuations.
-    if (use_cuda) flush_all(st, true, pending, diags);
+    // Any remaining op only waits if it actually reads an unready slot.
     st.ensure_slot(i);
 
     if (use_cuda && type == "diagonalize") {
@@ -808,6 +859,10 @@ void ensure_backend(bool use_cuda) {
 }
 
 } // namespace
+
+void set_max_batch_override(int max_batch) {
+  g_max_batch_override = max_batch > 0 ? max_batch : 0;
+}
 
 std::vector<Value> execute_program(const Json& program, Backend backend) {
   g_stats = RunStats{};
@@ -903,7 +958,7 @@ std::string capabilities_json() {
      << "  \"max_drives\": " << max_dim << ",\n"
      << "  \"max_collapse_ops\": 3,\n"
      << "  \"eig_gpu_min_dim\": " << eig_min_dim() << ",\n"
-     << "  \"max_batch_cases\": 65536,\n"
+     << "  \"max_batch_cases\": " << max_batch_cases() << ",\n"
      << "  \"device_memory_budget_bytes\": " << info.memory_budget_bytes << ",\n"
      << "  \"sm_count\": ";
   if (info.available) os << info.sm_count;

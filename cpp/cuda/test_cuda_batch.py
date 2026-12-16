@@ -213,7 +213,25 @@ def test_serve_and_compiler_grid(engine: str, suquc: str, rng: np.random.Generat
                 [base.decode_scalar(v) for v in single_res["observable"]],
                 atol=1e-12, rtol=1e-12,
             )
-    print("PASS suquc --grid CSE + manifest + --serve recovery + sequential parity (64 branches)")
+    # Spectrum grids must defer analyze_spectrum so diagonalize_operand batches on GPU.
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_path = Path(tmp)
+        spec_devices = []
+        for i in range(12):
+            c = json.loads(json.dumps(circuit))
+            c["resistance"] = [[r / (1.0 + 0.02 * i) for r in row] for row in c["resistance"]]
+            spec_devices.append({"name": f"s{i}", "circuit": c,
+                                 "experiment": {"kind": "spectrum"}})
+        spec_grid = {"devices": spec_devices}
+        spec_path = tmp_path / "spec_grid.json"
+        spec_ir = tmp_path / "spec.ir.json"
+        spec_path.write_text(json.dumps(spec_grid))
+        subprocess.run([suquc, "--grid", str(spec_path), "-o", str(spec_ir)], check=True)
+        spec_res, spec_stats = run_engine(engine, json.loads(spec_ir.read_text()))
+        jacobi = int(spec_stats.split("gpu_jacobi_eig=")[1].split()[0])
+        assert jacobi == 12, spec_stats
+        assert len(spec_res) == 12 * 6
+    print("PASS suquc --grid CSE + manifest + --serve recovery + sequential parity + spectrum Jacobi batching")
 
 
 def main() -> None:

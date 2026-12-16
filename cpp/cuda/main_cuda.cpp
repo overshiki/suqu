@@ -23,7 +23,7 @@ std::string read_file(const char* path) {
 
 void print_usage(std::ostream& os) {
   os << "Usage: suqu_engine_cuda [--backend=cuda|cpu] [--stats] <ir.json>\n"
-        "       suqu_engine_cuda --serve [--backend=cuda|cpu] [--stats]\n"
+        "       suqu_engine_cuda --serve [--backend=cuda|cpu] [--max-batch N] [--stats]\n"
         "       suqu_engine_cuda --capabilities\n"
         "       suqu_engine_cuda --version\n"
         "       suqu_engine_cuda --help\n";
@@ -68,6 +68,17 @@ void write_frame(std::ostream& out, const std::string& payload) {
   if (!out) throw std::runtime_error("failed to write response frame");
 }
 
+int parse_positive_int(std::string_view text, const char* option) {
+  try {
+    std::size_t consumed = 0;
+    const int value = std::stoi(std::string(text), &consumed);
+    if (consumed != text.size() || value < 1) throw std::invalid_argument("range");
+    return value;
+  } catch (const std::exception&) {
+    throw std::runtime_error(std::string("invalid value for ") + option + " (expected positive integer)");
+  }
+}
+
 int serve(suqu::cuda::Backend default_backend, bool stats) {
   std::string payload;
   while (read_frame(std::cin, payload)) {
@@ -88,6 +99,13 @@ int serve(suqu::cuda::Backend default_backend, bool stats) {
         shutdown = true;
       }
 
+      if (fields.count("max_batch") > 0 && !request["max_batch"].is_null()) {
+        const auto& mb = request["max_batch"];
+        if (!mb.is_number() || mb.as_number() < 1 || mb.as_number() != std::floor(mb.as_number())) {
+          throw std::runtime_error("max_batch must be a positive integer");
+        }
+        suqu::cuda::set_max_batch_override(static_cast<int>(mb.as_number()));
+      }
       suqu::cuda::Backend backend = default_backend;
       if (fields.count("backend") > 0 && request["backend"].is_string()) {
         const auto& b = request["backend"].as_string();
@@ -162,6 +180,18 @@ int main(int argc, char** argv) {
     }
     if (arg == "--stats") {
       stats = true;
+      continue;
+    }
+    if (arg == "--max-batch") {
+      if (i + 1 >= argc) {
+        std::cerr << "error: --max-batch requires a positive integer\n";
+        return 2;
+      }
+      suqu::cuda::set_max_batch_override(parse_positive_int(argv[++i], "--max-batch"));
+      continue;
+    }
+    if (arg.substr(0, 12) == "--max-batch=") {
+      suqu::cuda::set_max_batch_override(parse_positive_int(arg.substr(12), "--max-batch"));
       continue;
     }
     if (arg == "--backend=cuda") {

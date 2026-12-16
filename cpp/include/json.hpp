@@ -1,6 +1,8 @@
 #pragma once
 
 #include <cctype>
+#include <cmath>
+#include <cstdlib>
 #include <map>
 #include <stdexcept>
 #include <string>
@@ -215,7 +217,20 @@ class JsonParser {
       while (pos_ < src_.size() && std::isdigit(static_cast<unsigned char>(src_[pos_]))) ++pos_;
     }
     std::string token(src_.substr(start, pos_ - start));
-    double value = std::stod(token);
+    // std::stod throws std::out_of_range on IEEE-754 subnormals (e.g. 5e-324
+    // from long Gaussian tails) because strtod sets ERANGE. Accept finite
+    // subnormals via strtod directly and reject only overflow or bad syntax.
+    if (token.empty() || token == "-" || token == "+" || token.front() == '+') {
+      throw std::runtime_error("invalid JSON number");
+    }
+    char* end = nullptr;
+    const double value = std::strtod(token.c_str(), &end);
+    if (end != token.c_str() + token.size()) {
+      throw std::runtime_error("invalid JSON number");
+    }
+    if (!std::isfinite(value)) {
+      throw std::runtime_error("JSON number out of range");
+    }
     return Json(value);
   }
 };

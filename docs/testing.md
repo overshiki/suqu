@@ -186,6 +186,16 @@ The OCaml unit suite (`suqu/test/test_suite.ml`) additionally covers
 expansion, chunk boundaries, strict-target rejection, and patched-snapshot
 drive Hamiltonians.
 
+## Backend performance benchmarks
+
+`scripts/benchmark_backends.py` runs reproducible CPU / single-GPU (`--max-batch=1`)
+/ batch-GPU comparisons on the same compiled IR, with an accuracy gate against
+the 1-thread CPU engine, interleaved repeats, pinned BLAS threads, and per-request
+`--stats` kernel timing. `scripts/benchmark_report.py` postprocesses `results.json`
+offline into `report.md`, `summary.csv`, and matplotlib figures. Smoke tests live
+in `demo/suqu-experiment/tests/test_backend_benchmark.py`. See
+`demo/suqu-experiment/benchmark/README.md` for commands and workload definitions.
+
 ## Trusted references
 
 The C++ expected values are checked-in JSON generated independently by:

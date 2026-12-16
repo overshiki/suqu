@@ -171,6 +171,30 @@ void test_program_validation() {
   std::cout << "PASS empty IR program emits empty results\n";
 }
 
+void test_json_number_edge_cases() {
+  auto parsed = suqu::parse_json("[4.940656458412465e-324, -1.5e-310, 0.0]");
+  const auto& arr = parsed.as_array();
+  require(arr.size() == 3, "expected three numbers");
+  require(arr[0].as_number() > 0.0 && arr[0].as_number() < 1e-320,
+          "positive subnormal must parse without out_of_range");
+  require(arr[1].as_number() < 0.0 && arr[1].as_number() > -1e-309,
+          "negative subnormal must parse without out_of_range");
+
+  auto expect_parse_failure = [](const std::string& json) {
+    try {
+      (void)suqu::parse_json(json);
+    } catch (const std::exception&) {
+      return;
+    }
+    throw std::runtime_error("expected JSON number rejection: " + json);
+  };
+  expect_parse_failure("1e309");
+  expect_parse_failure("-1e309");
+  expect_parse_failure("1e");
+  expect_parse_failure("+1.0");
+  std::cout << "PASS JSON subnormal acceptance and overflow/syntax rejection\n";
+}
+
 } // namespace
 
 int main() {
@@ -179,6 +203,7 @@ int main() {
     test_matrix_result_serialization();
     test_spectrum_analysis();
     test_program_validation();
+    test_json_number_edge_cases();
   } catch (const std::exception& error) {
     std::cerr << "FAIL " << error.what() << '\n';
     return 1;
