@@ -85,6 +85,66 @@ workspace `prod(nlevel+8)` is not a limit for operator arithmetic. See
 `docs/ir-schema.md` §9 for the practical table (≤18 fully supported; ~1000
 eigensolver-feasible; beyond ~8000 impractical with the dense solver).
 
+## CUDA backend (`suqu_engine_cuda`)
+
+`./scripts/build_cuda.sh` builds `suqu_engine_cuda`, a drop-in backend that
+executes the same IR v1 JSON and emits the same result JSON. There is no IR
+change and no GPU-specific operation. Execution is hybrid:
+
+- **On GPU (FP64 / `complex<double>`):**
+  - `evolve` (closed system): a register-resident warp-per-case RK4 kernel for
+    `d ≤ 16` with `K ≤ 2` drive operators, and a shared-memory block-per-case
+    kernel for other `d ≤ 512` (or `K > 2`).
+  - `evolve` (Lindblad): a tiled-GEMM block-per-case RK4 kernel for `d ≤ 64`.
+  - `gate_fidelity`: propagates both basis kets on GPU (`d ≤ 512`); the 2×2
+    projection, SVD, and fidelity metrics run on CPU.
+  - `diagonalize` / `diagonalize_operand`: cuSOLVER `cusolverDnZheevd` for
+    `d ≥ 1536` (measured CPU/GPU crossover on RTX 5090 vs AVX-512 Xeon; CPU
+    Eigen is faster below that once cuSOLVER startup is included).
+- **On CPU:** JSON parsing and IR validation, sparse `nlevel+8` workspace
+  assembly (`build_operator`, sparse `matmul`/`add`/`scale`/`kronecker_product`),
+  `truncate`, small eigensolves (`d < 1536`), `expectation`, `analyze_spectrum`,
+  `coupling_metrics`, and result serialization.
+- **Automatic sweep and grid batching:** independent `evolve` operations in one
+  program or `{"version":1,"programs":[...]}` envelope are grouped by
+  `(d, K, C, lindblad)` and executed on a persistent `atomicAdd` work queue
+  sorted by descending trajectory length, supporting heterogeneous `time_points`
+  per case. `suquc --grid` fuses device × patch × sweep × shot branches with
+  common subexpression elimination and chunks against `suqu_engine_cuda
+  --capabilities` (see `docs/parallel-compilation.md`). Small Hermitian
+  eigensolves (`d ≤ 32`, batch ≥ 8), including deferred `initial_state: null`
+  ground states, run in a batched cyclic-Jacobi kernel. A `--serve` worker mode
+  reuses one CUDA context across requests (used automatically by
+  `suqu_experiment`). RK4 drive interpolation uses the current output interval's
+  sample segment directly, so the 200-substep inner loop performs no binary
+  searches or sample loads.
+- **Precision:** all GPU kernels use double precision to preserve fixture
+  parity (measured population/density differences vs CPU are ~1e-15). Consumer
+  GeForce GPUs have only 2 FP64 lanes per SM (1:64 FP64:FP32), so one-warp-per-SM
+  scheduling matters; compute-bound FP64 eigensolvers gain more on datacenter
+  GPUs.
+
+Measured on one RTX 5090 (`suqu_experiment`, single CPU core baseline):
+
+| Workload | CPU wall | CUDA wall | Speedup | Max population diff |
+|---|---|---|---|---|
+| `Rabi` (3 levels, 25 points) | 0.83 s | 0.55 s | 1.51× | 3.3e-15 |
+| `Ramsey` (3 levels, 41 delays) | 3.29 s | 1.30 s | 2.53× | 5.4e-15 |
+| `T1` Lindblad (3 levels, 17 delays) | 8.31 s | 2.85 s | 2.91× | 1.0e-15 |
+| `Rabi` (8 levels, 50 points) | 8.89 s | 0.96 s | 9.26× | 3.9e-15 |
+| `Rabi` (12 levels, 50 points) | 18.75 s | 1.64 s | 11.41× | 3.2e-15 |
+| Hermitian `diagonalize` (`d = 2048`) | 32.4 s | 12.1 s | 2.68× | < 1e-10 (evals) |
+
+Each `suqu_engine_cuda` process pays a one-time ~0.4–0.5 s CUDA/cuSOLVER context
+startup on its first device allocation; `--stats` reports `gpu_kernel_time_s`
+including that first-call setup.
+
+Runtime controls: `CUDA_VISIBLE_DEVICES` / `SUQU_CUDA_DEVICE` (default `0`),
+`SUQU_CUDA_EIG_MIN_DIM` (default `1536`), `SUQU_CUDA_EVOLVE_MIN_DIM` (default `1`),
+`SUQU_CUDA_MAX_KET_DIM` (default `512`), and `--backend=cuda|cpu` / `--stats` CLI
+flags. Dimensions above the GPU limits fall back to the CPU engine
+automatically.
+
 ## Known differences from `pysuqu`
 
 1. **Dephasing integral: exact PSD vs log-spline.** pysuqu fits a `log_spline`

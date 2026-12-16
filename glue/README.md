@@ -20,7 +20,19 @@ The default compiler is the project-built `suquc.exe` when present, otherwise
 otherwise `suqu_engine` on `PATH`. Repeatable `--compiler-arg=OPTION` forwards
 advanced compiler options; the equals-sign form is required when the option
 starts with `-`. `--static-demo` is a deterministic numerical regression mode,
-not a completed transmon Hamiltonian compiler. Override the executables with:
+not a completed transmon Hamiltonian compiler.
+
+For parallel device/parameter grids compiled by `suquc --grid`, pass
+`--target cpu|cuda` (queries `<engine> --capabilities` automatically, or use
+`--capabilities <path>`) and `--manifest <path>` to retain the structured result
+manifest. Multi-chunk envelopes are flattened into a single result object:
+
+```sh
+python3 glue/run_suqu.py --target cuda \
+  --compiler-arg=--grid --compiler-arg=grid.json --manifest grid.manifest.json
+```
+
+Override the executables with:
 
 ```sh
 python3 glue/run_suqu.py circuit.json \

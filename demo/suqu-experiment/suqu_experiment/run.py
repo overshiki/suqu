@@ -7,11 +7,17 @@
 
 from __future__ import annotations
 
+import atexit
 import json
 import os
+import queue
 import shutil
+import struct
 import subprocess
 import tempfile
+import threading
+import time
+import weakref
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Mapping, Sequence
@@ -132,8 +138,198 @@ def find_compiler(explicit: str | os.PathLike[str] | None = None) -> Path:
     )
 
 
+_SERVE_SUPPORT: dict[str, bool] = {}
+_SERVE_SUPPORT_LOCK = threading.Lock()
+_SHARED_WORKERS: dict[tuple[str, str], tuple["_PersistentWorker", int]] = {}
+_SHARED_WORKERS_LOCK = threading.Lock()
+
+
+def _worker_key(binary: Path) -> tuple[str, str]:
+    return (str(binary.resolve()), os.environ.get("CUDA_VISIBLE_DEVICES", ""))
+
+
+def _supports_serve(binary: Path) -> bool:
+    key = str(binary.resolve())
+    with _SERVE_SUPPORT_LOCK:
+        if key in _SERVE_SUPPORT:
+            return _SERVE_SUPPORT[key]
+    supported = False
+    try:
+        proc = subprocess.run(
+            [str(binary), "--help"], capture_output=True, text=True, timeout=10.0, check=False
+        )
+        supported = proc.returncode == 0 and "--serve" in proc.stdout
+    except (OSError, subprocess.SubprocessError):
+        supported = False
+    with _SERVE_SUPPORT_LOCK:
+        _SERVE_SUPPORT[key] = supported
+    return supported
+
+
+class _PersistentWorker:
+    """A long-lived ``suqu_engine_cuda --serve`` subprocess.
+
+    Reuses one CUDA context across ``Engine.run()`` calls. A daemon reader
+    thread decodes framed responses so callers retain timeout enforcement.
+    """
+
+    def __init__(self, binary: Path) -> None:
+        self.binary = binary
+        self._lock = threading.RLock()
+        self._responses: queue.Queue[dict[str, Any] | BaseException] = queue.Queue()
+        self._next_id = 0
+        self._closed = False
+        self._proc = subprocess.Popen(
+            [str(binary), "--serve"],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        self._reader = threading.Thread(target=self._read_loop, daemon=True)
+        self._reader.start()
+
+    @property
+    def alive(self) -> bool:
+        return not self._closed and self._proc.poll() is None
+
+    def _read_loop(self) -> None:
+        assert self._proc.stdout is not None
+        try:
+            while True:
+                header = self._proc.stdout.read(4)
+                if not header:
+                    break
+                if len(header) != 4:
+                    raise SuquEngineError("truncated response frame header from engine")
+                (length,) = struct.unpack("<I", header)
+                payload = self._proc.stdout.read(length)
+                if len(payload) != length:
+                    raise SuquEngineError("truncated response frame payload from engine")
+                self._responses.put(json.loads(payload))
+        except BaseException as error:  # propagated to the waiting caller
+            self._responses.put(error)
+        finally:
+            stderr = b""
+            if self._proc.stderr is not None:
+                try:
+                    stderr = self._proc.stderr.read() or b""
+                except OSError:
+                    pass
+            self._responses.put(
+                SuquEngineError(
+                    suqu_error_message(stderr.decode("utf-8", errors="replace"))
+                    or f"suqu_engine serve worker exited with status {self._proc.poll()}"
+                )
+            )
+
+    def run(self, ir_text: str, timeout_s: float) -> dict[str, Any]:
+        with self._lock:
+            if self._closed or self._proc.poll() is not None:
+                raise SuquEngineError("suqu_engine serve worker is not running")
+            self._next_id += 1
+            req_id = f"req-{self._next_id}"
+            body = (
+                b'{"id":'
+                + json.dumps(req_id).encode("utf-8")
+                + b',"program":'
+                + ir_text.encode("utf-8")
+                + b"}"
+            )
+            assert self._proc.stdin is not None
+            try:
+                self._proc.stdin.write(struct.pack("<I", len(body)) + body)
+                self._proc.stdin.flush()
+            except (BrokenPipeError, OSError) as error:
+                self.close()
+                raise SuquEngineError(f"suqu_engine serve worker pipe failed: {error}") from error
+
+            try:
+                item = self._responses.get(timeout=timeout_s)
+            except queue.Empty as error:
+                self.close()
+                raise SuquEngineError(
+                    f"suqu_engine timed out after {timeout_s:g}s"
+                ) from error
+            if isinstance(item, BaseException):
+                self.close()
+                raise item
+            if item.get("id") != req_id:
+                self.close()
+                raise SuquEngineError("mismatched response id from suqu_engine serve worker")
+            if not item.get("ok"):
+                raise SuquEngineError(str(item.get("error", "unknown engine error")))
+            result = item.get("result")
+            if not isinstance(result, dict):
+                raise SuquEngineError("suqu_engine serve worker returned a non-object result")
+            return result
+
+    def close(self) -> None:
+        with self._lock:
+            if self._closed:
+                return
+            self._closed = True
+            proc = self._proc
+            if proc.poll() is None:
+                proc.kill()
+            try:
+                proc.wait(timeout=2.0)
+            except subprocess.SubprocessError:
+                pass
+
+
+def _acquire_worker(binary: Path) -> _PersistentWorker:
+    """Return a shared persistent worker for ``(binary, GPU)``, refcount + 1.
+
+    Sharing one worker per binary/device bounds CUDA context memory to a single
+    context no matter how many short-lived ``Engine`` objects a process creates.
+    """
+    key = _worker_key(binary)
+    with _SHARED_WORKERS_LOCK:
+        entry = _SHARED_WORKERS.get(key)
+        if entry is not None and entry[0].alive:
+            worker, count = entry
+            _SHARED_WORKERS[key] = (worker, count + 1)
+            return worker
+        worker = _PersistentWorker(binary)
+        _SHARED_WORKERS[key] = (worker, 1)
+        return worker
+
+
+def _release_worker(binary: Path, worker: _PersistentWorker) -> None:
+    key = _worker_key(binary)
+    with _SHARED_WORKERS_LOCK:
+        entry = _SHARED_WORKERS.get(key)
+        if entry is None or entry[0] is not worker:
+            worker.close()
+            return
+        count = entry[1] - 1
+        if count <= 0:
+            del _SHARED_WORKERS[key]
+            worker.close()
+        else:
+            _SHARED_WORKERS[key] = (worker, count)
+
+
+def _shutdown_all_workers() -> None:
+    with _SHARED_WORKERS_LOCK:
+        workers = [worker for worker, _ in _SHARED_WORKERS.values()]
+        _SHARED_WORKERS.clear()
+    for worker in workers:
+        worker.close()
+
+
+atexit.register(_shutdown_all_workers)
+
+
 class Engine:
-    """A reusable handle to the engine binary."""
+    """A reusable handle to the engine binary.
+
+    When the binary supports ``--serve`` (such as ``suqu_engine_cuda``),
+    ``Engine`` instances in the same process share one reference-counted
+    persistent worker per ``(binary, CUDA_VISIBLE_DEVICES)`` so repeated
+    ``run()`` calls reuse a single CUDA context. Other binaries use one-shot
+    subprocess execution as before.
+    """
 
     def __init__(
         self,
@@ -145,22 +341,38 @@ class Engine:
         self.binary = find_engine(binary)
         self.timeout_s = timeout_s
         self.keep_ir = keep_ir
+        self._worker: _PersistentWorker | None = None
+        self._release: weakref.finalize | None = None
+
+    def close(self) -> None:
+        if self._release is not None and self._release.alive:
+            self._release()
+        self._worker = None
 
     def run(self, program: Program | Mapping[str, Any]) -> SuquResult:
-        import time
-
         document = program.to_json() if isinstance(program, Program) else dict(program)
         try:
             text = json.dumps(document, allow_nan=False)
         except (TypeError, ValueError) as error:
             raise SuquInvalidProgram(f"IR cannot be encoded as JSON: {error}") from error
 
+        use_worker = _supports_serve(self.binary)
         with tempfile.TemporaryDirectory() as directory:
             ir_path = Path(directory) / "program.ir.json"
             ir_path.write_text(text, encoding="utf-8")
             if self.keep_ir is not None:
                 Path(self.keep_ir).write_text(text, encoding="utf-8")
             started = time.perf_counter()
+            if use_worker:
+                if self._worker is None or not self._worker.alive:
+                    self.close()
+                    self._worker = _acquire_worker(self.binary)
+                    self._release = weakref.finalize(
+                        self, _release_worker, self.binary, self._worker
+                    )
+                raw = self._worker.run(text, self.timeout_s)
+                elapsed = time.perf_counter() - started
+                return SuquResult(values=raw, raw=raw, elapsed_s=elapsed)
             try:
                 completed = subprocess.run(
                     [str(self.binary), str(ir_path)],

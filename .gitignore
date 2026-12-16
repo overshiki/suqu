@@ -1,6 +1,7 @@
 # Build artifacts
 _build/
 _build_cpp/
+_build_cuda/
 *.o
 *.a
 *.so

@@ -72,6 +72,45 @@ dune build                     # builds suquc
 ./scripts/build_cpp.sh         # configures and builds suqu_engine in _build_cpp/
 ```
 
+### CUDA backend (`suqu_engine_cuda`)
+
+With an NVIDIA GPU and the CUDA Toolkit installed, `./scripts/build_cuda.sh`
+builds a drop-in CUDA engine in `_build_cuda/suqu_engine_cuda` that accepts the
+**same IR v1 JSON** and emits the **same result JSON** — no compiler or IR
+changes. Independent `evolve` operations in one program (such as a Python
+experiment sweep) are batched onto the GPU automatically; small eigensolves and
+sparse workspace assembly stay on the CPU. See
+`docs/known-differences.md#cuda-backend-suqu_engine_cuda` for offload thresholds
+and limits.
+
+```sh
+./scripts/build_cuda.sh        # configures _build_cuda/ with -DSUQU_ENABLE_CUDA=ON
+suquc examples/grounded_transmon.json --hamiltonian --spectrum -o spec.ir.json
+_build_cuda/suqu_engine_cuda spec.ir.json
+# or select it in the Python/glue runners:
+SUQU_ENGINE="$PWD/_build_cuda/suqu_engine_cuda" python3 glue/run_suqu.py \
+    examples/grounded_transmon.json --compiler-arg=--hamiltonian --compiler-arg=--spectrum
+```
+
+Set `CUDA_VISIBLE_DEVICES=<n>` (or `SUQU_CUDA_DEVICE=<n>`) to pick a GPU, and
+pass `--stats` to `suqu_engine_cuda` to print GPU/CPU case counts to stderr.
+`SUQU_CUDA_ARCH` overrides the CMake CUDA architecture (default `native`).
+
+For multi-device or parameter-grid sweeps, `suquc --grid` fuses independent
+branches, eliminates shared subexpressions (one Hamiltonian subgraph per
+distinct device), and chunks against the backend's registered capabilities.
+`suqu_engine_cuda` also accepts `{"version":1,"programs":[...]}` envelopes and a
+persistent `--serve` worker mode (reused automatically by `suqu_experiment`):
+
+```sh
+python3 glue/run_suqu.py --target cuda \
+    --compiler-arg=--grid --compiler-arg=my_grid.json \
+    --manifest grid.manifest.json
+```
+
+See `docs/parallel-compilation.md` for the grid JSON format, capability schema,
+and persistent-worker protocol.
+
 ## Test
 
 ```sh
@@ -199,6 +238,7 @@ Run `suquc --help` for the full list. Every mode writes IR JSON to stdout, or to
 | `--hamiltonian --charge-offsets 0.2,-0.1` | nonzero charge offsets |
 | `--patch changes.json` | rebuild \(E_C,E_L,E_{J0},E_J\) + Hamiltonian from a parameter patch (uncached) |
 | `--sweep fluxes.json` | one freshly rebuilt IR program per flux-only patch |
+| `--grid grid.json` | fuse device × patch × sweep × shot branches with CSE; chunk against `--target` capabilities |
 | `--drive drive.json` | sampled-waveform driven evolution (single mode) |
 | `--gate gate.json` | driven-gate process/average fidelity and leakage (single mode) |
 
@@ -329,8 +369,9 @@ suqu/lib/      OCaml compiler library (circuit, qubit, hamiltonian, ir,
 suqu/bin/      suquc
 suqu/test/     OCaml unit tests + CLI tests
 cpp/src/       suqu_engine (engine.cpp = numerics, main.cpp = CLI)
+cpp/cuda/      suqu_engine_cuda (optional CUDA backend for the same IR)
 cpp/tests/     C++ unit tests + Python-driven parity tests
-cpp/include/   engine API + vendored JSON
+cpp/include/   engine API + JSON parser
 tests/         fixture-driven OCaml tests + tests/fixtures/*.json
 scripts/       fixture exporters and fixture audit
 glue/          compiler -> engine runner

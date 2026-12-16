@@ -19,9 +19,12 @@
 | CMake | ≥ 3.14 | `cpp/CMakeLists.txt` |
 | C++20 compiler | — | `-std=c++20`; `-static-libstdc++` on engine/test targets |
 | Eigen3 | ≥ 3.3 | dense `MatrixXcd` + `SparseMatrix`; `find_package(Eigen3 3.3)` |
+| CUDA Toolkit | optional | ≥ 12.8 (developed/tested with 13.1); only for `./scripts/build_cuda.sh` (`suqu_engine_cuda`), links `cudart`, `cusolver`, `cublas` |
 
-The engine vendors `nlohmann/json` (header-only, v3.12.0) under
-`cpp/include/nlohmann/`, so no external JSON library is required for C++.
+The engine uses a small self-contained JSON parser in `cpp/include/json.hpp`,
+so no external JSON library is required for C++. (A vendored copy of
+`nlohmann/json` v3.12.0 also sits under `cpp/include/nlohmann/` but is currently
+unused.)
 
 ## Test-time (Python, optional for CI parity checks)
 
@@ -47,3 +50,8 @@ reads circuit JSON and writes IR JSON. To put **both** `suquc` and
 `suqu_engine` on `PATH`, run `./scripts/install.sh` (default prefix
 `~/.local`, i.e. `~/.local/bin`). `dune install` installs only `suquc`, into the
 active opam switch's `bin/`.
+
+`suqu_engine_cuda` (built by `./scripts/build_cuda.sh`) additionally requires an
+NVIDIA GPU with FP64 support and the CUDA runtime libraries (`libcudart`,
+`libcusolver`, `libcublas`) at run time. It is single-GPU; select the device
+with `CUDA_VISIBLE_DEVICES` or `SUQU_CUDA_DEVICE`.

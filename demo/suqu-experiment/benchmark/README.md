@@ -1,4 +1,56 @@
-# Single-qubit performance benchmarks
+# Performance benchmarks
+
+## Backend comparison: CPU vs single GPU vs batch GPU
+
+`scripts/benchmark_backends.py` measures the **same compiled IR v1 program**
+across three execution modes and writes `results.json`, `report.md`,
+`summary.csv`, and matplotlib figures under `figures/`:
+
+- **`cpu`:** original C++20/Eigen `suqu_engine` (1 thread; BLAS/OpenMP pinned to 1).
+- **`single_gpu`:** `suqu_engine_cuda --serve --max-batch=1` (warm CUDA context,
+  one trajectory/eigensolve per GPU batch).
+- **`batch_gpu`:** `suqu_engine_cuda --serve` with the persistent SM work queue
+  and batched cyclic-Jacobi ground states.
+
+```sh
+# Full built-in suite on physical GPU 5 (default: 3 interleaved repeats per case):
+python3 scripts/benchmark_backends.py run --gpu 5
+
+# Quick smoke run (~45 s):
+python3 scripts/benchmark_backends.py run --gpu 5 --quick
+
+# Selected workloads, custom suquc --grid file, or retained IR:
+python3 scripts/benchmark_backends.py run --gpu 5 --only rabi_scaling device_ensemble
+python3 scripts/benchmark_backends.py run --gpu 5 --config my_grid.json --keep-ir
+
+# Re-render tables and figures offline from saved results (no GPU needed):
+python3 scripts/benchmark_report.py demo/suqu-experiment/benchmark/results/backends-<timestamp>/results.json
+```
+
+Built-in workloads (`--only <prefix>` selects a subset):
+
+| Workload | What it exercises |
+|---|---|
+| `rabi_scaling` | Uniform-grid closed-system batch sweep at `levels = 3`, `B ∈ {1, 8, 32, 128, 512}` |
+| `rabi_levels` | Hilbert-space level sweep at fixed `B = 32`, `levels ∈ {8, 16}` |
+| `device_ensemble` | Scenario 1: `D` distinct qubit settings × `M` drive points (CSE + batched Jacobi + RK4) |
+| `lindblad_t1` | Open-system Lindblad `T1` sweeps via `suqu_experiment` collapse operators |
+| `heterogeneous_lengths` | `1×, 4×, 16×, 32×` trajectory-length variance (persistent SM work queue) |
+| `eigensolver_grid` | Batched small-matrix cyclic-Jacobi spectra (`d ∈ {3, 8, 16, 32}`) |
+
+Every case verifies GPU results against the 1-thread CPU reference before timing
+counts (`abs_tol = 1e-9`, `rel_tol = 1e-8`; eigenvector global phases aligned or
+excluded), and the runner exits nonzero if parity fails. Cold one-shot GPU
+startup is recorded separately from warm `--serve` wall time, and per-request
+`--stats` kernel time is reported alongside JSON/H2D/D2H overhead. `results.json`
+and `report.md` are checkpointed after every case, so an interrupted run still
+leaves a usable partial report. To keep full runs to a few minutes, `single_gpu`
+repeats are skipped above `B = 128` (`--single-gpu-max-cases`) and any mode taking
+> 8 s per call drops to 1 timed repeat (`--max-mode-time`). Use an idle GPU
+(`--gpu <n>`) for publishable numbers; the report records GPU utilization and
+warns if contended.
+
+## Single-qubit experiment benchmarks
 
 Answer "how fast is this?" with reproducible numbers rather than anecdote.
 Scope is deliberately **single-qubit**: multi-qubit scaling is superlinear
@@ -12,6 +64,10 @@ python3 benchmark/run_benchmarks.py --quick    # 1 repeat, 10 s per bench
 python3 benchmark/run_benchmarks.py --list     # what exists, and its budget
 python3 benchmark/run_benchmarks.py --only 06 --repeats 5
 ```
+
+These single-qubit benches cover experiment-level costs inside `suqu_experiment`
+(Rabi/Ramsey/T1/Echo/Spectroscopy, frames, shot averaging, notebooks); use the
+backend comparison suite above for CPU vs. single-GPU vs. batch-GPU scaling.
 
 Every run writes a new directory so history is kept:
 

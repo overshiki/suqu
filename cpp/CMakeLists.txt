@@ -15,6 +15,35 @@ add_executable(suqu_engine src/main.cpp)
 target_link_libraries(suqu_engine PRIVATE suqu_numerics)
 target_link_options(suqu_engine PRIVATE -static-libstdc++)
 
+option(SUQU_ENABLE_CUDA "Build the CUDA engine backend (suqu_engine_cuda)" OFF)
+if(SUQU_ENABLE_CUDA)
+  enable_language(CUDA)
+  find_package(CUDAToolkit REQUIRED)
+  set(CMAKE_CUDA_STANDARD 20)
+  set(CMAKE_CUDA_STANDARD_REQUIRED ON)
+  if(NOT DEFINED CMAKE_CUDA_ARCHITECTURES)
+    if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.24)
+      set(CMAKE_CUDA_ARCHITECTURES native)
+    else()
+      set(CMAKE_CUDA_ARCHITECTURES 75)
+    endif()
+  endif()
+
+  add_library(suqu_cuda_numerics STATIC
+    cuda/engine_cuda.cpp
+    cuda/kernels.cu)
+  target_include_directories(suqu_cuda_numerics PUBLIC include cuda)
+  target_link_libraries(suqu_cuda_numerics PUBLIC
+    suqu_numerics
+    CUDA::cudart
+    CUDA::cublas
+    CUDA::cusolver)
+
+  add_executable(suqu_engine_cuda cuda/main_cuda.cpp)
+  target_link_libraries(suqu_engine_cuda PRIVATE suqu_cuda_numerics)
+  target_link_options(suqu_engine_cuda PRIVATE -static-libstdc++)
+endif()
+
 include(CTest)
 if(BUILD_TESTING)
   add_executable(suqu_test_eigensolver tests/test_eigensolver.cpp)
@@ -194,6 +223,67 @@ if(BUILD_TESTING)
                 ${CMAKE_CURRENT_SOURCE_DIR}/../examples/single_qubit.json
                 --glue ${CMAKE_CURRENT_SOURCE_DIR}/../glue/run_suqu.py
       )
+      if(SUQU_ENABLE_CUDA)
+        add_test(
+          NAME cuda_engine_parity
+          COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/cuda/test_cuda_engine.py
+                  $<TARGET_FILE:suqu_engine_cuda>
+                  ${CMAKE_CURRENT_SOURCE_DIR}/../tests/fixtures/p6_lindblad.json
+          )
+        set_tests_properties(cuda_engine_parity PROPERTIES TIMEOUT 300)
+        add_test(
+          NAME cuda_parallel_batch
+          COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/cuda/test_cuda_batch.py
+                  $<TARGET_FILE:suqu_engine_cuda> ${SUQU_COMPILER_EXECUTABLE}
+          )
+        set_tests_properties(cuda_parallel_batch PROPERTIES TIMEOUT 300)
+        add_test(
+          NAME cuda_closed_system_dynamics
+          COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_dynamics.py
+                  $<TARGET_FILE:suqu_engine_cuda>
+                  ${CMAKE_CURRENT_SOURCE_DIR}/../tests/fixtures/p5_dynamics.json
+        )
+        set_tests_properties(cuda_closed_system_dynamics PROPERTIES TIMEOUT 120)
+        add_test(
+          NAME cuda_lindblad_open_system
+          COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_lindblad.py
+                  $<TARGET_FILE:suqu_engine_cuda>
+                  ${CMAKE_CURRENT_SOURCE_DIR}/../tests/fixtures/p6_lindblad.json
+        )
+        set_tests_properties(cuda_lindblad_open_system PROPERTIES TIMEOUT 120)
+        add_test(
+          NAME cuda_gate_fidelity_parity
+          COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_gate_fidelity.py
+                  $<TARGET_FILE:suqu_engine_cuda>
+                  ${CMAKE_CURRENT_SOURCE_DIR}/../tests/fixtures/p5_gate.json
+        )
+        set_tests_properties(cuda_gate_fidelity_parity PROPERTIES TIMEOUT 120)
+        add_test(
+          NAME cuda_transmon_spectrum_parity
+          COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_transmon_spectrum.py
+                  ${SUQU_COMPILER_EXECUTABLE} $<TARGET_FILE:suqu_engine_cuda>
+                  ${CMAKE_CURRENT_SOURCE_DIR}/../tests/fixtures/p3_spectrum.json
+        )
+        add_test(
+          NAME cuda_multi_qubit_coupler_parity
+          COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_multi_qubit.py
+                  ${SUQU_COMPILER_EXECUTABLE} $<TARGET_FILE:suqu_engine_cuda>
+                  ${CMAKE_CURRENT_SOURCE_DIR}/../tests/fixtures/p4_multi.json
+        )
+        set_tests_properties(cuda_multi_qubit_coupler_parity PROPERTIES TIMEOUT 120)
+        add_test(
+          NAME cuda_driven_evolution_loop
+          COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_driven_evolution.py
+                  ${SUQU_COMPILER_EXECUTABLE} $<TARGET_FILE:suqu_engine_cuda>
+        )
+        set_tests_properties(cuda_driven_evolution_loop PROPERTIES TIMEOUT 120)
+        add_test(
+          NAME cuda_public_workflow_sweep
+          COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_p7_workflow.py
+                  ${SUQU_COMPILER_EXECUTABLE} $<TARGET_FILE:suqu_engine_cuda>
+        )
+        set_tests_properties(cuda_public_workflow_sweep PROPERTIES TIMEOUT 300)
+      endif()
     else()
       message(STATUS "suquc not found: compiler integration test is available through dune test")
     endif()
