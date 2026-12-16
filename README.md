@@ -121,6 +121,54 @@ ctest --test-dir _build_cpp --output-on-failure   # C++ + Python-driven parity t
 `dune build @fixtures` regenerates and re-checks the trusted reference fixtures;
 `python3 scripts/audit_fixtures.py [--selftest]` audits fixture provenance.
 
+## Performance benchmarks
+
+Reproducible end-to-end sweep benchmarks (`scripts/benchmark_backends.py`) run
+the **same compiled IR v1** through the CPU engine (Eigen, 1 thread on a Xeon
+Gold 6530), single-trajectory GPU (`--max-batch=1`), and batch GPU (persistent
+SM work queue + batched Jacobi) on an NVIDIA RTX 5090 (CUDA 13.1). Every case
+passes the cross-backend accuracy gate (max density-matrix / observable
+difference ≤ `8.1e-12`, typically ~`1e-15`).
+
+Selected medians from the [full benchmark report](demo/suqu-experiment/benchmark/results/backends-full/report.md):
+
+| Workload | Setup | Trajectories `B` | CPU (1 thread) | Single GPU | Batch GPU | Speedup vs CPU |
+|---|---|---:|---:|---:|---:|---:|
+| `rabi_scaling` (`d = 3`) | 8 amplitudes | 8 | 214 ms | 776 ms | 110 ms | **1.94×** |
+| `rabi_scaling` (`d = 3`) | 32 amplitudes | 32 | 864 ms | 4.43 s | 192 ms | **4.50×** |
+| `rabi_scaling` (`d = 3`) | 128 amplitudes | 128 | 3.61 s | 23.76 s | 390 ms | **9.26×** |
+| `rabi_scaling` (`d = 3`) | 512 amplitudes | 512 | 14.03 s | skipped¹ | 1.05 s | **13.31×** |
+| `rabi_levels` (`d = 16`) | 32 amplitudes | 32 | 13.35 s | 27.19 s | 1.09 s | **12.20×** |
+| `device_ensemble` (`d = 16`) | 16 devices × 32 points | 512 | 14.01 s | skipped¹ | 1.23 s | **11.41×** |
+| `lindblad_t1` (`d = 3`) | 64 sweep points | 64 | 14.84 s | 78.32 s | 2.57 s | **5.77×** |
+| `eigensolver_grid` (`d = 32`) | 64-point Jacobi grid | 64 | 209 ms | 288 ms | 240 ms | 0.87× |
+
+¹ Single GPU is capped at `B ≤ 128`; beyond that only batch GPU runs.
+
+![Batch GPU speedup vs CPU and single GPU](demo/suqu-experiment/benchmark/results/backends-full/figures/speedup_vs_batch.png)
+
+![Throughput vs batch size](demo/suqu-experiment/benchmark/results/backends-full/figures/throughput_vs_batch.png)
+
+- **Batching is what unlocks the GPU.** Single-trajectory GPU execution loses to
+  1 CPU thread on small Hilbert spaces because per-operation launch overhead
+  dominates. Fusing independent sweep branches onto the persistent batch engine
+  overtakes 1 CPU thread around `B = 8` and reaches **~11–13× at `B = 512`**
+  (and **~79×** over `--max-batch=1`).
+- **Small eigensolves stay on CPU.** `d ≤ 32` Jacobi grids are dominated by
+  host/device transfer and launch cost; `suqu_engine_cuda` keeps them on CPU
+  automatically.
+- **Open systems improve further after this run.** This report predates the
+  structured Lindblad fast path (diagonal `H` + sparse/diagonal `L_k`), which
+  cuts `d = 3` Lindblad kernel time another **3.8×** and reaches **74.6× vs.
+  1 CPU thread** at `d = 16` (`max |Δ| ≤ 3e-15`); see
+  `docs/known-differences.md`.
+
+To reproduce (see `demo/suqu-experiment/benchmark/README.md` for options):
+
+```sh
+python3 scripts/benchmark_backends.py run --gpu 5
+```
+
 ## Python experiments (`demo/suqu-experiment`)
 
 `demo/suqu-experiment` is a pure-Python package (`suqu_experiment`; numpy,

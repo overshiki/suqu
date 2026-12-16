@@ -234,6 +234,98 @@ def test_serve_and_compiler_grid(engine: str, suquc: str, rng: np.random.Generat
     print("PASS suquc --grid CSE + manifest + --serve recovery + sequential parity + spectrum Jacobi batching")
 
 
+def test_structured_lindblad(engine: str, rng: np.random.Generator) -> None:
+    from scipy.integrate import solve_ivp
+
+    def transmon_ops(d: int):
+        w01 = 2.0 * np.pi * 4.9
+        alpha = -2.0 * np.pi * 0.25
+        n = np.arange(d, dtype=float)
+        h0 = np.diag(w01 * n + 0.5 * alpha * n * (n - 1)).astype(complex)
+        q = np.zeros((d, d), dtype=complex)
+        for k in range(d - 1):
+            q[k, k + 1] = 0.5 * np.sqrt(k + 1)
+            q[k + 1, k] = 0.5 * np.sqrt(k + 1)
+        l_t1 = np.zeros((d, d), dtype=complex)
+        l_t1[0, 1] = np.sqrt(1.0 / 2000.0)
+        cols = [l_t1]
+        if d >= 3:
+            l_f = np.zeros((d, d), dtype=complex)
+            l_f[1, 2] = np.sqrt(2.0 / 2000.0)
+            cols.append(l_f)
+        cols.append(np.sqrt(2.0 / 1500.0) * np.diag(n).astype(complex))
+        return h0, q, cols
+
+    for d in (3, 8, 16):
+        h0, q, base_cols = transmon_ops(d)
+        dense_col = 0.002 * (rng.standard_normal((d, d)) + 1j * rng.standard_normal((d, d)))
+        variants = [
+            ("undriven", [], [], base_cols, True),
+            ("diag_drive", [np.diag(np.linspace(0.1, 0.5, d)).astype(complex)],
+             [0.05 * np.cos(np.linspace(0, 3, 6))], base_cols, True),
+            ("dense_drive", [q, -0.5 * q],
+             [0.05 * np.sin(np.linspace(0, 4, 6)), 0.03 * np.cos(np.linspace(0, 4, 6))],
+             base_cols, True),
+            ("mixed_dense_L", [], [], base_cols + [dense_col], False),
+        ]
+        for name, drives, samples, cols, expect_all_structured in variants:
+            operations = []
+            ref_rhos = []
+            for case in range(4):
+                times = np.linspace(0.0, 2.0 + 0.5 * case, 6)
+                samples_case = [s[:len(times)] for s in samples]
+                psi0 = np.zeros(d, dtype=complex)
+                psi0[1 % d] = 1.0
+
+                def rhs(t, vec, h0=h0, drives=drives, samples_case=samples_case, cols=cols, times=times):
+                    rho = vec.reshape(d, d)
+                    h = h0.copy()
+                    for dk, sk in zip(drives, samples_case):
+                        h = h + np.interp(t, times, sk) * dk
+                    drho = -1j * (h @ rho - rho @ h)
+                    for l in cols:
+                        ldl = l.conj().T @ l
+                        drho = drho + l @ rho @ l.conj().T - 0.5 * (ldl @ rho + rho @ ldl)
+                    return drho.ravel()
+
+                sol = solve_ivp(rhs, (times[0], times[-1]), np.outer(psi0, psi0.conj()).ravel(),
+                                t_eval=times, method="DOP853", rtol=1e-11, atol=1e-13)
+                assert sol.success, sol.message
+                ref_rhos.append(sol.y.T.reshape(len(times), d, d))
+
+                h0_slot = len(operations)
+                operations.append(op(h0_slot, "literal_matrix", matrix=encode_matrix(h0)))
+                drv_slots = []
+                for dk in drives:
+                    drv_slots.append(len(operations))
+                    operations.append(op(len(operations), "literal_matrix", matrix=encode_matrix(dk)))
+                operations.append(op(
+                    len(operations), "evolve", static_hamiltonian=None,
+                    static_hamiltonian_operand=h0_slot,
+                    drive_operators=[], drive_operands=drv_slots,
+                    drive_samples=[[encode_scalar(v) for v in s] for s in samples_case],
+                    time_points=times.tolist(), initial_state=[encode_scalar(v) for v in psi0],
+                    collapse_operators=[encode_matrix(c) for c in cols], collapse_operands=[],
+                ))
+                operations.append(op(len(operations), "store_result", label=f"case_{case}",
+                                     operand=len(operations) - 1))
+
+            program = {"version": 1, "operations": operations}
+            gpu, stats = run_engine(engine, program, "cuda")
+            cpu, _ = run_engine(engine, program, "cpu")
+            structured = int(stats.split("lindblad_structured_cases=")[1].split()[0])
+            if expect_all_structured:
+                assert structured == 4, (d, name, stats)
+            else:
+                assert structured == 0, (d, name, stats)
+            for case, ref in enumerate(ref_rhos):
+                got = np.array([decode_matrix(r) for r in gpu[f"case_{case}"]["densities"]])
+                got_cpu = np.array([decode_matrix(r) for r in cpu[f"case_{case}"]["densities"]])
+                np.testing.assert_allclose(got, got_cpu, atol=1e-11, rtol=1e-11)
+                np.testing.assert_allclose(got, ref, atol=2e-6, rtol=1e-6)
+    print("PASS structured Lindblad fast path (warp d=3 + block d=8,16; undriven/diag/dense-drive/mixed-L)")
+
+
 def main() -> None:
     if len(sys.argv) != 3:
         raise SystemExit("usage: test_cuda_batch.py <suqu_engine_cuda> <suquc>")
@@ -241,6 +333,7 @@ def main() -> None:
     rng = np.random.default_rng(20261215)
     test_batched_jacobi(engine, rng)
     test_load_balanced_heterogeneous_batch(engine, rng)
+    test_structured_lindblad(engine, rng)
     test_serve_and_compiler_grid(engine, suquc, rng)
 
 
