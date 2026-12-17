@@ -8,6 +8,10 @@ each point".  Two frames are supported:
 * ``rotating``: the sample is the bare envelope scaled by the exact
   rotating-wave factor ``1/2``; the carrier is removed by rotating the
   Hamiltonian instead (see ``experiment.Experiment._operators``).
+
+The compiler front end accepts the same choice directly in ``suquc --drive``
+(``carrier_ghz``/``phase``/``frame``); ``compiled_drive.run_compiled_drive``
+wraps it for Python callers.
 """
 
 from __future__ import annotations

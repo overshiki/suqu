@@ -1,0 +1,145 @@
+{
+  "generated_utc": "2026-12-16T15:40:08+00:00",
+  "repeats": 3,
+  "budget_s": null,
+  "total_elapsed_s": 732.2082978599938,
+  "quick": false,
+  "machine": {
+    "machine": "x86_64",
+    "platform": "Linux-7.0.0-44-generic-x86_64-with-glibc2.43",
+    "processor": "unknown",
+    "nproc": 16,
+    "python": "3.14.10",
+    "numpy": "2.5.5",
+    "engine_sha256_16": "8223c06e5063eefa",
+    "peak_rss_kb": 77488
+  },
+  "benches": {
+    "carrier_frame_cost": [
+      {
+        "label": "single-qubit 20 ns Rabi rotating",
+        "context": {
+          "dimension": 3,
+          "frame": "rotating",
+          "duration_ns": 20.0,
+          "sample_dt_ns": 0.1,
+          "n_times": 201,
+          "n_cases": 1,
+          "evolutions": 1,
+          "compiler_path": true,
+          "total_points": 201
+        },
+        "wall_s": 0.015754077991005033,
+        "engine_s": 0.009155749983619899,
+        "stdev_s": 0.001942025408095812,
+        "repeats": 3,
+        "per_case_s": 0.015754077991005033,
+        "per_1000_points_s": 0.07837849746768673
+      },
+      {
+        "label": "single-qubit 20 ns Rabi lab",
+        "context": {
+          "dimension": 3,
+          "frame": "lab",
+          "duration_ns": 20.0,
+          "sample_dt_ns": 0.010141987829614604,
+          "n_times": 1973,
+          "n_cases": 1,
+          "evolutions": 1,
+          "compiler_path": true,
+          "total_points": 1973
+        },
+        "wall_s": 0.08393748401431367,
+        "engine_s": 0.06838261301163584,
+        "stdev_s": 0.0022145058241214333,
+        "repeats": 3,
+        "per_case_s": 0.08393748401431367,
+        "per_1000_points_s": 0.04254307349939872
+      },
+      {
+        "label": "two-qubit D=36 rotating (20 ns)",
+        "context": {
+          "dimension": 36,
+          "frame": "rotating",
+          "duration_ns": 20.0,
+          "sample_dt_ns": 0.1,
+          "n_times": 201,
+          "n_cases": 4,
+          "evolutions": 4,
+          "mode_count": 2,
+          "levels": 6,
+          "total_points": 804
+        },
+        "wall_s": 0.7636082679964602,
+        "engine_s": 0.7423749080044217,
+        "stdev_s": 0.015460792894277332,
+        "repeats": 3,
+        "per_case_s": 0.19090206699911505,
+        "per_1000_points_s": 0.9497615273587813
+      },
+      {
+        "label": "two-qubit D=36 lab (20 ns)",
+        "context": {
+          "dimension": 36,
+          "frame": "lab",
+          "duration_ns": 20.0,
+          "sample_dt_ns": 0.010183299389002037,
+          "n_times": 1965,
+          "n_cases": 4,
+          "evolutions": 4,
+          "mode_count": 2,
+          "levels": 6,
+          "total_points": 7860
+        },
+        "wall_s": 7.325076345005073,
+        "engine_s": 7.218548181990627,
+        "stdev_s": 0.02115059322240437,
+        "repeats": 3,
+        "per_case_s": 1.8312690862512682,
+        "per_1000_points_s": 0.9319435553441567
+      },
+      {
+        "label": "two-qubit D=243 rotating (2 ns)",
+        "context": {
+          "dimension": 243,
+          "frame": "rotating",
+          "duration_ns": 2.0,
+          "sample_dt_ns": 0.1,
+          "n_times": 21,
+          "n_cases": 4,
+          "evolutions": 4,
+          "mode_count": 5,
+          "levels": 3,
+          "total_points": 84
+        },
+        "wall_s": 4.780212462996133,
+        "engine_s": 4.572009936033282,
+        "stdev_s": 0.037411686849003915,
+        "repeats": 3,
+        "per_case_s": 1.1950531157490332,
+        "per_1000_points_s": 56.90729122614443
+      },
+      {
+        "label": "two-qubit D=243 lab (2 ns)",
+        "context": {
+          "dimension": 243,
+          "frame": "lab",
+          "duration_ns": 2.0,
+          "sample_dt_ns": 0.010101010101010102,
+          "n_times": 199,
+          "n_cases": 4,
+          "evolutions": 4,
+          "mode_count": 5,
+          "levels": 3,
+          "total_points": 796
+        },
+        "wall_s": 169.32533736497862,
+        "engine_s": 169.22032650996698,
+        "stdev_s": 0.46330243088938755,
+        "repeats": 3,
+        "per_case_s": 42.331334341244656,
+        "per_1000_points_s": 212.72027307158118
+      }
+    ]
+  }
+}

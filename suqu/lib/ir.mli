@@ -48,6 +48,11 @@ type op =
       old_nlevel : int list;
       new_nlevel : int list;
     }
+  | Eigenvectors of { spectrum : int }
+  | Eigenvalues of { spectrum : int }
+  | Adjoint of { operand : int }
+  | Band of { operand : int; offset : int }
+  | ApplyMatrix of { operator : int; vector : vector }
   | Evolve of {
       static_hamiltonian : matrix option;      (* literal, or None with static_hamiltonian_operand *)
       static_hamiltonian_operand : int option; (* reference to an earlier matrix *)
@@ -56,6 +61,7 @@ type op =
       drive_samples : scalar list list;
       time_points : float array;
       initial_state : vector option;
+      initial_state_operand : int option;      (* reference to an earlier vector *)
       (* Open-system (Lindblad) collapse operators. When present, the engine
          integrates d rho/dt = -i[H,rho] + sum_k (L_k rho L_k^dag - 1/2{L_k^dag L_k, rho})
          starting from rho0 = |psi0><psi0| and returns density matrices. *)
@@ -81,9 +87,9 @@ type op =
       drive_samples : scalar list;
       time_points : float array;
       basis : vector array;
+      basis_operands : int list;
       target_unitary : matrix;
-      f01_ghz : float;
-      frame : string;
+      phase_shift_rad : float;
     }
   | StoreResult of { label : string; operand : int }
 

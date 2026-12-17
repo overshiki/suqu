@@ -374,38 +374,58 @@ Output is `{"version":1,"programs":[ … one IR program per entry … ]}`.
 
 Fields: `duration` (ns), `sample_dt` (ns), `shape` (`cosine`/`gaussian`/
 `square`/`triangle`), `peak_amp`, optional `sigma` (gaussian; default
-`duration/4`), `drag_coeff`, and `observable` (`number`/`phase`/`charge`).
-`time_points` is generated as `0, sample_dt, 2*sample_dt, …` up to `duration`.
-
-```json
-{ "duration": 20.0, "sample_dt": 0.1, "shape": "gaussian", "peak_amp": 0.05,
-  "sigma": 3.0, "drag_coeff": 0.0, "observable": "number" }
-```
-
-The envelope is applied as a **baseband** drive on the charge operator (no RF
-carrier is synthesised), so on a 4.76 GHz transmon the effect is small — see
-`docs/known-differences.md`. For a true resonant π-pulse, supply the carrier in
-`evolve.drive_samples` by hand (see that document).
-
-#### 5. `--gate gate.json` — gate fidelity of one mode
-
-The `--drive` fields (minus `observable`) plus:
+`duration/4`), `drag_coeff`, `observable` (`number`/`phase`/`charge`), and the
+carrier/frame fields below. `time_points` is generated as
+`0, sample_dt, 2*sample_dt, …` up to `duration`.
 
 | Field | Meaning |
 |---|---|
-| `f01_ghz` | qubit frequency, for the rotating-frame correction |
-| `frame` | `rotating` or `lab` |
-| `target_unitary` | 2×2 target in the `{|0>,|1>}` subspace |
+| `carrier_ghz` | RF carrier, cyclic GHz; default `0` (baseband) |
+| `phase` | RF/virtual-Z phase in radians; default `0` |
+| `frame` | `lab` (default, exact carrier sampling) or `rotating` (RWA) |
+
+```json
+{ "duration": 20.0, "sample_dt": 0.01, "shape": "cosine",
+  "peak_amp": 0.25, "carrier_ghz": 4.9295, "phase": 0.0,
+  "frame": "lab", "observable": "number" }
+```
+
+In the **lab** frame the carrier is sampled as
+`Re[z(t) * exp(i*(2*pi*carrier_ghz*t + phase))]` on the charge operator; the
+compiler requires at least 20 samples per carrier period and rejects a coarser
+`sample_dt`. The **rotating** frame emits the RWA eigenbasis program instead
+(`diag(E) - omega*K`, nearest-level drive band, `1/2` rotating-wave factor,
+`phase` as the virtual-Z drive-axis rotation) and requires a positive
+`carrier_ghz`. Omitting the new fields reproduces the legacy baseband program
+byte-for-byte. Lab is exact for the sampled IR but costs O(samples) more; see
+`docs/known-differences.md` §7 and
+`demo/suqu-experiment/benchmark/results/carrier-frame-cost-2026-12-16/`.
+
+#### 5. `--gate gate.json` — gate fidelity of one mode
+
+The `--drive` fields (minus `observable`, including `carrier_ghz`, `phase`
+and `frame`) plus:
+
+| Field | Meaning |
+|---|---|
+| `f01_ghz` | qubit frequency (GHz); used only for the legacy baseband `frame: "rotating"` phase shift |
+| `target_unitary` | 2×2 target in the chosen frame's computational basis |
 | `basis` | two kets (one per basis state), each of length `nlevel` |
 
 ```json
 { "duration": 20.0, "sample_dt": 0.1, "shape": "cosine", "peak_amp": 0.05,
-  "f01_ghz": 4.762644, "frame": "rotating",
+  "f01_ghz": 4.762644, "frame": "rotating", "carrier_ghz": 4.9295,
+  "phase": 0.4,
   "target_unitary": [[0, 1], [1, 0]], "basis": [[1, 0, 0], [0, 1, 0]] }
 ```
 
 `basis` entries must match the truncated dimension (here 3 levels → length-3
-kets); a mismatch is rejected at run time. Output fields: `process_fidelity`,
+kets); a mismatch is rejected at run time. With `frame: "lab"` (or a positive
+`carrier_ghz` in `rotating`), `target_unitary`/`basis` are in the emitted
+program's basis and `phase_shift_rad` is 0; the rotating frame rejects
+`drag_coeff != 0` (complex quadrature). The old baseband `frame: "rotating"`
+behavior (zero carrier) remains supported through the computed
+`phase_shift_rad = 2*pi*f01_ghz*duration`. Output fields: `process_fidelity`,
 `average_gate_fidelity`, `unitarity_error`, `average_leakage`,
 `survival_probability`, `leakage0`, `leakage1`, `unitary`, `raw_unitary`.
 

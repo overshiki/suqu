@@ -185,6 +185,54 @@ matrix. It has exactly the same Hermitian validation, sorting, normalization,
 and result semantics as `diagonalize`. This is how a constructed/truncated
 Hamiltonian is diagonalized without duplicating its matrix in the IR.
 
+### `eigenvectors` and `eigenvalues`
+
+```json
+{ "op": "eigenvectors", "index": 2, "spectrum": 0 }
+{ "op": "eigenvalues", "index": 3, "spectrum": 0 }
+```
+
+Both consume an earlier `spectrum` value and return a dense complex matrix.
+`eigenvectors` returns the eigenvectors as columns (the same matrix as the
+spectrum's `eigenvectors` field), so a rotating-frame program can refer to the
+eigenbasis without a branching construct. `eigenvalues` returns a square
+diagonal matrix whose diagonal entries are the real sorted eigenvalues. A
+non-spectrum operand is rejected.
+
+### `adjoint`
+
+```json
+{ "op": "adjoint", "index": 4, "operand": 2 }
+```
+
+References an earlier matrix value (dense or sparse) and returns its dense
+conjugate transpose. A non-matrix operand is rejected.
+
+### `band`
+
+```json
+{ "op": "band", "index": 5, "operand": 3, "offset": 1 }
+```
+
+References an earlier matrix value and returns a dense matrix of the same
+shape that keeps only the entries with `column - row == offset` and zeroes the
+rest. `offset = 0` is the diagonal, positive offsets are superdiagonals and
+negative offsets are subdiagonals. An offset outside
+`[-(rows - 1), columns - 1]` is rejected. This is the projection that keeps
+the resonant rotating-wave terms of a drive in the eigenbasis.
+
+### `apply_matrix`
+
+```json
+{ "op": "apply_matrix", "index": 6, "operator": 0, "vector": [1, 0] }
+```
+
+References an earlier matrix value (`operator`) and a literal complex vector
+(`vector`) and returns the vector `operator * vector`. The vector length must
+equal the operator column count; a mismatch or a non-matrix operator is
+rejected. The result is a `vector` value and may be consumed by
+`evolve.initial_state_operand` or `gate_fidelity.basis_operands`.
+
 ### `analyze_spectrum`
 
 ```json
@@ -341,6 +389,9 @@ dimension. `drive_samples[i][j]` is the complex coefficient of
 `drive_operators[i]` at `time_points[j]` (sample count and operator count must
 match). Time points must be strictly increasing nanoseconds. `initial_state` is
 a complex ket or `null`, where `null` means the lowest-eigenvalue eigenvector
+of the static Hamiltonian. `initial_state_operand` is an optional reference to
+an earlier `vector` value (for example the result of `apply_matrix`); it is
+mutually exclusive with a literal `initial_state` and must have the dimension
 of the static Hamiltonian. Drives are **sampled values linearly interpolated
 in time** — arbitrary strings or code expressions are never evaluated.
 
@@ -351,6 +402,44 @@ renormalizing the ket at each output point to suppress drift. The result has
 `kind: "evolution"` with `time_points` and `states` (an array of kets, one per
 time point); it is not interchangeable with a matrix or spectrum operand.
 
+### Compiler carrier/frame lowering (`suquc --drive`/`--gate`)
+
+IR v1 has no carrier, frequency, or frame field: `drive_samples` are sampled
+complex coefficients of the `drive_operators`/`drive_operands`, linearly
+interpolated between time points. The `suquc --drive` and `--gate` input specs
+add `carrier_ghz` (cyclic GHz, default `0` = baseband), `phase` (radians,
+default `0`), and `frame` (`"lab"` default, or `"rotating"`). How they are
+lowered to this IR:
+
+- **Lab frame.** The compiler samples
+  `Re[z(t) * exp(i*(2*pi*carrier_ghz*t + phase))]` on the waveform grid and
+  emits one real `drive_samples` series on the charge operator. This is exact
+  for the sampled-table IR, but a linear interpolant of the carrier requires
+  at least **20 samples per carrier period**; the compiler rejects a coarser
+  `sample_dt` and suggests the required `sample_dt` or `frame "rotating"`.
+  Omitting the new fields reproduces the legacy complex baseband samples
+  byte-for-byte.
+- **Rotating frame.** The compiler emits the eigenbasis dataflow
+  (`diagonalize_operand`, `eigenvalues`, `eigenvectors`, `adjoint`, `band`,
+  `matmul`) to form `diag(E) - omega*K` (with `omega = 2*pi*carrier_ghz` and
+  `K = 0..nlevel-1` in the single-mode eigenbasis), transforms the charge
+  operator as `V^dag Q V`, keeps the nearest-level band (`band` offset `+1`
+  and its adjoint), and emits a Hermitian `X/Y` quadrature pair driven by
+  `0.5 * (I cos(phase) - D sin(phase))` and
+  `-0.5 * (I sin(phase) + D cos(phase))` for a complex envelope `I + i D`.
+  `phase` is therefore the virtual-Z rotation of the drive axis; the `0.5`
+  is the rotating-wave factor. The program starts in the rotating-frame
+  `|0>` and transforms the observable with the same eigenbasis. This is an
+  RWA program: the neglected counter-rotating terms are
+  `O(Omega / omega)`, while the lab frame above is exact. `frame "rotating"`
+  requires a positive `carrier_ghz`. `--gate` rejects DRAG quadrature
+  (`drag_coeff != 0`) in the rotating frame because its drive series is real.
+
+For both frames `phase` shifts the RF phase/virtual-Z axis; in the lab frame
+it is the carrier phase, and in the rotating frame it rotates the quadrature
+coefficients of the envelope. Flux/baseband pulses with no carrier use the
+lab sampled table directly and pay no carrier sampling cost.
+
 **Open-system (Lindblad) evolution.** When `collapse_operators` (literal
 matrices) and/or `collapse_operands` (references to earlier matrices) are
 present, the engine integrates the Lindblad master equation
@@ -359,6 +448,52 @@ from `rho0 = |psi0><psi0|` (the `initial_state` ket) with the same RK4 scheme,
 projecting to Hermitian unit-trace density matrices each step. The result has
 `kind: "density_evolution"` with `time_points` and `densities` (one complex
 density matrix, as a matrix of scalars, per time point).
+
+### `gate_fidelity`
+
+```json
+{
+  "op": "gate_fidelity", "index": 9,
+  "static_hamiltonian_operand": 0,
+  "drive_operand": 1,
+  "drive_samples": [0.0, 0.0],
+  "time_points": [0, 10],
+  "basis": [[1, 0], [0, 1]],
+  "target_unitary": [[1, 0], [0, 1]],
+  "phase_shift_rad": 0.0
+}
+```
+
+Evolves the two computational basis kets under the static Hamiltonian and
+drive and projects onto the 2-dimensional basis to report a `gate_metrics`
+result (`process_fidelity`, `average_gate_fidelity`, `unitarity_error`,
+`average_leakage`, `survival_probability`, leakage terms). `drive_samples` is
+a flat list with one coefficient per time point. `basis` holds two literal
+complex 2-dimensional kets; `basis_operands` is an optional list of exactly two
+references to earlier `vector` values instead, and the two forms are mutually
+exclusive. `phase_shift_rad` is an explicit diagonal phase shift in radians
+applied to the projected block: after evolving the two basis kets and
+projecting onto the 2-dimensional basis, the engine multiplies `raw[0][0]` and
+`raw[1][1]` by `exp(i*phase_shift_rad)` before computing the metrics. The
+engine has no frame or frequency interpretation; the compiler computes this
+field.
+
+`--gate` frame conventions:
+
+- `frame: "lab"` (the default): `target_unitary` and the basis kets are in the
+  static truncated basis of the emitted Hamiltonian, and the compiler sets
+  `phase_shift_rad` to 0.
+- `frame: "rotating"` with a positive `carrier_ghz`: the compiler shifts the
+  static Hamiltonian to `H0 - omega*K` in its eigenbasis, transforms the drive
+  into the nearest-level quadrature band and transforms the basis kets with
+  the eigenbasis; `phase_shift_rad` is 0. `target_unitary` is the target
+  expressed in the same computational basis (the two basis kets) evaluated in
+  the rotating frame.
+- legacy baseband `frame: "rotating"` (zero `carrier_ghz`): no rotating-frame
+  program is built; the compiler sets
+  `phase_shift_rad = 2*pi*f01_ghz*duration`, reproducing the historical
+  free-precession diagonal correction. `f01_ghz` is a `--gate` input field,
+  not an IR field.
 
 ### `expectation`
 

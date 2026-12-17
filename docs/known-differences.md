@@ -194,14 +194,36 @@ automatically.
    scaffolding.
 6. **Reporting surface.** Suqu emits structured JSON; pysuqu returns rich Python
    result objects and matplotlib figures.
-7. **`--drive`/`--gate` apply a baseband envelope, with no RF carrier.** The
-   sampled waveform from `examples/drive.json`/`gate.json` modulates the charge
-   operator directly; there is no `cos(2π f₀₁ t)` factor and `initial_state` is
-   the ground state. On a 4.76 GHz transmon a baseband pulse is far off
-   resonance, so `--gate` reports near-zero fidelity against an X target (the
-   fidelity/leakage *machinery* is correct — an ideal 2-level drive gives
-   exactly 1.0 in the tests, and the values match an independent SciPy
-   simulation of the same baseband drive). For a genuine resonant π-pulse,
-   supply the carrier yourself in `evolve.drive_samples` (a `cos(2π f₀₁ t)`
-   envelope gave 99.99 % inversion in a verified example); adding a
-   `carrier_ghz` field to the drive spec is the natural next step.
+7. **`--drive`/`--gate` carrier and frame choice.** The drive spec now accepts
+   `carrier_ghz` (cyclic GHz, default `0` = baseband), `phase` (radians,
+   default `0`), and `frame` (`"lab"` default, or `"rotating"`). Omitting them
+   preserves the legacy baseband program byte-for-byte.
+   - **Lab frame** samples the real RF carrier
+     `Re[z(t) * exp(i*(2*pi*f*t + phase))]` into `evolve.drive_samples` on the
+     charge operator. It is exact for the sampled-table IR, but the compiler
+     requires at least **20 samples per carrier period** and rejects a coarser
+     `sample_dt`; at 4.93 GHz this is about 10.1 ps per point (1973 points for
+     a 20 ns pulse). Lab is the ground truth and is cheap for single-qubit
+     pulses (84 ms wall for a 20 ns Rabi), but becomes expensive when a dense
+     Hilbert space is integrated at that grid: measured 7.3 s for a
+     two-qubit D=36 4-ket unitary and 169 s for a dense D=243 4-ket 2 ns
+     pulse (~28 min at 20 ns, ~35x the rotating frame; see
+     `benchmark/results/carrier-frame-cost-2026-12-16/`).
+   - **Rotating frame** emits the RWA eigenbasis program through the IR
+     dataflow ops: static Hamiltonian `diag(E) - omega*K`, transformed drive
+     operator projected to the nearest-level band, Hermitian quadrature pair
+     with the `1/2` rotating-wave factor, and `phase` as the virtual-Z drive
+     axis rotation (the compiler's quadrature mixing convention; see
+     `docs/ir-schema.md`). It is an approximation: counter-rotating terms are
+     dropped with relative error `O(Omega/omega)` (validated against exact
+     lab-frame SciPy integration in `tests/fixtures/p87_carrier_validation.json`).
+     It needs a positive `carrier_ghz`; `--gate` rejects DRAG quadrature in
+     this frame because its drive series is real. The rotating frame is fast
+     (~9.6x at D=36 and ~35x at dense D=243 in the recorded benchmark) and is
+     the intended default for multi-qubit QCIS-style work, while lab remains
+     the explicit exact/validation choice.
+   - An ideal 2-level drive still gives fidelity 1.0 in the tests; the legacy
+     baseband `--gate` `frame="rotating"` path is retained only as the
+     historical `phase_shift_rad = 2*pi*f01_ghz*duration` correction, not as a
+     carrier frame. Pulse scheduling (`PulseEvent`/`ChannelSchedule`) and
+     charge-basis Hamiltonians remain unimplemented.

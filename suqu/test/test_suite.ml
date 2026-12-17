@@ -376,6 +376,7 @@ let test_ir_evolve_samples_roundtrip _ =
               drive_samples = [ [ real 0.0; complex 0.5 0.25 ] ];
               time_points = [| 0.0; 10.0 |];
               initial_state = Some [| real 1.0 |];
+              initial_state_operand = None;
               collapse_operators = [ [| [| real 0.0; real 1.0 |]; [| real 0.0; real 0.0 |] |] ];
               collapse_operands = [];
             };
@@ -417,6 +418,78 @@ let test_ir_rejects_invalid_contract _ =
   (match Ir.to_string duplicate_labels with
    | _ -> assert_failure "duplicate result labels must be rejected"
    | exception Ir.Parse_error _ -> ())
+
+let test_ir_frame_operations_roundtrip _ =
+  let open Ir in
+  let matrix = [| [| complex 1.0 0.0; complex 0.5 0.5 |]; [| complex 0.5 (-0.5); complex 2.0 0.0 |] |] in
+  let ket = [| real 1.0; complex 0.0 0.0 |] in
+  let program =
+    {
+      ops =
+        [
+          Diagonalize { matrix };
+          Eigenvectors { spectrum = 0 };
+          Eigenvalues { spectrum = 0 };
+          Adjoint { operand = 1 };
+          Band { operand = 1; offset = 1 };
+          ApplyMatrix { operator = 3; vector = ket };
+          Evolve
+            {
+              static_hamiltonian = Some matrix;
+              static_hamiltonian_operand = None;
+              drive_operators = [];
+              drive_operands = [];
+              drive_samples = [];
+              time_points = [| 0.0; 1.0 |];
+              initial_state = None;
+              initial_state_operand = Some 5;
+              collapse_operators = [];
+              collapse_operands = [];
+            };
+          GateFidelity
+            {
+              static_hamiltonian_operand = 0;
+              drive_operand = 1;
+              drive_samples = [ real 0.0; real 0.0 ];
+              time_points = [| 0.0; 1.0 |];
+              basis = [||];
+              basis_operands = [ 5; 5 ];
+              target_unitary = matrix;
+              phase_shift_rad = 0.0;
+            };
+          StoreResult { label = "ket"; operand = 5 };
+        ];
+    }
+  in
+  assert_equal program (Ir.of_string (Ir.to_string program));
+  let expect_parse_error json =
+    match Ir.of_string json with
+    | _ -> assert_failure ("expected IR parse error for " ^ json)
+    | exception Ir.Parse_error _ -> ()
+  in
+  expect_parse_error
+    "{\"version\":1,\"operations\":[{\"op\":\"apply_matrix\",\"index\":0,\
+     \"operator\":0,\"vector\":[1]}]}";
+  expect_parse_error
+    "{\"version\":1,\"operations\":[{\"op\":\"literal_matrix\",\"index\":0,\"matrix\":[[1]]},\
+     {\"op\":\"apply_matrix\",\"index\":1,\"operator\":0,\"vector\":[1]},\
+     {\"op\":\"evolve\",\"index\":2,\"static_hamiltonian\":[[1]],\"drive_operators\":[],\
+     \"drive_samples\":[],\"time_points\":[0,1],\"initial_state\":[1],\
+     \"initial_state_operand\":1}]}";
+  expect_parse_error
+    "{\"version\":1,\"operations\":[{\"op\":\"literal_matrix\",\"index\":0,\"matrix\":[[0,0],[0,0]]},\
+     {\"op\":\"literal_matrix\",\"index\":1,\"matrix\":[[0,1],[1,0]]},\
+     {\"op\":\"gate_fidelity\",\"index\":2,\"static_hamiltonian_operand\":0,\
+     \"drive_operand\":1,\"drive_samples\":[[0,0]],\"time_points\":[0,1],\
+     \"basis\":[[1,0],[0,1]],\"basis_operands\":[0,0],\
+     \"target_unitary\":[[1,0],[0,1]],\"phase_shift_rad\":0}]}";
+  expect_parse_error
+    "{\"version\":1,\"operations\":[{\"op\":\"literal_matrix\",\"index\":0,\"matrix\":[[0,0],[0,0]]},\
+     {\"op\":\"literal_matrix\",\"index\":1,\"matrix\":[[0,1],[1,0]]},\
+     {\"op\":\"gate_fidelity\",\"index\":2,\"static_hamiltonian_operand\":0,\
+     \"drive_operand\":1,\"drive_samples\":[[0,0]],\"time_points\":[0,1],\
+     \"basis\":[],\"basis_operands\":[0],\
+     \"target_unitary\":[[1,0],[0,1]],\"phase_shift_rad\":0}]}"
 
 let test_backend_capabilities _ =
   let open Backend_capabilities in
@@ -589,6 +662,321 @@ let test_grid_compiler_expansion_and_chunking _ =
   in
   assert_equal 2 evolve_count
 
+let carrier_test_spec : Ast.circuit_spec =
+  {
+    structure_index = [1];
+    capacitance = [| [| 80e-15 |] |];
+    inductance = [| [| 1e20 |] |];
+    resistance = [| [| 10000.0 |] |];
+    flux = [| [| 0.125 |] |];
+    trunc_ener_level = [3];
+    junc_ratio = [| [| 1.2 |] |];
+  }
+
+let expect_input_error thunk =
+  match thunk () with
+  | _ -> assert_failure "expected Frontend.Input_error"
+  | exception Frontend.Input_error _ -> ()
+
+let carrier_drive_json extra =
+  `Assoc
+    ([
+       ("duration", `Float 1.0);
+       ("sample_dt", `Float 0.01);
+       ("shape", `String "square");
+       ("peak_amp", `Float 0.4);
+     ]
+    @ extra)
+
+type evolve_info = {
+  static_operand : int option;
+  drive_operands : int list;
+  drive_samples : Ir.scalar list list;
+  initial_state : Ir.vector option;
+  initial_state_operand : int option;
+}
+
+type gate_info = {
+  phase_shift_rad : float;
+  basis : Ir.vector array;
+  basis_operands : int list;
+  drive_operand : int;
+  drive_samples : Ir.scalar list;
+}
+
+let find_evolve program =
+  List.find_map
+    (function
+      | Ir.Evolve evolve ->
+          Some
+            {
+              static_operand = evolve.static_hamiltonian_operand;
+              drive_operands = evolve.drive_operands;
+              drive_samples = evolve.drive_samples;
+              initial_state = evolve.initial_state;
+              initial_state_operand = evolve.initial_state_operand;
+            }
+      | _ -> None)
+    program.Ir.ops
+  |> Option.get
+
+let find_gate program =
+  List.find_map
+    (function
+      | Ir.GateFidelity gate ->
+          Some
+            {
+              phase_shift_rad = gate.phase_shift_rad;
+              basis = gate.basis;
+              basis_operands = gate.basis_operands;
+              drive_operand = gate.drive_operand;
+              drive_samples = gate.drive_samples;
+            }
+      | _ -> None)
+    program.Ir.ops
+  |> Option.get
+
+let op_at program index = List.nth program.Ir.ops index
+
+let assert_scalar_close ~eps expected actual =
+  assert_float_equal ~eps expected.Ir.re actual.Ir.re;
+  assert_float_equal ~eps expected.Ir.im actual.Ir.im
+
+let test_carrier_frame_validation_and_baseband _ =
+  let base = carrier_drive_json [] in
+  let default_program = Frontend.compile_drive_json carrier_test_spec base in
+  let explicit_program =
+    Frontend.compile_drive_json carrier_test_spec
+      (carrier_drive_json
+         [ ("carrier_ghz", `Float 0.0); ("phase", `Float 0.0); ("frame", `String "lab") ])
+  in
+  assert_equal (Ir.to_string default_program) (Ir.to_string explicit_program)
+    ~msg:"explicit lab/zero defaults must match omitted carrier fields byte-for-byte";
+  let legacy = find_evolve default_program in
+  assert_equal 1 (List.length legacy.drive_operands);
+  assert_equal 1 (List.length legacy.drive_samples);
+  let legacy_row = List.nth legacy.drive_samples 0 in
+  assert_equal 101 (List.length legacy_row);
+  assert_scalar_close ~eps:1e-14 (Ir.complex 0.4 0.0) (List.nth legacy_row 0);
+  assert_equal None legacy.initial_state;
+  expect_input_error (fun () ->
+      ignore
+        (Frontend.compile_drive_json carrier_test_spec
+           (carrier_drive_json [ ("carrier_ghz", `Float (-1.0)) ])));
+  expect_input_error (fun () ->
+      ignore
+        (Frontend.compile_drive_json carrier_test_spec
+           (carrier_drive_json [ ("frame", `String "other") ])));
+  expect_input_error (fun () ->
+      ignore
+        (Frontend.compile_drive_json carrier_test_spec
+           (carrier_drive_json [ ("frame", `String "rotating"); ("carrier_ghz", `Float 0.0) ])));
+  expect_input_error (fun () ->
+      ignore
+        (Frontend.compile_drive_json carrier_test_spec
+           (carrier_drive_json [ ("carrier_ghz", `Float 10.0); ("frame", `String "lab") ])))
+
+let test_carrier_lab_and_rotating_programs _ =
+  let omega = 2.0 *. Float.pi *. 1.0 in
+  let phi = 0.3 in
+  let lab =
+    Frontend.compile_drive_json carrier_test_spec
+      (carrier_drive_json
+         [ ("carrier_ghz", `Float 1.0); ("phase", `Float phi); ("frame", `String "lab") ])
+  in
+  let lab_evolve = find_evolve lab in
+  assert_equal 1 (List.length lab_evolve.drive_operands);
+  let lab_row = List.nth lab_evolve.drive_samples 0 in
+  assert_equal 101 (List.length lab_row);
+  List.iteri
+    (fun i sample ->
+      let t = float_of_int i *. 0.01 in
+      let expected = 0.4 *. Float.cos (omega *. t +. phi) in
+      assert_float_equal ~eps:1e-12 expected sample.Ir.re;
+      assert_float_equal ~eps:1e-12 0.0 sample.Ir.im)
+    lab_row;
+  let rotating =
+    Frontend.compile_drive_json carrier_test_spec
+      (carrier_drive_json
+         [ ("carrier_ghz", `Float 1.0); ("phase", `Float phi); ("frame", `String "rotating") ])
+  in
+  let rotating_evolve = find_evolve rotating in
+  assert_equal 2 (List.length rotating_evolve.drive_operands);
+  assert_equal 2 (List.length rotating_evolve.drive_samples);
+  let x_row = List.nth rotating_evolve.drive_samples 0 in
+  let y_row = List.nth rotating_evolve.drive_samples 1 in
+  assert_equal 101 (List.length x_row);
+  assert_equal 101 (List.length y_row);
+  List.iter
+    (fun sample ->
+      assert_float_equal ~eps:1e-12 (0.2 *. Float.cos phi) sample.Ir.re;
+      assert_float_equal ~eps:1e-12 0.0 sample.Ir.im)
+    x_row;
+  List.iter
+    (fun sample ->
+      assert_float_equal ~eps:1e-12 (-.0.2 *. Float.sin phi) sample.Ir.re;
+      assert_float_equal ~eps:1e-12 0.0 sample.Ir.im)
+    y_row;
+  let expected_initial = Array.init 3 (fun i -> Ir.real (if i = 0 then 1.0 else 0.0)) in
+  assert_equal (Some expected_initial) rotating_evolve.initial_state;
+  assert_equal None rotating_evolve.initial_state_operand;
+  assert_bool "rotating static Hamiltonian is an emitted operand"
+    (match rotating_evolve.static_operand with Some _ -> true | None -> false);
+  assert_bool "rotating program uses diagonalize_operand"
+    (List.exists (function Ir.DiagonalizeOperand _ -> true | _ -> false) rotating.Ir.ops);
+  assert_bool "rotating program uses eigenvalues"
+    (List.exists (function Ir.Eigenvalues _ -> true | _ -> false) rotating.Ir.ops);
+  assert_bool "rotating program uses eigenvectors"
+    (List.exists (function Ir.Eigenvectors _ -> true | _ -> false) rotating.Ir.ops);
+  assert_bool "rotating program bands the transformed charge to +1"
+    (List.exists
+       (function Ir.Band { offset = 1; _ } -> true | _ -> false)
+       rotating.Ir.ops);
+  let expected_operator =
+    List.find_map (function Ir.Expectation { operator; _ } -> Some operator | _ -> None)
+      rotating.Ir.ops
+    |> Option.get
+  in
+  assert_bool "rotating observable is transformed, not the raw number operator"
+    (match op_at rotating expected_operator with Ir.Matmul _ -> true | _ -> false)
+
+let test_carrier_rotating_drag _ =
+  let duration = 2.0 in
+  let dt = 0.01 in
+  let peak = 0.7 in
+  let drag = 0.5 in
+  let phi = 0.7 in
+  let json =
+    `Assoc
+      [
+        ("duration", `Float duration);
+        ("sample_dt", `Float dt);
+        ("shape", `String "cosine");
+        ("peak_amp", `Float peak);
+        ("drag_coeff", `Float drag);
+        ("carrier_ghz", `Float 1.0);
+        ("phase", `Float phi);
+        ("frame", `String "rotating");
+      ]
+  in
+  let envelope : Waveform.envelope =
+    {
+      shape = Waveform.Cosine;
+      duration;
+      peak_amp = peak;
+      sigma = None;
+      drag_coeff = drag;
+      anharmonicity = -0.25;
+    }
+  in
+  let time_points = Array.init 201 (fun i -> float_of_int i *. dt) in
+  let baseband = Waveform.samples envelope time_points in
+  let program = Frontend.compile_drive_json carrier_test_spec json in
+  let evolve = find_evolve program in
+  let x_row = List.nth evolve.drive_samples 0 in
+  let y_row = List.nth evolve.drive_samples 1 in
+  List.iteri
+    (fun i (_, z) ->
+      let expected_x = 0.5 *. (z.Ir.re *. Float.cos phi -. z.Ir.im *. Float.sin phi) in
+      let expected_y = -0.5 *. (z.Ir.re *. Float.sin phi +. z.Ir.im *. Float.cos phi) in
+      let x = List.nth x_row i in
+      let y = List.nth y_row i in
+      assert_float_equal ~eps:1e-12 expected_x x.Ir.re;
+      assert_float_equal ~eps:1e-12 0.0 x.Ir.im;
+      assert_float_equal ~eps:1e-12 expected_y y.Ir.re;
+      assert_float_equal ~eps:1e-12 0.0 y.Ir.im)
+    (List.combine (Array.to_list time_points) (Array.to_list baseband))
+
+let test_carrier_gate_programs _ =
+  let gate_fields extra =
+    carrier_drive_json
+      ([
+         ("f01_ghz", `Float 4.7);
+         ("target_unitary", `List [ `List [ `Int 0; `Int 1 ]; `List [ `Int 1; `Int 0 ] ]);
+         ("basis",
+          `List
+            [
+              `List [ `Int 1; `Int 0; `Int 0 ];
+              `List [ `Int 0; `Int 1; `Int 0 ];
+            ]);
+       ]
+      @ extra)
+  in
+  let legacy =
+    Frontend.compile_gate_json carrier_test_spec
+      (gate_fields [ ("frame", `String "rotating") ])
+  in
+  let legacy_gate = find_gate legacy in
+  assert_float_equal ~eps:1e-12 (2.0 *. Float.pi *. 4.7) legacy_gate.phase_shift_rad;
+  assert_equal 2 (Array.length legacy_gate.basis);
+  assert_equal [] legacy_gate.basis_operands;
+  assert_bool "legacy baseband gate emits no diagonalize_operand"
+    (not (List.exists (function Ir.DiagonalizeOperand _ -> true | _ -> false) legacy.Ir.ops));
+  expect_input_error (fun () ->
+      ignore
+        (Frontend.compile_gate_json carrier_test_spec
+           (gate_fields
+              [ ("frame", `String "rotating"); ("phase", `Float 0.2); ("carrier_ghz", `Float 0.0) ])));
+  let lab =
+    Frontend.compile_gate_json carrier_test_spec
+      (gate_fields [ ("frame", `String "lab"); ("carrier_ghz", `Float 1.0); ("phase", `Float 0.2) ])
+  in
+  let lab_gate = find_gate lab in
+  assert_float_equal ~eps:1e-12 0.0 lab_gate.phase_shift_rad;
+  assert_equal 2 (Array.length lab_gate.basis);
+  assert_equal [] lab_gate.basis_operands;
+  assert_bool "lab gate drives the charge operator"
+    (match op_at lab (lab_gate.drive_operand) with
+     | Ir.BuildOperator { kind = Ir.Charge; _ } -> true
+     | _ -> false);
+  let lab_row = lab_gate.drive_samples in
+  List.iteri
+    (fun i sample ->
+      let t = float_of_int i *. 0.01 in
+      assert_float_equal ~eps:1e-12 (0.4 *. Float.cos (2.0 *. Float.pi *. t +. 0.2)) sample.Ir.re;
+      assert_float_equal ~eps:1e-12 0.0 sample.Ir.im)
+    lab_row;
+  let rotating =
+    Frontend.compile_gate_json carrier_test_spec
+      (gate_fields
+         [ ("frame", `String "rotating"); ("carrier_ghz", `Float 1.0); ("phase", `Float 0.4) ])
+  in
+  let rotating_gate = find_gate rotating in
+  assert_float_equal ~eps:1e-12 0.0 rotating_gate.phase_shift_rad;
+  assert_equal 0 (Array.length rotating_gate.basis);
+  assert_equal 2 (List.length rotating_gate.basis_operands);
+  assert_bool "rotating gate drive operator is a quadrature combination"
+    (match op_at rotating rotating_gate.drive_operand with
+     | Ir.Add _ -> true
+     | _ -> false);
+  List.iter
+    (fun index ->
+      match op_at rotating index with
+      | Ir.ApplyMatrix _ -> ()
+      | _ -> assert_failure "gate basis operand must be an apply_matrix op")
+    rotating_gate.basis_operands;
+  List.iter
+    (fun sample ->
+      assert_float_equal ~eps:1e-12 0.2 sample.Ir.re;
+      assert_float_equal ~eps:1e-12 0.0 sample.Ir.im)
+    rotating_gate.drive_samples;
+  expect_input_error (fun () ->
+      ignore
+        (Frontend.compile_gate_json carrier_test_spec
+           (`Assoc
+              [
+                ("duration", `Float 1.0);
+                ("sample_dt", `Float 0.01);
+                ("shape", `String "cosine");
+                ("peak_amp", `Float 0.4);
+                ("drag_coeff", `Float 0.5);
+                ("f01_ghz", `Float 4.7);
+                ("carrier_ghz", `Float 1.0);
+                ("frame", `String "rotating");
+                ("target_unitary", `List [ `List [ `Int 0; `Int 1 ]; `List [ `Int 1; `Int 0 ] ]);
+                ("basis", `List [ `List [ `Int 1; `Int 0; `Int 0 ]; `List [ `Int 0; `Int 1; `Int 0 ] ]);
+              ])))
+
 let suite =
   "suqu test suite"
   >::: [
@@ -612,9 +1000,14 @@ let suite =
          "ir_legacy_real_matrix" >:: test_ir_legacy_real_matrix;
          "ir_evolve_samples_roundtrip" >:: test_ir_evolve_samples_roundtrip;
          "ir_rejects_invalid_contract" >:: test_ir_rejects_invalid_contract;
+         "ir_frame_operations_roundtrip" >:: test_ir_frame_operations_roundtrip;
          "backend_capabilities" >:: test_backend_capabilities;
          "fuse_cse_and_labels" >:: test_fuse_cse_and_labels;
          "grid_compiler_expansion_and_chunking" >:: test_grid_compiler_expansion_and_chunking;
+         "carrier_frame_validation_and_baseband" >:: test_carrier_frame_validation_and_baseband;
+         "carrier_lab_and_rotating_programs" >:: test_carrier_lab_and_rotating_programs;
+         "carrier_rotating_drag" >:: test_carrier_rotating_drag;
+         "carrier_gate_programs" >:: test_carrier_gate_programs;
        ]
 
 let () = run_test_tt_main suite

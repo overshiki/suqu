@@ -91,3 +91,17 @@
   (run python3 ../scripts/export_p1_fixtures.py --check --output fixtures/p1_circuit.json)))
 
 
+
+(test
+ (name test_p85_carrier)
+ (libraries suqu ounit2 yojson)
+ (deps fixtures/p85_carrier.json)
+ (action
+  (setenv SUQU_P85_CARRIER fixtures/p85_carrier.json
+    (run %{test} -runner sequential -no-cache-filename))))
+
+(rule
+ (alias fixtures)
+ (deps ../scripts/export_p85_carrier_fixtures.py fixtures/p85_carrier.json)
+ (action
+  (run python3 ../scripts/export_p85_carrier_fixtures.py --check --output fixtures/p85_carrier.json)))

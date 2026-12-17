@@ -163,6 +163,7 @@ let shift_operation offset = function
           e with
           static_hamiltonian_operand = Option.map (shift_operand offset) e.static_hamiltonian_operand;
           drive_operands = List.map (shift_operand offset) e.drive_operands;
+          initial_state_operand = Option.map (shift_operand offset) e.initial_state_operand;
           collapse_operands = List.map (shift_operand offset) e.collapse_operands;
         }
   | Ir.CouplingMetrics { spectrum; hamiltonian; nlevel; mode_labels; qc_labels; qq_labels } ->
@@ -176,7 +177,7 @@ let shift_operation offset = function
           qq_labels;
         }
   | Ir.DiagonalizeOperand { matrix } -> Ir.DiagonalizeOperand { matrix = shift_operand offset matrix }
-  | Ir.GateFidelity { static_hamiltonian_operand; drive_operand; drive_samples; time_points; basis; target_unitary; f01_ghz; frame } ->
+  | Ir.GateFidelity { static_hamiltonian_operand; drive_operand; drive_samples; time_points; basis; basis_operands; target_unitary; phase_shift_rad } ->
       Ir.GateFidelity
         {
           static_hamiltonian_operand = shift_operand offset static_hamiltonian_operand;
@@ -184,9 +185,9 @@ let shift_operation offset = function
           drive_samples;
           time_points;
           basis;
+          basis_operands = List.map (shift_operand offset) basis_operands;
           target_unitary;
-          f01_ghz;
-          frame;
+          phase_shift_rad;
         }
   | Ir.KroneckerProduct { operands } ->
       Ir.KroneckerProduct { operands = List.map (shift_operand offset) operands }
@@ -196,6 +197,13 @@ let shift_operation offset = function
   | Ir.Truncate { operand; old_nlevel; new_nlevel } ->
       Ir.Truncate { operand = shift_operand offset operand; old_nlevel; new_nlevel }
   | Ir.AnalyzeSpectrum { spectrum } -> Ir.AnalyzeSpectrum { spectrum = shift_operand offset spectrum }
+  | Ir.Eigenvectors { spectrum } -> Ir.Eigenvectors { spectrum = shift_operand offset spectrum }
+  | Ir.Eigenvalues { spectrum } -> Ir.Eigenvalues { spectrum = shift_operand offset spectrum }
+  | Ir.Adjoint { operand } -> Ir.Adjoint { operand = shift_operand offset operand }
+  | Ir.Band { operand; offset = band_offset } ->
+      Ir.Band { operand = shift_operand offset operand; offset = band_offset }
+  | Ir.ApplyMatrix { operator; vector } ->
+      Ir.ApplyMatrix { operator = shift_operand offset operator; vector }
   | Ir.Expectation { state; operator } ->
       Ir.Expectation { state = shift_operand offset state; operator = shift_operand offset operator }
   | Ir.StoreResult { label; operand } ->

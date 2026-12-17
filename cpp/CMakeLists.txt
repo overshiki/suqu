@@ -194,6 +194,13 @@ if(BUILD_TESTING)
       )
       set_tests_properties(driven_evolution_loop PROPERTIES TIMEOUT 120)
       add_test(
+        NAME carrier_validation
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_carrier_validation.py
+                ${SUQU_COMPILER_EXECUTABLE} $<TARGET_FILE:suqu_engine>
+                ${CMAKE_CURRENT_SOURCE_DIR}/../tests/fixtures/p87_carrier_validation.json
+      )
+      set_tests_properties(carrier_validation PROPERTIES TIMEOUT 240)
+      add_test(
         NAME multi_qubit_coupler_flux_sweep
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_multi_flux_sweep.py
                 ${SUQU_COMPILER_EXECUTABLE} $<TARGET_FILE:suqu_engine>

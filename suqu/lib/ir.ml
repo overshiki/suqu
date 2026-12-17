@@ -39,6 +39,11 @@ type op =
       old_nlevel : int list;
       new_nlevel : int list;
     }
+  | Eigenvectors of { spectrum : int }
+  | Eigenvalues of { spectrum : int }
+  | Adjoint of { operand : int }
+  | Band of { operand : int; offset : int }
+  | ApplyMatrix of { operator : int; vector : vector }
   | Evolve of {
       static_hamiltonian : matrix option;
       static_hamiltonian_operand : int option;
@@ -47,6 +52,7 @@ type op =
       drive_samples : scalar list list;
       time_points : float array;
       initial_state : vector option;
+      initial_state_operand : int option;
       collapse_operators : matrix list;
       collapse_operands : int list;
     }
@@ -69,9 +75,9 @@ type op =
       drive_samples : scalar list;
       time_points : float array;
       basis : vector array;
+      basis_operands : int list;
       target_unitary : matrix;
-      f01_ghz : float;
-      frame : string;
+      phase_shift_rad : float;
     }
   | StoreResult of { label : string; operand : int }
 
@@ -233,7 +239,23 @@ let op_to_json idx op =
       :: ("old_nlevel", int_list_to_json old_nlevel)
       :: ("new_nlevel", int_list_to_json new_nlevel)
       :: base
-  | Evolve { static_hamiltonian; static_hamiltonian_operand; drive_operators; drive_operands; drive_samples; time_points; initial_state; collapse_operators; collapse_operands } ->
+  | Eigenvectors { spectrum } ->
+      ("op", `String "eigenvectors") :: ("spectrum", `Int spectrum) :: base
+  | Eigenvalues { spectrum } ->
+      ("op", `String "eigenvalues") :: ("spectrum", `Int spectrum) :: base
+  | Adjoint { operand } ->
+      ("op", `String "adjoint") :: ("operand", `Int operand) :: base
+  | Band { operand; offset } ->
+      ("op", `String "band")
+      :: ("operand", `Int operand)
+      :: ("offset", `Int offset)
+      :: base
+  | ApplyMatrix { operator; vector } ->
+      ("op", `String "apply_matrix")
+      :: ("operator", `Int operator)
+      :: ("vector", vector_to_json vector)
+      :: base
+  | Evolve { static_hamiltonian; static_hamiltonian_operand; drive_operators; drive_operands; drive_samples; time_points; initial_state; initial_state_operand; collapse_operators; collapse_operands } ->
       ("op", `String "evolve")
       :: ("static_hamiltonian", optional_matrix_to_json static_hamiltonian)
       :: ("static_hamiltonian_operand",
@@ -243,6 +265,8 @@ let op_to_json idx op =
       :: ("drive_samples", samples_to_json drive_samples)
       :: ("time_points", float_array_to_json time_points)
       :: ("initial_state", optional_vector_to_json initial_state)
+      :: ("initial_state_operand",
+          (match initial_state_operand with Some i -> `Int i | None -> `Null))
       :: ("collapse_operators", `List (List.map matrix_to_json collapse_operators))
       :: ("collapse_operands", `List (List.map (fun i -> `Int i) collapse_operands))
       :: base
@@ -263,16 +287,16 @@ let op_to_json idx op =
       :: ("state", `Int state)
       :: ("operator", `Int operator)
       :: base
-  | GateFidelity { static_hamiltonian_operand; drive_operand; drive_samples; time_points; basis; target_unitary; f01_ghz; frame } ->
+  | GateFidelity { static_hamiltonian_operand; drive_operand; drive_samples; time_points; basis; basis_operands; target_unitary; phase_shift_rad } ->
       ("op", `String "gate_fidelity")
       :: ("static_hamiltonian_operand", `Int static_hamiltonian_operand)
       :: ("drive_operand", `Int drive_operand)
       :: ("drive_samples", `List (List.map scalar_to_json drive_samples))
       :: ("time_points", float_array_to_json time_points)
       :: ("basis", `List (Array.to_list (Array.map vector_to_json basis)))
+      :: ("basis_operands", `List (List.map (fun i -> `Int i) basis_operands))
       :: ("target_unitary", matrix_to_json target_unitary)
-      :: ("f01_ghz", `Float f01_ghz)
-      :: ("frame", `String frame)
+      :: ("phase_shift_rad", `Float phase_shift_rad)
       :: base
   | StoreResult { label; operand } ->
       ("op", `String "store_result")
@@ -330,6 +354,12 @@ let op_of_json ~index assoc =
             old_nlevel = int_list_of_json (field "old_nlevel");
             new_nlevel = int_list_of_json (field "new_nlevel");
           }
+    | "eigenvectors" -> Eigenvectors { spectrum = find_int "spectrum" }
+    | "eigenvalues" -> Eigenvalues { spectrum = find_int "spectrum" }
+    | "adjoint" -> Adjoint { operand = find_int "operand" }
+    | "band" -> Band { operand = find_int "operand"; offset = find_int "offset" }
+    | "apply_matrix" ->
+        ApplyMatrix { operator = find_int "operator"; vector = vector_of_json (field "vector") }
     | "evolve" ->
         let optional_operand name =
           match List.assoc_opt name assoc with
@@ -348,6 +378,7 @@ let op_of_json ~index assoc =
             drive_samples = samples_of_json (field "drive_samples");
             time_points = float_array_of_json (field "time_points");
             initial_state = optional_vector_of_json (field "initial_state");
+            initial_state_operand = optional_operand "initial_state_operand";
             collapse_operators =
               (match List.assoc_opt "collapse_operators" assoc with
                | Some (`List values) -> List.map matrix_of_json values
@@ -376,10 +407,18 @@ let op_of_json ~index assoc =
             drive_operand = find_int "drive_operand";
             drive_samples = List.map scalar_of_json (find_list "drive_samples");
             time_points = float_array_of_json (field "time_points");
-            basis = Array.of_list (List.map vector_of_json (find_list "basis"));
+            basis =
+              (match List.assoc_opt "basis" assoc with
+               | Some (`List values) -> Array.of_list (List.map vector_of_json values)
+               | Some `Null | None -> [||]
+               | Some _ -> raise_parse "missing or invalid list field \"basis\"");
+            basis_operands =
+              (match List.assoc_opt "basis_operands" assoc with
+               | Some (`List values) -> List.map (function `Int i -> i | _ -> raise_parse "basis_operands must be ints") values
+               | Some `Null | None -> []
+               | Some _ -> raise_parse "missing or invalid list field \"basis_operands\"");
             target_unitary = matrix_of_json (field "target_unitary");
-            f01_ghz = number_of_json (field "f01_ghz");
-            frame = find_string "frame";
+            phase_shift_rad = number_of_json (field "phase_shift_rad");
           }
     | "store_result" ->
         StoreResult { label = find_string "label"; operand = find_int "operand" }
@@ -439,14 +478,25 @@ let validate_op ~index = function
           if new_level > old_level then raise_parse "truncate cannot increase a mode dimension")
         old_nlevel new_nlevel;
       if new_dimension > old_dimension then raise_parse "truncate cannot increase dimension"
-  | Evolve { static_hamiltonian; static_hamiltonian_operand; drive_operators; drive_operands; drive_samples; time_points; initial_state = _; collapse_operators; collapse_operands } ->
+  | Eigenvectors { spectrum } | Eigenvalues { spectrum } -> validate_operand ~index spectrum
+  | Adjoint { operand } -> validate_operand ~index operand
+  | Band { operand; offset = _ } -> validate_operand ~index operand
+  | ApplyMatrix { operator; vector } ->
+      validate_operand ~index operator;
+      if Array.length vector = 0 then raise_parse "apply_matrix vector must not be empty"
+  | Evolve { static_hamiltonian; static_hamiltonian_operand; drive_operators; drive_operands; drive_samples; time_points; initial_state; initial_state_operand; collapse_operators; collapse_operands } ->
       let has_static = Option.is_some static_hamiltonian || Option.is_some static_hamiltonian_operand in
       if not has_static then raise_parse "evolve requires a static_hamiltonian";
+      if Option.is_some initial_state && Option.is_some initial_state_operand then
+        raise_parse "evolve cannot specify both initial_state and initial_state_operand";
       if List.length drive_operators + List.length drive_operands <> List.length drive_samples then
         raise_parse "evolve drive operator/sample counts differ";
       List.iter (validate_operand ~index) collapse_operands;
       ignore (List.length collapse_operators);
       (match static_hamiltonian_operand with
+       | Some operand -> validate_operand ~index operand
+       | None -> ());
+      (match initial_state_operand with
        | Some operand -> validate_operand ~index operand
        | None -> ());
       List.iter (validate_operand ~index) drive_operands;
@@ -470,14 +520,21 @@ let validate_op ~index = function
   | Expectation { state; operator } ->
       validate_operand ~index state;
       validate_operand ~index operator
-  | GateFidelity { static_hamiltonian_operand; drive_operand; drive_samples; time_points; basis; target_unitary; frame; _ } ->
+  | GateFidelity { static_hamiltonian_operand; drive_operand; drive_samples; time_points; basis; basis_operands; target_unitary; phase_shift_rad; _ } ->
       validate_operand ~index static_hamiltonian_operand;
       validate_operand ~index drive_operand;
-      if Array.length basis <> 2 then raise_parse "gate_fidelity requires exactly two basis kets";
+      if Array.length basis > 0 && basis_operands <> [] then
+        raise_parse "gate_fidelity cannot specify both basis and basis_operands";
+      List.iter (validate_operand ~index) basis_operands;
+      if basis_operands <> [] then (
+        if List.length basis_operands <> 2 then
+          raise_parse "gate_fidelity requires exactly two basis kets")
+      else if Array.length basis <> 2 then
+        raise_parse "gate_fidelity requires exactly two basis kets";
       if Array.length target_unitary <> 2 || Array.length target_unitary.(0) <> 2 then
         raise_parse "gate_fidelity target_unitary must be 2x2";
-      if frame <> "rotating" && frame <> "lab" then
-        raise_parse "gate_fidelity frame must be rotating or lab";
+      if Float.is_nan phase_shift_rad || Float.is_infinite phase_shift_rad then
+        raise_parse "gate_fidelity phase_shift_rad must be finite";
       if Array.length time_points < 2 then raise_parse "gate_fidelity requires at least two time points";
       if List.length drive_samples <> Array.length time_points then
         raise_parse "gate_fidelity drive_samples must match time_points length"

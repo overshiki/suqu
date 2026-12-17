@@ -27,6 +27,11 @@ let all_ops =
     "scale";
     "add";
     "truncate";
+    "eigenvectors";
+    "eigenvalues";
+    "adjoint";
+    "band";
+    "apply_matrix";
     "evolve";
     "analyze_spectrum";
     "coupling_metrics";

@@ -353,13 +353,33 @@ ParsedEvolve parse_evolve(const Json& operation, const std::vector<Value>& value
   }
 
   const Eigen::Index dimension = out.static_hamiltonian.rows();
-  if (operation["initial_state"].is_array()) {
+  const auto& fields = operation.as_object();
+  const auto state_operand_it = fields.find("initial_state_operand");
+  const bool has_state_operand =
+      state_operand_it != fields.end() && state_operand_it->second.is_number();
+  const bool has_literal_state = operation["initial_state"].is_array();
+  if (has_literal_state && has_state_operand) {
+    throw std::runtime_error("evolve cannot specify both initial_state and initial_state_operand");
+  }
+  if (has_literal_state) {
     const auto& init = operation["initial_state"].as_array();
     if (static_cast<Eigen::Index>(init.size()) != dimension) {
       throw std::runtime_error("evolve initial_state dimension must match static_hamiltonian");
     }
     out.initial_state.resize(dimension);
     for (Eigen::Index i = 0; i < dimension; ++i) out.initial_state(i) = scalar_from_json(init[i]);
+  } else if (has_state_operand) {
+    std::size_t operand = index_from_json(state_operand_it->second, "initial_state_operand");
+    if (operand >= values.size()) {
+      throw std::runtime_error("evolve initial_state_operand must refer to an earlier slot");
+    }
+    if (!std::holds_alternative<Vector>(values[operand])) {
+      throw std::runtime_error("evolve initial_state_operand requires a vector operand");
+    }
+    out.initial_state = std::get<Vector>(values[operand]);
+    if (out.initial_state.size() != dimension) {
+      throw std::runtime_error("evolve initial_state_operand dimension must match static_hamiltonian");
+    }
   } else {
     (void)validate_hermitian(out.static_hamiltonian);
     out.initial_state = Vector::Zero(dimension);
@@ -584,23 +604,50 @@ Value execute_gate_fidelity_gpu(const Json& operation, const std::vector<Value>&
   std::vector<Complex> samples(num_times);
   for (std::size_t i = 0; i < num_times; ++i) samples[i] = scalar_from_json(samples_json[i]);
 
-  const auto& basis_json = operation["basis"].as_array();
-  if (basis_json.size() != 2) throw std::runtime_error("gate_fidelity requires two basis kets");
-  std::vector<Vector> basis;
-  for (const auto& ket_json : basis_json) {
-    const auto& entries = ket_json.as_array();
-    if (static_cast<Eigen::Index>(entries.size()) != dimension) {
-      throw std::runtime_error("gate_fidelity basis ket dimension mismatch");
-    }
-    Vector ket(dimension);
-    for (Eigen::Index i = 0; i < dimension; ++i) ket(i) = scalar_from_json(entries[i]);
-    basis.push_back(ket);
+  const auto& basis_fields = operation.as_object();
+  const auto basis_it = basis_fields.find("basis");
+  const JsonArray empty_basis;
+  const JsonArray& basis_json =
+      (basis_it != basis_fields.end() && basis_it->second.is_array()) ? basis_it->second.as_array()
+                                                                     : empty_basis;
+  const auto basis_operands_it = basis_fields.find("basis_operands");
+  const bool has_basis_operands =
+      basis_operands_it != basis_fields.end() && basis_operands_it->second.is_array() &&
+      !basis_operands_it->second.as_array().empty();
+  const bool has_literal_basis = !basis_json.empty();
+  if (has_literal_basis && has_basis_operands) {
+    throw std::runtime_error("gate_fidelity cannot specify both basis and basis_operands");
   }
+  std::vector<Vector> basis;
+  if (has_basis_operands) {
+    for (const auto& operand_json : basis_operands_it->second.as_array()) {
+      std::size_t operand = index_from_json(operand_json, "basis_operands");
+      if (operand >= values.size()) {
+        throw std::runtime_error("gate_fidelity basis_operands must refer to earlier slots");
+      }
+      if (!std::holds_alternative<Vector>(values[operand])) {
+        throw std::runtime_error("gate_fidelity basis_operands requires vector operands");
+      }
+      Vector ket = std::get<Vector>(values[operand]);
+      if (ket.size() != dimension) {
+        throw std::runtime_error("gate_fidelity basis ket dimension mismatch");
+      }
+      basis.push_back(ket);
+    }
+  } else {
+    for (const auto& ket_json : basis_json) {
+      const auto& entries = ket_json.as_array();
+      if (static_cast<Eigen::Index>(entries.size()) != dimension) {
+        throw std::runtime_error("gate_fidelity basis ket dimension mismatch");
+      }
+      Vector ket(dimension);
+      for (Eigen::Index i = 0; i < dimension; ++i) ket(i) = scalar_from_json(entries[i]);
+      basis.push_back(ket);
+    }
+  }
+  if (basis.size() != 2) throw std::runtime_error("gate_fidelity requires two basis kets");
   Matrix target = matrix_from_json(operation["target_unitary"]);
-  double f01 = finite_number(operation["f01_ghz"]);
-  std::string frame = operation["frame"].as_string();
-  double duration = time_points[num_times - 1] - time_points[0];
-
+  double phase_shift_rad = finite_number(operation["phase_shift_rad"]);
   std::vector<KetCaseInput> inputs(2);
   std::vector<Vector> evolved(2);
   for (std::size_t b = 0; b < 2; ++b) {
@@ -633,9 +680,8 @@ Value execute_gate_fidelity_gpu(const Json& operation, const std::vector<Value>&
   Matrix raw(2, 2);
   for (std::size_t col = 0; col < 2; ++col)
     for (std::size_t row = 0; row < 2; ++row) raw(row, col) = basis[row].dot(evolved[col]);
-  if (frame == "rotating") {
-    const double two_pi = 6.283185307179586476925286766559;
-    Complex phase = std::exp(Complex(0.0, two_pi * f01 * duration));
+  if (phase_shift_rad != 0.0) {
+    Complex phase = std::exp(Complex(0.0, phase_shift_rad));
     raw(0, 0) *= phase;
     raw(1, 1) *= phase;
   }
@@ -737,11 +783,12 @@ bool any_operand_unready(const ProgramState& st, const Json& operation) {
   };
   if (fields.count("operand") > 0 && is_unready_index(operation["operand"])) return true;
   if (fields.count("matrix") > 0 && is_unready_index(operation["matrix"])) return true;
-  if (fields.count("static_hamiltonian_operand") > 0 &&
-      is_unready_index(operation["static_hamiltonian_operand"])) {
-    return true;
+  for (const char* single_key : {"static_hamiltonian_operand", "initial_state_operand",
+                                 "spectrum", "operator"}) {
+    if (fields.count(single_key) > 0 && is_unready_index(operation[single_key])) return true;
   }
-  for (const char* list_key : {"operands", "drive_operands", "collapse_operands"}) {
+  for (const char* list_key : {"operands", "drive_operands", "collapse_operands",
+                               "basis_operands"}) {
     if (fields.count(list_key) > 0 && operation[list_key].is_array()) {
       for (const auto& j : operation[list_key].as_array()) {
         if (is_unready_index(j)) return true;
@@ -1013,7 +1060,8 @@ std::string capabilities_json() {
      << "  \"ir_version\": 1,\n"
      << "  \"supported_ops\": [\"diagonalize\", \"diagonalize_operand\", \"literal_matrix\", "
         "\"build_operator\", \"identity\", \"kronecker_product\", \"matmul\", \"scale\", "
-        "\"add\", \"truncate\", \"evolve\", \"analyze_spectrum\", \"coupling_metrics\", "
+        "\"add\", \"truncate\", \"eigenvectors\", \"eigenvalues\", \"adjoint\", \"band\", "
+        "\"apply_matrix\", \"evolve\", \"analyze_spectrum\", \"coupling_metrics\", "
         "\"expectation\", \"gate_fidelity\", \"store_result\"],\n"
      << "  \"precision\": \"fp64\",\n"
      << "  \"max_ket_dim\": " << max_ket_dim() << ",\n"

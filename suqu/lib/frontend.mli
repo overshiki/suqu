@@ -32,6 +32,9 @@ val compile_hamiltonian_model :
 type drive_spec = {
   time_points : float array;
   drive_samples : Ir.scalar array;
+  carrier_ghz : float;
+  phase : float;
+  frame : string;
 }
 
 val parse_drive_json : Yojson.Safe.t -> drive_spec

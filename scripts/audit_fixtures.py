@@ -55,6 +55,8 @@ EXPORTERS = [
     "export_p6_lindblad_fixtures.py",
     "export_p6_noise_decoherence_fixtures.py",
     "export_p6_readout_coupling_fixtures.py",
+    "export_p85_carrier_fixtures.py",
+    "export_p87_carrier_validation_fixtures.py",
 ]
 
 
