@@ -22,6 +22,39 @@ result.plot(level=1, fit=True)
 One `run()` is **one engine call**: the whole amplitude sweep is compiled into a
 single IR program.
 
+## Compiler drive path (carrier and frame)
+
+`suquc --drive` accepts `carrier_ghz` (cyclic GHz), `phase` (radians) and
+`frame` (`"lab"` or `"rotating"`). `run_compiled_drive` emits that spec and runs
+the emitted IR, selecting the frame in one argument:
+
+```python
+drive = sx.run_compiled_drive(
+    device,
+    frame="rotating",       # or "lab"; the compiler samples the RF carrier
+    duration=20.0,
+    shape="cosine",
+    peak_amp=0.25,
+    phase=0.7,
+)
+drive.final_populations     # populated in the program's frame
+drive.program               # the IR emitted by suquc --drive
+```
+
+`carrier_ghz` defaults to the device's `f01` (add `detuning_ghz=` to shift it),
+and `sample_dt` defaults to a grid that resolves at least 20 samples per carrier
+period in the lab frame. In the lab frame the compiler samples the exact real
+carrier into one drive series and evolves the Fock-basis Hamiltonian; in the
+rotating frame it emits the RWA eigenbasis program with `-omega*K`, the
+nearest-level drive band, the `1/2` rotating-wave factor, and `phase` as the
+virtual-Z drive-axis rotation (DRAG's imaginary envelope uses the quadrature
+partner). The lab frame is exact for the sampled table but costs more time
+points; the rotating frame is the fast approximate alternative (see
+`docs/known-differences.md` §7 and `benchmark/results/carrier-frame-cost-2026-12-16/`).
+`build_drive_spec(...)` returns just the JSON spec if you only want to call
+`suquc --drive` yourself. The hand-built `Experiment` classes below use the
+same two frames for sweeps.
+
 ## Experiments
 
 | Class | Sweep | Signal you fit |

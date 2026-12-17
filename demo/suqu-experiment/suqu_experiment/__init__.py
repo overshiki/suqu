@@ -13,6 +13,7 @@ Quick start::
 from . import results, units
 from .circuit import circuit_from_terms, compiler_hamiltonian
 from .device import Device, Transmon, TwoLevel, eigen_decomposition
+from .compiled_drive import CompiledDriveResult, build_drive_spec, run_compiled_drive
 from .experiment import Echo, Experiment, Rabi, Ramsey, Spectroscopy, T1
 from .ir import Program, decode_complex
 from .results import (
@@ -93,8 +94,10 @@ import numpy as _np
 linspace = _np.linspace
 
 __all__ = [
+    "CompiledDriveResult",
     "Device",
     "eigen_decomposition",
+    "build_drive_spec",
     "circuit_from_terms",
     "compiler_hamiltonian",
     "Ramsey",
@@ -161,6 +164,7 @@ __all__ = [
     "require_plausible_ns",
     "require_2pi_ghz",
     "require_ns",
+    "run_compiled_drive",
     "results",
     "s",
     "to_2pi_ghz",

@@ -2,14 +2,14 @@
   "schema": "suqu.p5-gate-fixtures.v1",
   "provenance": {
     "reference_class": "independent_numpy_scipy",
-    "method": "Independent SciPy solve_ivp gate-fidelity algorithm (projection, frame, SU(2) unitarization, leakage)",
+    "method": "Independent SciPy solve_ivp gate-fidelity algorithm (projection, explicit diagonal phase shift, SU(2) unitarization, leakage)",
     "imports_pysuqu": false,
     "imports_qutip": false,
     "imports_qutip_test_stub": false,
     "uses_engine_output_as_reference": false,
-    "numpy_version": "2.2.6",
-    "scipy_version": "1.15.3",
-    "python_version": "3.10.12"
+    "numpy_version": "2.5.5",
+    "scipy_version": "1.18.1",
+    "python_version": "3.14.4"
   },
   "cases": [
     {
@@ -260,8 +260,7 @@
           0.0
         ]
       ],
-      "f01_ghz": 0.0,
-      "frame": "lab",
+      "phase_shift_rad": 0.0,
       "expected": {
         "raw_unitary": [
           [
@@ -1415,8 +1414,7 @@
           0.0
         ]
       ],
-      "f01_ghz": 4.701160804269898,
-      "frame": "rotating",
+      "phase_shift_rad": 590.7652898415437,
       "expected": {
         "raw_unitary": [
           [
@@ -1444,27 +1442,27 @@
           [
             {
               "re": 0.6796471678662249,
-              "im": 0.7283709338463167
+              "im": 0.7283709338463169
             },
             {
-              "re": 0.08669117512217414,
-              "im": 0.006336410277161286
+              "re": 0.08669117512217415,
+              "im": 0.006336410277161359
             }
           ],
           [
             {
-              "re": -0.08669117512217407,
-              "im": 0.006336410277161483
+              "re": -0.08669117512217413,
+              "im": 0.006336410277161379
             },
             {
-              "re": 0.6796471678662247,
-              "im": -0.7283709338463167
+              "re": 0.6796471678662248,
+              "im": -0.7283709338463169
             }
           ]
         ],
         "process_fidelity": 4.0991869942469455e-05,
-        "average_gate_fidelity": 4.057098257149293e-05,
-        "unitarity_error": 4.0150095200516416e-05,
+        "average_gate_fidelity": 4.057098257149284e-05,
+        "unitarity_error": 4.015009520051622e-05,
         "average_leakage": 4.852510376279762e-05,
         "survival_probability": 0.9999514748962373,
         "leakage0": 9.547062112069682e-05,

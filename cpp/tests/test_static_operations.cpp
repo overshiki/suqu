@@ -173,6 +173,139 @@ void test_rejections() {
       "vector or evolution state operand");
 }
 
+void test_frame_operations() {
+  const char* program_json =
+      "{\"version\":1,\"operations\":["
+      "{\"op\":\"diagonalize\",\"index\":0,\"matrix\":"
+      "[[2,{\"re\":1,\"im\":1},0],[{\"re\":1,\"im\":-1},3,0],[0,0,-1]]},"
+      "{\"op\":\"eigenvectors\",\"index\":1,\"spectrum\":0},"
+      "{\"op\":\"eigenvalues\",\"index\":2,\"spectrum\":0},"
+      "{\"op\":\"adjoint\",\"index\":3,\"operand\":1},"
+      "{\"op\":\"band\",\"index\":4,\"operand\":1,\"offset\":1},"
+      "{\"op\":\"band\",\"index\":5,\"operand\":1,\"offset\":-1},"
+      "{\"op\":\"band\",\"index\":6,\"operand\":1,\"offset\":0},"
+      "{\"op\":\"apply_matrix\",\"index\":7,\"operator\":3,\"vector\":[1,0,0]},"
+      "{\"op\":\"literal_matrix\",\"index\":8,\"matrix\":[[0,1],[1,0]]},"
+      "{\"op\":\"apply_matrix\",\"index\":9,\"operator\":8,\"vector\":[1,0]},"
+      "{\"op\":\"evolve\",\"index\":10,\"static_hamiltonian\":[[0,0],[0,1]],"
+      "\"drive_operators\":[],\"drive_samples\":[],\"time_points\":[0,1],"
+      "\"initial_state\":null,\"initial_state_operand\":9},"
+      "{\"op\":\"literal_matrix\",\"index\":11,\"matrix\":[[1,0],[0,1]]},"
+      "{\"op\":\"literal_matrix\",\"index\":12,\"matrix\":[[0,1],[1,0]]},"
+      "{\"op\":\"apply_matrix\",\"index\":13,\"operator\":11,\"vector\":[1,0]},"
+      "{\"op\":\"apply_matrix\",\"index\":14,\"operator\":11,\"vector\":[0,1]},"
+      "{\"op\":\"gate_fidelity\",\"index\":15,\"static_hamiltonian_operand\":11,"
+      "\"drive_operand\":12,\"drive_samples\":[0,0],\"time_points\":[0,1],"
+      "\"basis\":[],\"basis_operands\":[13,14],"
+      "\"target_unitary\":[[1,0],[0,1]],\"phase_shift_rad\":0.7}"
+      "]}";
+  suqu::Json program = suqu::parse_json(program_json);
+  auto values = suqu::execute_program(program);
+  const auto& spectrum = std::get<suqu::Spectrum>(values[0]);
+  const auto& vectors = std::get<suqu::Matrix>(values[1]);
+  const auto& eigenvalues = std::get<suqu::Matrix>(values[2]);
+  const auto& adjoint = std::get<suqu::Matrix>(values[3]);
+  expect_matrix_close(spectrum.eigenvectors, vectors, 1e-14, 1e-14, "eigenvectors copy");
+  suqu::Matrix hamiltonian(3, 3);
+  hamiltonian << 2.0, suqu::Complex(1.0, 1.0), 0.0,
+      suqu::Complex(1.0, -1.0), 3.0, 0.0,
+      0.0, 0.0, -1.0;
+  expect_matrix_close(suqu::Matrix::Identity(3, 3), vectors.adjoint() * vectors,
+                      1e-12, 1e-12, "eigenvectors orthonormal");
+  expect_matrix_close(hamiltonian, vectors * eigenvalues * vectors.adjoint(),
+                      1e-12, 1e-12, "eigen reconstruction");
+  suqu::Matrix diagonal = suqu::Matrix::Zero(3, 3);
+  for (Eigen::Index i = 0; i < 3; ++i) diagonal(i, i) = suqu::Complex(spectrum.eigenvalues(i), 0.0);
+  expect_matrix_close(diagonal, eigenvalues, 1e-14, 1e-14, "eigenvalues diagonal");
+  expect_matrix_close(spectrum.eigenvectors.adjoint(), adjoint, 1e-14, 1e-14, "adjoint");
+  const auto& upper = std::get<suqu::Matrix>(values[4]);
+  const auto& lower = std::get<suqu::Matrix>(values[5]);
+  const auto& on_diagonal = std::get<suqu::Matrix>(values[6]);
+  for (Eigen::Index row = 0; row < 3; ++row) {
+    for (Eigen::Index column = 0; column < 3; ++column) {
+      suqu::Complex expected_upper = column - row == 1 ? vectors(row, column) : suqu::Complex(0.0, 0.0);
+      suqu::Complex expected_lower = column - row == -1 ? vectors(row, column) : suqu::Complex(0.0, 0.0);
+      suqu::Complex expected_diagonal = column == row ? vectors(row, column) : suqu::Complex(0.0, 0.0);
+      require(std::abs(upper(row, column) - expected_upper) < 1e-14, "band +1");
+      require(std::abs(lower(row, column) - expected_lower) < 1e-14, "band -1");
+      require(std::abs(on_diagonal(row, column) - expected_diagonal) < 1e-14, "band 0");
+    }
+  }
+  const auto& applied = std::get<suqu::Vector>(values[7]);
+  expect_vector_close(suqu::Vector(vectors.adjoint().col(0)), applied, 1e-14, 1e-14,
+                      "apply_matrix");
+  const auto& evolution = std::get<suqu::Evolution>(values[10]);
+  require(evolution.states.cols() == 2, "evolve time point count");
+  suqu::Vector expected_final(2);
+  expected_final << suqu::Complex(0.0, 0.0), std::polar(1.0, -1.0);
+  expect_vector_close(expected_final, suqu::Vector(evolution.states.col(1)), 1e-9, 1e-9,
+                      "evolve initial_state_operand");
+  const auto& gate = std::get<suqu::GateMetrics>(values[15]);
+  require(std::abs(gate.average_gate_fidelity - 1.0) < 1e-12, "gate_fidelity basis_operands");
+  require(gate.average_leakage < 1e-12, "gate_fidelity basis_operands leakage");
+  suqu::Complex phase = std::polar(1.0, 0.7 - 1.0);
+  require(std::abs(gate.raw_unitary(0, 0) - phase) < 1e-9, "gate_fidelity phase_shift diagonal");
+  require(std::abs(gate.raw_unitary(1, 1) - phase) < 1e-9, "gate_fidelity phase_shift diagonal");
+  require(std::abs(gate.raw_unitary(0, 1)) < 1e-9, "gate_fidelity phase_shift off diagonal");
+  require(std::abs(gate.raw_unitary(1, 0)) < 1e-9, "gate_fidelity phase_shift off diagonal");
+}
+
+void test_frame_rejections() {
+  expect_rejection(
+      "{\"version\":1,\"operations\":[{\"op\":\"identity\",\"index\":0,\"nlevel\":[2]},"
+      "{\"op\":\"eigenvectors\",\"index\":1,\"spectrum\":0}]}",
+      "eigenvectors requires a spectrum operand");
+  expect_rejection(
+      "{\"version\":1,\"operations\":[{\"op\":\"identity\",\"index\":0,\"nlevel\":[2]},"
+      "{\"op\":\"eigenvalues\",\"index\":1,\"spectrum\":0}]}",
+      "eigenvalues requires a spectrum operand");
+  expect_rejection(
+      "{\"version\":1,\"operations\":[{\"op\":\"adjoint\",\"index\":0,\"operand\":0}]}",
+      "earlier slot");
+  expect_rejection(
+      "{\"version\":1,\"operations\":[{\"op\":\"identity\",\"index\":0,\"nlevel\":[2]},"
+      "{\"op\":\"band\",\"index\":1,\"operand\":0,\"offset\":2}]}",
+      "band offset");
+  expect_rejection(
+      "{\"version\":1,\"operations\":[{\"op\":\"identity\",\"index\":0,\"nlevel\":[2]},"
+      "{\"op\":\"apply_matrix\",\"index\":1,\"operator\":0,\"vector\":[1,0,0]}]}",
+      "apply_matrix vector dimension");
+  expect_rejection(
+      "{\"version\":1,\"operations\":[{\"op\":\"identity\",\"index\":0,\"nlevel\":[2]},"
+      "{\"op\":\"apply_matrix\",\"index\":1,\"operator\":0,\"vector\":[1,0]},"
+      "{\"op\":\"evolve\",\"index\":2,\"static_hamiltonian\":[[0,0],[0,1]],"
+      "\"drive_operators\":[],\"drive_samples\":[],\"time_points\":[0,1],"
+      "\"initial_state\":[1,0],\"initial_state_operand\":1}]}",
+      "cannot specify both initial_state");
+  expect_rejection(
+      "{\"version\":1,\"operations\":[{\"op\":\"identity\",\"index\":0,\"nlevel\":[2]},"
+      "{\"op\":\"evolve\",\"index\":1,\"static_hamiltonian\":[[0,0],[0,1]],"
+      "\"drive_operators\":[],\"drive_samples\":[],\"time_points\":[0,1],"
+      "\"initial_state\":null,\"initial_state_operand\":0}]}",
+      "initial_state_operand requires a vector operand");
+  expect_rejection(
+      "{\"version\":1,\"operations\":["
+      "{\"op\":\"literal_matrix\",\"index\":0,\"matrix\":[[0,0],[0,0]]},"
+      "{\"op\":\"literal_matrix\",\"index\":1,\"matrix\":[[0,1],[1,0]]},"
+      "{\"op\":\"apply_matrix\",\"index\":2,\"operator\":0,\"vector\":[1,0]},"
+      "{\"op\":\"apply_matrix\",\"index\":3,\"operator\":0,\"vector\":[0,1]},"
+      "{\"op\":\"gate_fidelity\",\"index\":4,\"static_hamiltonian_operand\":0,"
+      "\"drive_operand\":1,\"drive_samples\":[0,0],\"time_points\":[0,1],"
+      "\"basis\":[[1,0],[0,1]],\"basis_operands\":[2,3],"
+      "\"target_unitary\":[[1,0],[0,1]],\"phase_shift_rad\":0}]}",
+      "cannot specify both basis and basis_operands");
+  expect_rejection(
+      "{\"version\":1,\"operations\":["
+      "{\"op\":\"literal_matrix\",\"index\":0,\"matrix\":[[0,0],[0,0]]},"
+      "{\"op\":\"literal_matrix\",\"index\":1,\"matrix\":[[0,1],[1,0]]},"
+      "{\"op\":\"apply_matrix\",\"index\":2,\"operator\":0,\"vector\":[1,0]},"
+      "{\"op\":\"gate_fidelity\",\"index\":3,\"static_hamiltonian_operand\":0,"
+      "\"drive_operand\":1,\"drive_samples\":[0,0],\"time_points\":[0,1],"
+      "\"basis\":[],\"basis_operands\":[2],"
+      "\"target_unitary\":[[1,0],[0,1]],\"phase_shift_rad\":0}]}",
+      "requires two basis kets");
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -191,6 +324,8 @@ int main(int argc, char** argv) {
     test_operator_invariants();
     test_vectors_and_truncation();
     test_rejections();
+    test_frame_operations();
+    test_frame_rejections();
   } catch (const std::exception& error) {
     std::cerr << "FAIL " << error.what() << '\n';
     return 1;

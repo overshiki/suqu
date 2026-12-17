@@ -31,6 +31,12 @@ let rewrite remap op =
       Ir.Scale { operand = operand index; factor = norm_scalar factor }
   | Ir.Add { operands } -> Ir.Add { operands = norm_operands remap operands }
   | Ir.Truncate fields -> Ir.Truncate { fields with operand = operand fields.operand }
+  | Ir.Eigenvectors { spectrum } -> Ir.Eigenvectors { spectrum = operand spectrum }
+  | Ir.Eigenvalues { spectrum } -> Ir.Eigenvalues { spectrum = operand spectrum }
+  | Ir.Adjoint { operand = index } -> Ir.Adjoint { operand = operand index }
+  | Ir.Band { operand = index; offset } -> Ir.Band { operand = operand index; offset }
+  | Ir.ApplyMatrix { operator; vector } ->
+      Ir.ApplyMatrix { operator = operand operator; vector = norm_vector vector }
   | Ir.Evolve fields ->
       Ir.Evolve
         {
@@ -41,6 +47,7 @@ let rewrite remap op =
           drive_samples = List.map (List.map norm_scalar) fields.drive_samples;
           time_points = Array.map norm_float fields.time_points;
           initial_state = Option.map norm_vector fields.initial_state;
+          initial_state_operand = Option.map operand fields.initial_state_operand;
           collapse_operators = List.map norm_matrix fields.collapse_operators;
           collapse_operands = List.map operand fields.collapse_operands;
         }
@@ -57,14 +64,14 @@ let rewrite remap op =
   | Ir.GateFidelity fields ->
       Ir.GateFidelity
         {
-          fields with
           static_hamiltonian_operand = operand fields.static_hamiltonian_operand;
           drive_operand = operand fields.drive_operand;
           drive_samples = List.map norm_scalar fields.drive_samples;
           time_points = Array.map norm_float fields.time_points;
           basis = Array.map norm_vector fields.basis;
+          basis_operands = List.map operand fields.basis_operands;
           target_unitary = norm_matrix fields.target_unitary;
-          f01_ghz = norm_float fields.f01_ghz;
+          phase_shift_rad = norm_float fields.phase_shift_rad;
         }
   | Ir.StoreResult { label; operand = index } ->
       Ir.StoreResult { label; operand = operand index }

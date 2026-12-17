@@ -546,13 +546,34 @@ Value execute_evolve(const Json& operation, const std::vector<Value>& previous_v
 
   Eigen::Index dimension = static_hamiltonian.rows();
   Vector state;
-  if (operation["initial_state"].is_array()) {
+  const bool has_literal_state = operation["initial_state"].is_array();
+  const auto& state_operand_field = operation.as_object();
+  const auto state_operand_it = state_operand_field.find("initial_state_operand");
+  const bool has_state_operand =
+      state_operand_it != state_operand_field.end() && state_operand_it->second.is_number();
+  if (has_literal_state && has_state_operand) {
+    throw std::runtime_error("evolve cannot specify both initial_state and initial_state_operand");
+  }
+  if (has_literal_state) {
     state = Vector(dimension);
     const auto& init = operation["initial_state"].as_array();
     if (static_cast<Eigen::Index>(init.size()) != dimension) {
       throw std::runtime_error("evolve initial_state dimension must match static_hamiltonian");
     }
     for (Eigen::Index i = 0; i < dimension; ++i) state(i) = scalar_from_json(init[i]);
+  } else if (has_state_operand) {
+    std::size_t operand =
+        index_from_json(state_operand_it->second, "initial_state_operand");
+    if (operand >= previous_values.size()) {
+      throw std::runtime_error("evolve initial_state_operand must refer to an earlier slot");
+    }
+    if (!std::holds_alternative<Vector>(previous_values[operand])) {
+      throw std::runtime_error("evolve initial_state_operand requires a vector operand");
+    }
+    state = std::get<Vector>(previous_values[operand]);
+    if (state.size() != dimension) {
+      throw std::runtime_error("evolve initial_state_operand dimension must match static_hamiltonian");
+    }
   } else {
     // null initial_state: ground-state eigenvector of the static Hamiltonian.
     Spectrum spectrum = std::get<Spectrum>(diagonalize_matrix(static_hamiltonian));
@@ -693,24 +714,52 @@ Value execute_gate_fidelity(const Json& operation, const std::vector<Value>& pre
   for (std::size_t i = 0; i < num_times; ++i) drive_samples[0][i] = scalar_from_json(samples_json[i]);
   std::vector<Matrix> drive_operators{drive_matrix};
 
-  const auto& basis_json = operation["basis"].as_array();
-  if (basis_json.size() != 2) throw std::runtime_error("gate_fidelity requires two basis kets");
+  const auto& basis_operands_field = operation.as_object();
+  const auto basis_it = basis_operands_field.find("basis");
+  const JsonArray empty_basis;
+  const JsonArray& basis_json = (basis_it != basis_operands_field.end() && basis_it->second.is_array())
+                                    ? basis_it->second.as_array()
+                                    : empty_basis;
+  const auto basis_operands_it = basis_operands_field.find("basis_operands");
+  const bool has_basis_operands =
+      basis_operands_it != basis_operands_field.end() &&
+      basis_operands_it->second.is_array() &&
+      !basis_operands_it->second.as_array().empty();
+  const bool has_literal_basis = !basis_json.empty();
+  if (has_literal_basis && has_basis_operands) {
+    throw std::runtime_error("gate_fidelity cannot specify both basis and basis_operands");
+  }
   Eigen::Index dimension = static_hamiltonian.rows();
   std::vector<Vector> basis;
-  for (const auto& ket_json : basis_json) {
-    const auto& entries = ket_json.as_array();
-    if (static_cast<Eigen::Index>(entries.size()) != dimension) {
-      throw std::runtime_error("gate_fidelity basis ket dimension mismatch");
+  if (has_basis_operands) {
+    for (const auto& operand_json : basis_operands_it->second.as_array()) {
+      std::size_t operand = index_from_json(operand_json, "basis_operands");
+      if (operand >= previous_values.size()) {
+        throw std::runtime_error("gate_fidelity basis_operands must refer to earlier slots");
+      }
+      if (!std::holds_alternative<Vector>(previous_values[operand])) {
+        throw std::runtime_error("gate_fidelity basis_operands requires vector operands");
+      }
+      Vector ket = std::get<Vector>(previous_values[operand]);
+      if (ket.size() != dimension) {
+        throw std::runtime_error("gate_fidelity basis ket dimension mismatch");
+      }
+      basis.push_back(ket);
     }
-    Vector ket(dimension);
-    for (Eigen::Index i = 0; i < dimension; ++i) ket(i) = scalar_from_json(entries[i]);
-    basis.push_back(ket);
+  } else {
+    for (const auto& ket_json : basis_json) {
+      const auto& entries = ket_json.as_array();
+      if (static_cast<Eigen::Index>(entries.size()) != dimension) {
+        throw std::runtime_error("gate_fidelity basis ket dimension mismatch");
+      }
+      Vector ket(dimension);
+      for (Eigen::Index i = 0; i < dimension; ++i) ket(i) = scalar_from_json(entries[i]);
+      basis.push_back(ket);
+    }
   }
+  if (basis.size() != 2) throw std::runtime_error("gate_fidelity requires two basis kets");
   Matrix target = matrix_from_json(operation["target_unitary"]);
-  double f01 = finite_number(operation["f01_ghz"]);
-  std::string frame = operation["frame"].as_string();
-  double duration = time_points(num_times - 1) - time_points(0);
-
+  double phase_shift_rad = finite_number(operation["phase_shift_rad"]);
   // Project the evolved basis kets onto the computational subspace.
   Matrix raw(2, 2);
   std::vector<Vector> evolved;
@@ -722,10 +771,10 @@ Value execute_gate_fidelity(const Json& operation, const std::vector<Value>& pre
       raw(row, col) = basis[row].dot(evolved[col]);
     }
   }
-  // Rotating-frame correction removes the free-qubit phase e^{-i2π f01 t}.
-  if (frame == "rotating") {
-    const double two_pi = 6.283185307179586476925286766559;
-    Complex phase = std::exp(Complex(0.0, two_pi * f01 * duration));
+  // Explicit compiler-computed diagonal phase shift.  The engine performs no
+  // frame or frequency interpretation.
+  if (phase_shift_rad != 0.0) {
+    Complex phase = std::exp(Complex(0.0, phase_shift_rad));
     raw(0, 0) *= phase;
     raw(1, 1) *= phase;
   }
@@ -779,6 +828,67 @@ Value execute_static_operation(const Json& operation, std::size_t index,
   if (type == "diagonalize_operand") {
     const auto& operand = previous_operand(previous_values, operation["matrix"], type);
     return diagonalize_matrix(as_dense(operand, type));
+  }
+  if (type == "eigenvectors") {
+    const auto& operand = previous_operand(previous_values, operation["spectrum"], type);
+    if (!std::holds_alternative<Spectrum>(operand)) {
+      throw std::runtime_error("eigenvectors requires a spectrum operand");
+    }
+    const auto& spectrum = std::get<Spectrum>(operand);
+    if (spectrum.eigenvectors.rows() != spectrum.eigenvectors.cols() ||
+        spectrum.eigenvectors.rows() != spectrum.eigenvalues.size()) {
+      throw std::runtime_error("eigenvectors spectrum is inconsistent");
+    }
+    return Matrix(spectrum.eigenvectors);
+  }
+  if (type == "eigenvalues") {
+    const auto& operand = previous_operand(previous_values, operation["spectrum"], type);
+    if (!std::holds_alternative<Spectrum>(operand)) {
+      throw std::runtime_error("eigenvalues requires a spectrum operand");
+    }
+    const auto& eigenvalues = std::get<Spectrum>(operand).eigenvalues;
+    Matrix result = Matrix::Zero(eigenvalues.size(), eigenvalues.size());
+    for (Eigen::Index i = 0; i < eigenvalues.size(); ++i) {
+      result(i, i) = Complex(eigenvalues(i), 0.0);
+    }
+    return result;
+  }
+  if (type == "adjoint") {
+    const auto& operand = previous_operand(previous_values, operation["operand"], type);
+    return Matrix(as_dense(operand, type).adjoint());
+  }
+  if (type == "band") {
+    const auto& operand = previous_operand(previous_values, operation["operand"], type);
+    Matrix matrix = as_dense(operand, type);
+    double raw_offset = finite_number(operation["offset"]);
+    if (raw_offset != std::floor(raw_offset) ||
+        std::abs(raw_offset) > static_cast<double>(std::numeric_limits<Eigen::Index>::max())) {
+      throw std::runtime_error("band offset must be an integer");
+    }
+    Eigen::Index offset = static_cast<Eigen::Index>(raw_offset);
+    Eigen::Index rows = matrix.rows();
+    Eigen::Index cols = matrix.cols();
+    if (offset >= cols || -offset >= rows) {
+      throw std::runtime_error("band offset is outside the matrix dimensions");
+    }
+    Matrix result = Matrix::Zero(rows, cols);
+    for (Eigen::Index row = 0; row < rows; ++row) {
+      Eigen::Index column = row + offset;
+      if (column >= 0 && column < cols) result(row, column) = matrix(row, column);
+    }
+    return result;
+  }
+  if (type == "apply_matrix") {
+    const auto& operand = previous_operand(previous_values, operation["operator"], type);
+    Matrix matrix = as_dense(operand, type);
+    const auto& entries = operation["vector"].as_array();
+    if (entries.empty()) throw std::runtime_error("apply_matrix vector must not be empty");
+    if (static_cast<Eigen::Index>(entries.size()) != matrix.cols()) {
+      throw std::runtime_error("apply_matrix vector dimension must match operator");
+    }
+    Vector result(matrix.cols());
+    for (Eigen::Index i = 0; i < matrix.cols(); ++i) result(i) = scalar_from_json(entries[i]);
+    return Vector(matrix * result);
   }
   if (type == "analyze_spectrum") {
     const auto& operand = previous_operand(previous_values, operation["spectrum"], type);

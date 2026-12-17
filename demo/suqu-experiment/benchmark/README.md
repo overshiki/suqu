@@ -53,9 +53,10 @@ warns if contended.
 ## Single-qubit experiment benchmarks
 
 Answer "how fast is this?" with reproducible numbers rather than anecdote.
-Scope is deliberately **single-qubit**: multi-qubit scaling is superlinear
-(5 transmons at dim 243 take ~7 s, 6 take ~111 s) and is covered in
-`ROADMAP.md` rather than here.
+Most benches are deliberately **single-qubit**: multi-qubit scaling is
+superlinear (5 transmons at dim 243 take ~7 s, 6 take ~111 s) and is covered in
+`ROADMAP.md` rather than here. Bench `09_carrier_frame_cost` adds the
+lab-vs-rotating carrier scaling check at D=36 and a dense D=243 control.
 
 ```sh
 cd demo/suqu-experiment
@@ -87,6 +88,7 @@ benchmark/results/2025-11-25T13-35-14Z/
 | `04_levels` | Hilbert size (2…16 levels) | weak growth at single-qubit scale |
 | `05_closed_vs_open` | ket vs density matrix | open system costs ~7x (rank-2 to rank-3 object) |
 | `06_frame` | rotating vs lab frame | rotating is ~20x faster for the same physics |
+| `09_carrier_frame_cost` | compiler-carrier lab vs rotating RWA; D=3, 36, 243 | lab sampling cost and multi-qubit scaling; see `results/carrier-frame-cost-2026-12-16/carrier_frame_cost.md` |
 | `07_shot_averaging` | quasi-static shots | ~56 ms/shot, one engine call per shot |
 | `08_notebooks` | the deliverable notebooks | end-to-end cost of what a user actually runs |
 

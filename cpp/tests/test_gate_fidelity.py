@@ -50,8 +50,7 @@ def main():
                 "time_points": case["time_points"],
                 "basis": case["basis"],
                 "target_unitary": build_matrix_entries(case["target_unitary"]),
-                "f01_ghz": case["f01_ghz"],
-                "frame": case["frame"],
+                "phase_shift_rad": case["phase_shift_rad"],
             },
             {"op": "store_result", "index": 3, "label": "gate", "operand": 2},
         ]

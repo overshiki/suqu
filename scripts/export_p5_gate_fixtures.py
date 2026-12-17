@@ -35,7 +35,7 @@ def charge_operator(dimension):
     return -0.5j * (a - a.conj().T)
 
 
-def simulate(hamiltonian, drive, samples, times, basis, target, f01, frame):
+def simulate(hamiltonian, drive, samples, times, basis, target, phase_shift_rad):
     h = np.asarray(hamiltonian, dtype=complex)
     d = np.asarray(drive, dtype=complex)
     t = np.asarray(times, dtype=float)
@@ -62,9 +62,8 @@ def simulate(hamiltonian, drive, samples, times, basis, target, f01, frame):
         for b in basis
     ]
     raw = np.array([[basis[row].conj() @ evolved[col] for col in range(2)] for row in range(2)])
-    duration = t[-1] - t[0]
-    if frame == "rotating":
-        phase = np.exp(1j * 2 * np.pi * f01 * duration)
+    if phase_shift_rad != 0.0:
+        phase = np.exp(1j * phase_shift_rad)
         raw = raw.copy()
         raw[0, 0] *= phase
         raw[1, 1] *= phase
@@ -110,11 +109,10 @@ def build_fixture():
         "time_points": times,
         "basis": [[1.0, 0.0], [0.0, 1.0]],
         "target_unitary": [[0.0, 1.0], [1.0, 0.0]],
-        "f01_ghz": 0.0,
-        "frame": "lab",
+        "phase_shift_rad": 0.0,
         "expected": simulate([[0.0, 0.0], [0.0, 0.0]], [[0.0, 1.0], [1.0, 0.0]],
                              samples, times, [[1.0, 0.0], [0.0, 1.0]],
-                             [[0.0, 1.0], [1.0, 0.0]], 0.0, "lab"),
+                             [[0.0, 1.0], [1.0, 0.0]], 0.0),
         "tolerance": TOLERANCE,
     })
 
@@ -140,11 +138,10 @@ def build_fixture():
         "time_points": [float(x) for x in t],
         "basis": [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
         "target_unitary": [[0.0, 1.0], [1.0, 0.0]],
-        "f01_ghz": f01,
-        "frame": "rotating",
+        "phase_shift_rad": 2 * math.pi * f01 * duration,
         "expected": simulate(hamiltonian, drive, drive_samples, t,
                              [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
-                             [[0.0, 1.0], [1.0, 0.0]], f01, "rotating"),
+                             [[0.0, 1.0], [1.0, 0.0]], 2 * math.pi * f01 * duration),
         "tolerance": TOLERANCE,
     })
 
@@ -152,7 +149,7 @@ def build_fixture():
         "schema": "suqu.p5-gate-fixtures.v1",
         "provenance": {
             "reference_class": "independent_numpy_scipy",
-            "method": "Independent SciPy solve_ivp gate-fidelity algorithm (projection, frame, SU(2) unitarization, leakage)",
+            "method": "Independent SciPy solve_ivp gate-fidelity algorithm (projection, explicit diagonal phase shift, SU(2) unitarization, leakage)",
             "imports_pysuqu": False,
             "imports_qutip": False,
             "imports_qutip_test_stub": False,

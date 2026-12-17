@@ -7,12 +7,17 @@ Design notes that the tests pin down:
   *2*pi*GHz*, which pairs with *nanoseconds*: phase = 2*pi * f_GHz * t_ns.
 * For a two-level system with coupling ``c`` the population oscillates as
   ``P1 = sin^2(c * T)`` -- there is no extra 2*pi in the integrator.
-* ``--drive`` in the compiler applies a *baseband* envelope only, so a real
-  experiment must supply the carrier itself.  Two ways are supported here:
+* The compiler's ``--drive`` front end understands the RF carrier and the
+  frame choice (``carrier_ghz``, ``phase``, ``frame``); see
+  ``suqu_experiment.compiled_drive.run_compiled_drive`` for a one-argument
+  ``frame="lab" | "rotating"`` path through ``suquc --drive``.  This
+  Experiment layer still hand-builds its own IR for amplitude/frequency
+  sweeps, using the same two frames:
 
   - ``frame="lab"``: H in the lab frame, samples carry ``cos(omega t)``.  The
     engine interpolates samples linearly, so the carrier needs many points per
-    period (expensive but exact).
+    period (expensive but exact; the compiler enforces >=20 samples per
+    period).
   - ``frame="rotating"`` (default): H rotated by the drive frequency and
     samples are the bare baseband envelope with the exact rotating-wave factor
     ``1/2``.  Cheap, and it reproduces the lab-frame Rabi *frequency*

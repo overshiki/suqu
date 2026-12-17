@@ -1,0 +1,340 @@
+{
+  "schema": "suqu.p87-carrier-validation-fixtures.v1",
+  "provenance": {
+    "reference_class": "independent_numpy_scipy",
+    "method": "Independent NumPy Hamiltonian assembly and scipy.linalg.eigh; scipy.integrate.solve_ivp DOP853 with analytic carrier waveforms as ground truth.",
+    "imports_pysuqu": false,
+    "imports_qutip": false,
+    "imports_qutip_test_stub": false,
+    "uses_engine_output_as_reference": false,
+    "numpy_version": "2.5.5",
+    "scipy_version": "1.18.1",
+    "python_version": "3.14.4"
+  },
+  "circuit": {
+    "structure_index": [
+      1
+    ],
+    "capacitance": [
+      [
+        8e-14
+      ]
+    ],
+    "inductance": [
+      [
+        1e+20
+      ]
+    ],
+    "resistance": [
+      [
+        10000.0
+      ]
+    ],
+    "flux": [
+      [
+        0.125
+      ]
+    ],
+    "trunc_ener_level": [
+      3
+    ],
+    "junc_ratio": [
+      [
+        1.2
+      ]
+    ]
+  },
+  "eigenvectors": [
+    [
+      0.9998462026748448,
+      0.0,
+      -0.01753770214974839
+    ],
+    [
+      0.0,
+      1.0,
+      0.0
+    ],
+    [
+      0.017537702149748386,
+      0.0,
+      0.9998462026748448
+    ]
+  ],
+  "tolerance": {
+    "relative": 0.0001,
+    "absolute": 0.0001,
+    "rationale": "Independent DOP853 integration with analytic carrier; compiler-program bounds are smaller per-case tolerances for sampling, RWA, and leakage."
+  },
+  "cases": [
+    {
+      "name": "lab_resonant_cosine",
+      "description": "Sampled lab-frame program at the documented minimum sample density versus exact analytic-carrier integration.",
+      "drive": {
+        "duration": 2.0,
+        "sample_dt": 0.01,
+        "shape": "cosine",
+        "peak_amp": 1.0,
+        "drag_coeff": 0.0,
+        "carrier_ghz": 4.762644473742975,
+        "phase": 0.0,
+        "frame": "lab"
+      },
+      "tolerance": {
+        "relative": 0.0001,
+        "absolute": 0.0001,
+        "rationale": "Independent DOP853 integration with analytic carrier; compiler-program bounds are smaller per-case tolerances for sampling, RWA, and leakage."
+      },
+      "expected": {
+        "f01_ghz": 4.762644473742975,
+        "abs_x01": 0.4875220732209054,
+        "abs_x12": 0.7157668811298762,
+        "exact_lab_observable": 0.06174465114922262,
+        "exact_lab_eigen_populations": [
+          0.9423113679365898,
+          0.0561305679109854,
+          0.001558064152422272
+        ],
+        "rotating_independent_observable": 0.06105869145551221,
+        "rotating_independent_populations": [
+          0.9423104768226022,
+          0.056132402407887215,
+          0.0015571207695105843
+        ],
+        "rwa_coupling_half": 0.2437610366104527,
+        "rwa_theta": 0.2437610366104527,
+        "rwa_excited_probability": 0.05825183745298978,
+        "non_rwa_bound": 0.0004072923574669884,
+        "leakage_bound": 0.01,
+        "samples_per_period": 20.99673837745225,
+        "interpolation_amplitude_error": 0.007440097292691794,
+        "lab_observable_bound": 0.0013781586355605913,
+        "lab_population_bound": 0.001252850659055326
+      }
+    },
+    {
+      "name": "lab_detuned_phase_drag",
+      "description": "Sampled lab-frame detuned, phase-shifted drive with complex DRAG envelope versus exact analytic-carrier integration.",
+      "drive": {
+        "duration": 2.0,
+        "sample_dt": 0.01,
+        "shape": "cosine",
+        "peak_amp": 0.8,
+        "drag_coeff": 0.4,
+        "carrier_ghz": 4.812644473742975,
+        "phase": 0.8,
+        "frame": "lab"
+      },
+      "tolerance": {
+        "relative": 0.0001,
+        "absolute": 0.0001,
+        "rationale": "Independent DOP853 integration with analytic carrier; compiler-program bounds are smaller per-case tolerances for sampling, RWA, and leakage."
+      },
+      "expected": {
+        "f01_ghz": 4.762644473742975,
+        "abs_x01": 0.4875220732209054,
+        "abs_x12": 0.7157668811298762,
+        "exact_lab_observable": 0.009107173528541415,
+        "exact_lab_eigen_populations": [
+          0.9908435517161771,
+          0.005849448215026108,
+          0.003307000068792578
+        ],
+        "rotating_independent_observable": 0.013861319785616381,
+        "rotating_independent_populations": [
+          0.9907531385445001,
+          0.00590818679805616,
+          0.0033386746574419566
+        ],
+        "rwa_coupling_half": 0.19500882928836216,
+        "rwa_theta": 0.19500882928836216,
+        "rwa_excited_probability": 0.0375488269365949,
+        "non_rwa_bound": 0.00032244870047161477,
+        "leakage_bound": 0.01,
+        "samples_per_period": 20.778596994975242,
+        "interpolation_amplitude_error": 0.007596656562145476,
+        "lab_observable_bound": 0.0002278996968643643,
+        "lab_population_bound": 0.0002278996968643643
+      }
+    },
+    {
+      "name": "rotating_resonant_phase",
+      "description": "Compiler rotating-frame RWA program with a virtual-Z phase versus independent rotating-frame integration, ideal two-level RWA, leakage, and exact lab ground truth.",
+      "drive": {
+        "duration": 2.0,
+        "sample_dt": 0.01,
+        "shape": "cosine",
+        "peak_amp": 1.0,
+        "drag_coeff": 0.0,
+        "carrier_ghz": 4.762644473742975,
+        "phase": 0.4,
+        "frame": "rotating"
+      },
+      "tolerance": {
+        "relative": 0.0001,
+        "absolute": 0.0001,
+        "rationale": "Independent DOP853 integration with analytic carrier; compiler-program bounds are smaller per-case tolerances for sampling, RWA, and leakage."
+      },
+      "expected": {
+        "f01_ghz": 4.762644473742975,
+        "abs_x01": 0.4875220732209054,
+        "abs_x12": 0.7157668811298762,
+        "exact_lab_observable": 0.06251241275097226,
+        "exact_lab_eigen_populations": [
+          0.9423110119402665,
+          0.056130962096316454,
+          0.0015580259634156038
+        ],
+        "rotating_independent_observable": 0.062396892758153355,
+        "rotating_independent_populations": [
+          0.9423104768226028,
+          0.05613240240788719,
+          0.00155712076951058
+        ],
+        "rwa_coupling_half": 0.2437610366104527,
+        "rwa_theta": 0.2437610366104527,
+        "rwa_excited_probability": 0.05825183745298978,
+        "non_rwa_bound": 0.0004072923574669884,
+        "leakage_bound": 0.01,
+        "rotating_independent_tolerance": 0.0001,
+        "rotating_population_tolerance": 0.0001
+      }
+    },
+    {
+      "name": "rotating_detuned_phase_drag",
+      "description": "Compiler rotating-frame detuned, phase-shifted DRAG program versus independent rotating-frame integration and exact lab ground truth.",
+      "drive": {
+        "duration": 2.0,
+        "sample_dt": 0.01,
+        "shape": "cosine",
+        "peak_amp": 0.8,
+        "drag_coeff": 0.4,
+        "carrier_ghz": 4.812644473742975,
+        "phase": -0.3,
+        "frame": "rotating"
+      },
+      "tolerance": {
+        "relative": 0.0001,
+        "absolute": 0.0001,
+        "rationale": "Independent DOP853 integration with analytic carrier; compiler-program bounds are smaller per-case tolerances for sampling, RWA, and leakage."
+      },
+      "expected": {
+        "f01_ghz": 4.762644473742975,
+        "abs_x01": 0.4875220732209054,
+        "abs_x12": 0.7157668811298762,
+        "exact_lab_observable": 0.01607800411436722,
+        "exact_lab_eigen_populations": [
+          0.9907282139735213,
+          0.005928612649892433,
+          0.0033431733765802414
+        ],
+        "rotating_independent_observable": 0.01601598533277967,
+        "rotating_independent_populations": [
+          0.9907531385445003,
+          0.005908186798056188,
+          0.0033386746574419566
+        ],
+        "rwa_coupling_half": 0.19500882928836216,
+        "rwa_theta": 0.19500882928836216,
+        "rwa_excited_probability": 0.0375488269365949,
+        "non_rwa_bound": 0.00032244870047161477,
+        "leakage_bound": 0.01,
+        "rotating_independent_tolerance": 0.0001,
+        "rotating_population_tolerance": 0.0001
+      }
+    }
+  ],
+  "rejections": [
+    {
+      "name": "negative_carrier",
+      "drive": {
+        "duration": 2.0,
+        "sample_dt": 0.01,
+        "shape": "cosine",
+        "peak_amp": 1.0,
+        "carrier_ghz": -1.0,
+        "phase": 0.0,
+        "frame": "lab"
+      },
+      "error_contains": "nonnegative"
+    },
+    {
+      "name": "unknown_frame",
+      "drive": {
+        "duration": 2.0,
+        "sample_dt": 0.01,
+        "shape": "cosine",
+        "peak_amp": 1.0,
+        "carrier_ghz": 4.76,
+        "phase": 0.0,
+        "frame": "fourier"
+      },
+      "error_contains": "must be"
+    },
+    {
+      "name": "coarse_lab_samples",
+      "drive": {
+        "duration": 2.0,
+        "sample_dt": 0.2,
+        "shape": "cosine",
+        "peak_amp": 1.0,
+        "carrier_ghz": 4.76,
+        "phase": 0.0,
+        "frame": "lab"
+      },
+      "error_contains": "samples per period"
+    },
+    {
+      "name": "rotating_without_carrier",
+      "drive": {
+        "duration": 2.0,
+        "sample_dt": 0.01,
+        "shape": "cosine",
+        "peak_amp": 1.0,
+        "carrier_ghz": 0.0,
+        "phase": 0.0,
+        "frame": "rotating"
+      },
+      "error_contains": "requires a positive carrier_ghz"
+    },
+    {
+      "name": "rotating_gate_with_drag",
+      "drive": {
+        "duration": 2.0,
+        "sample_dt": 0.01,
+        "shape": "cosine",
+        "peak_amp": 1.0,
+        "carrier_ghz": 4.76,
+        "phase": 0.0,
+        "frame": "rotating",
+        "drag_coeff": 0.4
+      },
+      "gate": {
+        "f01_ghz": 4.76,
+        "target_unitary": [
+          [
+            0,
+            1
+          ],
+          [
+            1,
+            0
+          ]
+        ],
+        "basis": [
+          [
+            1,
+            0,
+            0
+          ],
+          [
+            0,
+            1,
+            0
+          ]
+        ]
+      },
+      "error_contains": "requires a real envelope"
+    }
+  ]
+}
