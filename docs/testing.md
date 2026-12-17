@@ -164,9 +164,9 @@ ctest --test-dir _build_cuda --output-on-failure -R '^cuda_'
 
 This registers `cuda_closed_system_dynamics`, `cuda_lindblad_open_system`,
 `cuda_gate_fidelity_parity`, `cuda_transmon_spectrum_parity`,
-`cuda_multi_qubit_coupler_parity`, `cuda_driven_evolution_loop`, and
-`cuda_public_workflow_sweep`, which run the same parity scripts against
-`suqu_engine_cuda`, plus `cuda_engine_parity`
+`cuda_multi_qubit_coupler_parity`, `cuda_driven_evolution_loop`,
+`cuda_carrier_validation`, and `cuda_public_workflow_sweep`, which run the same
+parity scripts against `suqu_engine_cuda`, plus `cuda_engine_parity`
 (`cpp/cuda/test_cuda_engine.py`). The latter covers the cuSOLVER path
 (`d = 160`), every register-warp specialization (`d ∈ {2,3,4,8,16}`), the
 shared-memory block kernel (`d = 20, 24`, `K = 3`), heterogeneous-length sweep
@@ -180,8 +180,10 @@ persistent SM work-queue scheduling under 32× trajectory-length variance, the
 structured Lindblad fast path (`d = 3` warp and `d = 8, 16` block kernels across
 undriven, diagonal-drive, dense-drive, and mixed sparse/dense collapse cases,
 checked against both CPU and SciPy `solve_ivp`), `suquc --grid` CSE + manifest
-parity against sequential compilations, and `--serve` error isolation and
-shutdown.
+parity against sequential compilations, `--serve` error isolation and shutdown,
+and carrier/frame dataflow on GPU (`--drive` rotating RWA with phase/DRAG,
+`--gate` rotating `basis_operands` and legacy `phase_shift_rad`, `evolve`
+`initial_state_operand`, and a CSE-shared batched rotating-frame `--grid` sweep).
 
 The OCaml unit suite (`suqu/test/test_suite.ml`) additionally covers
 `Backend_capabilities` JSON overlays and validation, `Fuse` CSE soundness

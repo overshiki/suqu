@@ -285,6 +285,13 @@ if(BUILD_TESTING)
         )
         set_tests_properties(cuda_driven_evolution_loop PROPERTIES TIMEOUT 120)
         add_test(
+          NAME cuda_carrier_validation
+          COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_carrier_validation.py
+                  ${SUQU_COMPILER_EXECUTABLE} $<TARGET_FILE:suqu_engine_cuda>
+                  ${CMAKE_CURRENT_SOURCE_DIR}/../tests/fixtures/p87_carrier_validation.json
+        )
+        set_tests_properties(cuda_carrier_validation PROPERTIES TIMEOUT 240)
+        add_test(
           NAME cuda_public_workflow_sweep
           COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_p7_workflow.py
                   ${SUQU_COMPILER_EXECUTABLE} $<TARGET_FILE:suqu_engine_cuda>

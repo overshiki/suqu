@@ -326,6 +326,134 @@ def test_structured_lindblad(engine: str, rng: np.random.Generator) -> None:
     print("PASS structured Lindblad fast path (warp d=3 + block d=8,16; undriven/diag/dense-drive/mixed-L)")
 
 
+def test_carrier_frame_dataflow(engine: str, suquc: str) -> None:
+    repo = Path(suquc).resolve().parent
+    while not (repo / "examples" / "grounded_transmon.json").is_file():
+        if repo.parent == repo:
+            raise RuntimeError("could not locate examples/grounded_transmon.json from suquc path")
+        repo = repo.parent
+    circuit_path = repo / "examples" / "grounded_transmon.json"
+    circuit = json.loads(circuit_path.read_text(encoding="utf-8"))
+
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_path = Path(tmp)
+        spec_path = tmp_path / "spec.json"
+        ir_path = tmp_path / "prog.ir.json"
+
+        def compile_with(flag: str, spec: dict) -> dict:
+            spec_path.write_text(json.dumps(spec), encoding="utf-8")
+            subprocess.run(
+                [suquc, str(circuit_path), flag, str(spec_path), "-o", str(ir_path)],
+                check=True, capture_output=True, text=True,
+            )
+            return json.loads(ir_path.read_text(encoding="utf-8"))
+
+        drive_ir = compile_with("--drive", {
+            "duration": 20.0, "sample_dt": 0.05, "shape": "cosine", "peak_amp": 0.4,
+            "drag_coeff": 0.2, "carrier_ghz": 4.762644, "phase": 0.6, "frame": "rotating",
+        })
+        gpu_drive, stats = run_engine(engine, drive_ir, "cuda")
+        cpu_drive, _ = run_engine(engine, drive_ir, "cpu")
+        assert "gpu_ket_cases=1" in stats, stats
+        np.testing.assert_allclose(
+            [base.decode_scalar(v) for v in gpu_drive["observable"]],
+            [base.decode_scalar(v) for v in cpu_drive["observable"]],
+            atol=1e-13, rtol=1e-13,
+        )
+
+        rotating_gate = {
+            "duration": 20.0, "sample_dt": 0.05, "shape": "cosine", "peak_amp": 0.8,
+            "f01_ghz": 4.762644, "carrier_ghz": 4.762644, "phase": 0.6, "frame": "rotating",
+            "target_unitary": [[0, 1], [1, 0]], "basis": [[1, 0, 0], [0, 1, 0]],
+        }
+        gate_ir = compile_with("--gate", rotating_gate)
+        assert any(o["op"] == "apply_matrix" for o in gate_ir["operations"])
+        gpu_gate, stats = run_engine(engine, gate_ir, "cuda")
+        cpu_gate, _ = run_engine(engine, gate_ir, "cpu")
+        assert "gpu_gate_fidelity=1" in stats, stats
+        for key in ("process_fidelity", "average_gate_fidelity", "unitarity_error", "average_leakage"):
+            np.testing.assert_allclose(gpu_gate["gate"][key], cpu_gate["gate"][key], atol=1e-13, rtol=1e-13)
+        np.testing.assert_allclose(
+            decode_matrix(gpu_gate["gate"]["unitary"]),
+            decode_matrix(cpu_gate["gate"]["unitary"]),
+            atol=1e-13, rtol=1e-13,
+        )
+
+        legacy_ir = compile_with("--gate", dict(rotating_gate, carrier_ghz=0.0, phase=0.0))
+        gpu_legacy, stats = run_engine(engine, legacy_ir, "cuda")
+        cpu_legacy, _ = run_engine(engine, legacy_ir, "cpu")
+        assert "gpu_gate_fidelity=1" in stats, stats
+        np.testing.assert_allclose(
+            decode_matrix(gpu_legacy["gate"]["unitary"]),
+            decode_matrix(cpu_legacy["gate"]["unitary"]),
+            atol=1e-13, rtol=1e-13,
+        )
+        lab_legacy, _ = run_engine(
+            engine, compile_with("--gate", dict(rotating_gate, carrier_ghz=0.0, phase=0.0, frame="lab")), "cpu"
+        )
+        assert not np.allclose(
+            decode_matrix(gpu_legacy["gate"]["raw_unitary"]),
+            decode_matrix(lab_legacy["gate"]["raw_unitary"]),
+            atol=1e-3,
+        )
+
+        operations = [
+            op(0, "literal_matrix", matrix=encode_matrix(np.diag([0.0, 2.0, 5.0]))),
+            op(1, "identity", nlevel=[3], qubit_index=0),
+            op(2, "scale", operand=1, factor=encode_scalar(0.5)),
+            op(3, "apply_matrix", operator=2, vector=[1, 0, 0]),
+            op(4, "evolve", static_hamiltonian=None, static_hamiltonian_operand=0,
+               drive_operators=[], drive_operands=[], drive_samples=[],
+               time_points=[0.0, 1.0, 2.0], initial_state=None, initial_state_operand=3,
+               collapse_operators=[], collapse_operands=[]),
+            op(5, "store_result", label="evo", operand=4),
+        ]
+        init_program = {"version": 1, "operations": operations}
+        gpu_init, stats = run_engine(engine, init_program, "cuda")
+        cpu_init, _ = run_engine(engine, init_program, "cpu")
+        assert "gpu_ket_cases=1" in stats, stats
+        got = decode_matrix(gpu_init["evo"]["states"])
+        np.testing.assert_allclose(got, decode_matrix(cpu_init["evo"]["states"]), atol=1e-13, rtol=1e-13)
+        expected = np.zeros((3, 3), dtype=complex)
+        expected[0, 0] = 0.5
+        expected[1:, 0] = 1.0
+        np.testing.assert_allclose(got, expected, atol=1e-12, rtol=1e-12)
+
+        amps = [0.05 + 0.03 * i for i in range(12)]
+        grid = {
+            "devices": [{"name": "q0", "circuit_path": str(circuit_path)}],
+            "experiment": {
+                "kind": "drive",
+                "axes": {"peak_amp": amps},
+                "base": {
+                    "duration": 20.0, "sample_dt": 0.1, "carrier_ghz": 4.762644,
+                    "phase": 0.3, "frame": "rotating",
+                },
+            },
+        }
+        grid_path = tmp_path / "grid.json"
+        grid_path.write_text(json.dumps(grid), encoding="utf-8")
+        subprocess.run(
+            [suquc, "--target=cuda", "--grid", str(grid_path), "-o", str(ir_path)],
+            check=True, capture_output=True, text=True,
+        )
+        grid_ir = json.loads(ir_path.read_text(encoding="utf-8"))
+        assert sum(1 for o in grid_ir["operations"] if o["op"] == "diagonalize_operand") == 1
+        assert sum(1 for o in grid_ir["operations"] if o["op"] == "eigenvectors") == 1
+        gpu_grid, stats = run_engine(engine, grid_ir, "cuda")
+        cpu_grid, _ = run_engine(engine, grid_ir, "cpu")
+        assert f"gpu_ket_cases={len(amps)}" in stats, stats
+        for i in range(len(amps)):
+            label = f"q0/p0/x{i}/s0/observable"
+            np.testing.assert_allclose(
+                [base.decode_scalar(v) for v in gpu_grid[label]],
+                [base.decode_scalar(v) for v in cpu_grid[label]],
+                atol=1e-13, rtol=1e-13,
+            )
+
+    print("PASS carrier/frame dataflow (rotating --drive/--gate, basis_operands, phase_shift_rad, initial_state_operand, batched RWA grid)")
+
+
 def main() -> None:
     if len(sys.argv) != 3:
         raise SystemExit("usage: test_cuda_batch.py <suqu_engine_cuda> <suquc>")
@@ -335,6 +463,7 @@ def main() -> None:
     test_load_balanced_heterogeneous_batch(engine, rng)
     test_structured_lindblad(engine, rng)
     test_serve_and_compiler_grid(engine, suquc, rng)
+    test_carrier_frame_dataflow(engine, suquc)
 
 
 if __name__ == "__main__":
