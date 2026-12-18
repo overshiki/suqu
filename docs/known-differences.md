@@ -169,6 +169,37 @@ Runtime controls: `CUDA_VISIBLE_DEVICES` / `SUQU_CUDA_DEVICE` (default `0`),
 flags. Dimensions above the GPU limits fall back to the CPU engine
 automatically.
 
+## QCIS v1 layer and non-goals
+
+QCIS support is an **OCaml compile-time layer over the existing IR v1**:
+`suquc --qcis --calibration` lowers the accepted QCIS v1 text into ordinary
+IR operations (`Eigenvectors`, `DiagonalizeOperand`, `KroneckerProduct`,
+`ApplyMatrix`, `Evolve`, `Band`, `Expectation`, `StoreResult`), and the
+numerical engine is unchanged — no new instruction kind or IR version is
+introduced. See [docs/qcis.md](qcis.md) for the accepted subset and schema.
+
+The following are deliberate non-goals of v1 (rather than bugs):
+
+- **Mid-circuit measurement and classical feedforward.** `M` is terminal only
+  (at most one measurement block, no instructions after it); measurement
+  outcomes do not condition later operations.
+- **Custom arbitrary rotations, `RZ`, or `XY` instructions.** Only `X`, `Y`,
+  `X2P`, `X2M`, `Y2P`, `Y2M` are accepted; `RZ` and `XY` are rejected. Fixed
+  gate phase labels supply the virtual-Z convention, not arbitrary phase
+  parameters.
+- **Readout (`R`) calibration.** The optional `readout` descriptor is parsed
+  and validated metadata only; no `R` gate or readout-pulse simulation is
+  implemented.
+- **Dynamical-decoupling extensions** such as CPMG, XY, or XYYX sequences
+  beyond writing the explicit `I`/`X`/`Y` lines in QCIS text.
+- **General flux gates beyond the calibrated `CZ`.** Only `CZ Gnnnn` with a
+  calibration coupler entry and (for multi-qubit circuits) a positional
+  circuit JSON is supported; arbitrary flux waveforms or parametric two-qubit
+  gates are not.
+- **Engine/IR changes.** QCIS does not add frame-aware or QCIS-specific engine
+  operations; rotating/lab lowering, virtual-Z phases, and terminal
+  measurement probabilities are realized by the existing IR v1 operations.
+
 ## Known differences from `pysuqu`
 
 1. **Dephasing integral: exact PSD vs log-spline.** pysuqu fits a `log_spline`

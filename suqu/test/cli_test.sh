@@ -103,6 +103,49 @@ grep -q 'Usage: suquc' "$fixture_dir/help.out" || fail '--help lacks usage text'
 "$suquc" --version > "$fixture_dir/version.out" 2> "$fixture_dir/version.err"
 grep -q 'IR schema 1' "$fixture_dir/version.out" || fail '--version lacks schema version'
 
+cat > "$fixture_dir/qcis-calibration.json" <<'JSON'
+{
+  "frame": "rotating",
+  "qubits": {
+    "Q01": {
+      "mode": 0,
+      "f01_ghz": 4.762644473742977,
+      "anharmonicity_ghz": -0.21977297130109427,
+      "pi": {"shape": "cosine", "duration_ns": 20.0, "peak_amp": 0.5},
+      "pi_half": {"shape": "cosine", "duration_ns": 10.0, "peak_amp": 0.5}
+    }
+  }
+}
+JSON
+sed 's/"trunc_ener_level": \[5\]/"trunc_ener_level": [3]/' "$fixture_dir/hamiltonian.json" > "$fixture_dir/qcis-circuit.json"
+printf 'X Q01\nB Q01 Q02 R01\nY2P Q01\nB Q01 Q02 R01\nM Q01\n' > "$fixture_dir/program.qcis"
+"$suquc" "$fixture_dir/qcis-circuit.json" --qcis "$fixture_dir/program.qcis" \
+  --calibration "$fixture_dir/qcis-calibration.json" \
+  -o "$fixture_dir/qcis.ir.json" > "$fixture_dir/qcis.out" 2> "$fixture_dir/qcis.err"
+[[ ! -s "$fixture_dir/qcis.out" ]] || fail '--qcis wrote IR to stdout'
+[[ ! -s "$fixture_dir/qcis.err" ]] || fail '--qcis wrote stderr'
+grep -q '"op": "evolve"' "$fixture_dir/qcis.ir.json" \
+  || fail '--qcis lacks Evolve operation'
+grep -q '"label": "qcis_evolution"' "$fixture_dir/qcis.ir.json" \
+  || fail '--qcis lacks evolution store'
+grep -q '"label": "measurement_Q01_0"' "$fixture_dir/qcis.ir.json" \
+  || fail '--qcis lacks terminal measurement expectation'
+"$suquc" --qcis "$fixture_dir/program.qcis" \
+  --calibration="$fixture_dir/qcis-calibration.json" \
+  -o "$fixture_dir/qcis-default.ir.json" > "$fixture_dir/qcis-default.out" \
+  2> "$fixture_dir/qcis-default.err"
+[[ ! -s "$fixture_dir/qcis-default.err" ]] || fail '--qcis without circuit wrote stderr'
+grep -q '"op": "evolve"' "$fixture_dir/qcis-default.ir.json" \
+  || fail '--qcis without circuit lacks Evolve operation'
+"$suquc" "$fixture_dir/qcis-circuit.json" --qcis "$fixture_dir/program.qcis" \
+  --calibration "$fixture_dir/qcis-calibration.json" --frame lab \
+  -o "$fixture_dir/qcis-lab.ir.json" > "$fixture_dir/qcis-lab.out" \
+  2> "$fixture_dir/qcis-lab.err"
+[[ ! -s "$fixture_dir/qcis-lab.err" ]] || fail '--qcis --frame lab wrote stderr'
+if grep -q '"op": "band"' "$fixture_dir/qcis-lab.ir.json"; then
+  fail '--qcis --frame lab emitted rotating-frame band operation'
+fi
+
 expect_error() {
   local expected_status=$1
   local expected_text=$2
@@ -149,3 +192,19 @@ expect_error 1 'output error:' "$fixture_dir/valid.json" -o "$fixture_dir"
 expect_error 1 'missing required field "junc_ratio"' \
   "$fixture_dir/missing-field.json" -o "$fixture_dir/failed.ir.json"
 [[ ! -e "$fixture_dir/failed.ir.json" ]] || fail 'failed compilation created an output file'
+
+expect_error 2 '--qcis requires --calibration' --qcis "$fixture_dir/program.qcis"
+expect_error 2 '--calibration requires --qcis' "$fixture_dir/qcis-circuit.json" --calibration "$fixture_dir/qcis-calibration.json"
+expect_error 2 'missing path after --qcis' "$fixture_dir/qcis-circuit.json" --qcis
+expect_error 2 '--qcis specified more than once' "$fixture_dir/qcis-circuit.json" --qcis "$fixture_dir/program.qcis" --qcis "$fixture_dir/program.qcis" --calibration "$fixture_dir/qcis-calibration.json"
+expect_error 2 'invalid --frame bogus' "$fixture_dir/qcis-circuit.json" --qcis "$fixture_dir/program.qcis" --calibration "$fixture_dir/qcis-calibration.json" --frame bogus
+expect_error 2 '--frame specified more than once' "$fixture_dir/qcis-circuit.json" --qcis "$fixture_dir/program.qcis" --calibration "$fixture_dir/qcis-calibration.json" --frame rotating --frame lab
+expect_error 2 '--frame requires --qcis' "$fixture_dir/valid.json" --frame lab
+expect_error 2 '--spectrum/--coupling are not supported with --qcis' "$fixture_dir/qcis-circuit.json" --qcis "$fixture_dir/program.qcis" --calibration "$fixture_dir/qcis-calibration.json" --spectrum
+expect_error 2 'compile modes are mutually exclusive' "$fixture_dir/qcis-circuit.json" --qcis "$fixture_dir/program.qcis" --calibration "$fixture_dir/qcis-calibration.json" --hamiltonian
+printf 'CZ G0102\n' > "$fixture_dir/cz.qcis"
+expect_error 1 'CZ' "$fixture_dir/qcis-circuit.json" --qcis "$fixture_dir/cz.qcis" --calibration "$fixture_dir/qcis-calibration.json"
+printf 'RZ Q01 0.5\n' > "$fixture_dir/bad-op.qcis"
+expect_error 1 'line 1' "$fixture_dir/qcis-circuit.json" --qcis "$fixture_dir/bad-op.qcis" --calibration "$fixture_dir/qcis-calibration.json"
+printf '{"qubits":{},"extra":1}\n' > "$fixture_dir/bad-cal.json"
+expect_error 1 'unknown' "$fixture_dir/qcis-circuit.json" --qcis "$fixture_dir/program.qcis" --calibration "$fixture_dir/bad-cal.json"

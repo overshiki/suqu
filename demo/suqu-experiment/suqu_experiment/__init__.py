@@ -8,12 +8,29 @@ Quick start::
     device = sx.Transmon(ec=sx.ghz(0.22), ej=sx.ghz(15.0), levels=3)
     result = sx.Rabi(device, amplitudes=sx.linspace(0.05, 0.6, 25), duration=100.0).run()
     result.plot()
+
+QCIS front end::
+
+    cal = sx.build_qcis_calibration(device)
+    result = sx.run_qcis("X Q01\nB Q01\nM Q01\n", calibration=cal)
+    result.measurements["measurement_Q01_1"]
 """
 
 from . import results, units
 from .circuit import circuit_from_terms, compiler_hamiltonian
 from .device import Device, Transmon, TwoLevel, eigen_decomposition
 from .compiled_drive import CompiledDriveResult, build_drive_spec, run_compiled_drive
+from .qcis import (
+    QcisCoupler,
+    QcisError,
+    QcisFormatError,
+    QcisProgram,
+    QcisResult,
+    build_calibration as build_qcis_calibration,
+    format_qcis,
+    make_envelope,
+    run_qcis,
+)
 from .experiment import Echo, Experiment, Rabi, Ramsey, Spectroscopy, T1
 from .ir import Program, decode_complex
 from .results import (
@@ -98,6 +115,15 @@ __all__ = [
     "Device",
     "eigen_decomposition",
     "build_drive_spec",
+    "build_qcis_calibration",
+    "format_qcis",
+    "make_envelope",
+    "run_qcis",
+    "QcisCoupler",
+    "QcisError",
+    "QcisFormatError",
+    "QcisProgram",
+    "QcisResult",
     "circuit_from_terms",
     "compiler_hamiltonian",
     "Ramsey",

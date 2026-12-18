@@ -76,6 +76,17 @@ Hamiltonian and coupling-metric bundle at each point, and compare against
 at the largest flux). Dense 1331x1331 workspace matrices make this O(10^2)s per
 point — the P4 sparse/scalable item addresses this cost.
 
+The `qcis_validation` CTest target and the `test_p96_qcis` OUnit test validate
+the QCIS v1 front end (`suquc --qcis --calibration`) against
+`tests/fixtures/qcis_v1.json`, generated independently by
+`scripts/export_p96_qcis_fixtures.py` with SciPy DOP853 integration of the
+physical transmon Hamiltonian (no engine output is used as truth). The fixture
+covers calibrated `X/Y/X2P/X2M/Y2P/Y2M` pulses, virtual-Z phase tracking,
+barrier/idle timing equivalence, single- and two-qubit gate sequences, a
+calibrated `CZ` flux pulse against a lab-frame integrator, rotating-frame RWA
+agreement, truncation convergence across `nlevel` 6/7/8, terminal `M` outcome
+projector probabilities, and compile-time rejection cases.
+
 The `driven_evolution_loop` CTest target and Dune rule run `suquc --drive`,
 which samples a waveform envelope (cosine/gaussian/square/triangle + DRAG from
 `suqu/lib/waveform.ml`), builds the single-mode Hamiltonian, and emits a

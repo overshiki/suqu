@@ -57,6 +57,7 @@ EXPORTERS = [
     "export_p6_readout_coupling_fixtures.py",
     "export_p85_carrier_fixtures.py",
     "export_p87_carrier_validation_fixtures.py",
+    "export_p96_qcis_fixtures.py",
 ]
 
 
