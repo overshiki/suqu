@@ -105,3 +105,18 @@
  (deps ../scripts/export_p85_carrier_fixtures.py fixtures/p85_carrier.json)
  (action
   (run python3 ../scripts/export_p85_carrier_fixtures.py --check --output fixtures/p85_carrier.json)))
+
+
+(test
+ (name test_p96_qcis)
+ (libraries suqu ounit2 yojson)
+ (deps fixtures/qcis_v1.json)
+ (action
+  (setenv SUQU_P96_QCIS_FIXTURE fixtures/qcis_v1.json
+    (run %{test} -runner sequential -no-cache-filename))))
+
+(rule
+ (alias fixtures)
+ (deps ../scripts/export_p96_qcis_fixtures.py fixtures/qcis_v1.json)
+ (action
+  (run python3 ../scripts/export_p96_qcis_fixtures.py --check --output fixtures/qcis_v1.json)))

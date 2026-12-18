@@ -55,6 +55,46 @@ points; the rotating frame is the fast approximate alternative (see
 `suquc --drive` yourself. The hand-built `Experiment` classes below use the
 same two frames for sweeps.
 
+## QCIS front end
+
+`sx.run_qcis` drives the OCaml `suquc --qcis --calibration` path. Emit QCIS v1
+text with a string, a list of lines, or `sx.QcisProgram` (`gate`, `cz`,
+`barrier`, `idle`, `measure`, `text`); build the matching calibration JSON from
+demo device parameters with `sx.build_qcis_calibration(device)` (or a mapping
+`{"Q01": d0, "Q02": d1}` plus `couplers=[sx.QcisCoupler(...)]`); then compile
+and run in one call:
+
+```python
+device = sx.Transmon(ec=sx.Frequency(0.22), ej=sx.Frequency(15.0), levels=3)
+cal = sx.build_qcis_calibration(device)
+result = sx.run_qcis(
+    "X Q01\nB Q01\nM Q01\n",
+    calibration=cal,
+    circuit=sx.circuit_from_terms(0.22, 15.0, 1e-6),
+)
+excited = result.measurements["measurement_Q01_1"]
+```
+
+Without `circuit=`, the compiler synthesizes a transmon from the calibration's
+`f01_ghz` and `anharmonicity_ghz`; pass the circuit spec when the demo device
+parameters (`Ec`/`Ej`/`El`) must define the Hamiltonian exactly. The default
+calibrated envelope is a 200 ns cosine (peak scaled from the device's drive
+coupling); override `pi`/`pi_half` or `default_duration_ns` for other pulse
+shapes. Because the model is truncated, level-2 population shows up as
+`measurement_..._0 + ..._1 < 1`; `result.populations` holds the full
+eigenbasis probability vector.
+
+`run_qcis` accepts rotating (default) or `frame="lab"`, returns final
+measurement outcome probabilities keyed like `measurement_Q01_1` (joint labels
+for multi-qubit `M`), and decodes the stored evolution into `time_points`,
+`states`, `final_state`, and `populations` when the compiled program includes
+it. For a two-qubit `CZ`, pass the coupled circuit spec as `circuit=`; the
+calibration coupler entry maps `G0102` to its qubit pair, target mode and flux
+envelope (`peak_amp` in GHz of `Ej` modulation).
+See [docs/qcis.md](../../docs/qcis.md) for the accepted subset,
+barrier-vs-idle timing, virtual-Z bookkeeping, calibration schema, CLI usage,
+and worked examples.
+
 ## Experiments
 
 | Class | Sweep | Signal you fit |

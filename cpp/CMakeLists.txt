@@ -201,6 +201,13 @@ if(BUILD_TESTING)
       )
       set_tests_properties(carrier_validation PROPERTIES TIMEOUT 240)
       add_test(
+        NAME qcis_validation
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_qcis_validation.py
+                ${SUQU_COMPILER_EXECUTABLE} $<TARGET_FILE:suqu_engine>
+                ${CMAKE_CURRENT_SOURCE_DIR}/../tests/fixtures/qcis_v1.json
+      )
+      set_tests_properties(qcis_validation PROPERTIES TIMEOUT 300)
+      add_test(
         NAME multi_qubit_coupler_flux_sweep
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_multi_flux_sweep.py
                 ${SUQU_COMPILER_EXECUTABLE} $<TARGET_FILE:suqu_engine>

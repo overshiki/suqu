@@ -451,6 +451,10 @@ docs/          IR schema, testing guide, known differences
 
 - `docs/ir-schema.md` — IR v1 numerical contract (units, operators, tensor
   order, truncation, dimension limits).
+- `docs/qcis.md` — QCIS v1 compile-time subset (syntax, barrier/idle timing,
+  virtual-Z phase, calibration schema, rotating/lab frames, terminal
+  measurements, CLI examples, and explicit non-goals); it is lowered to the
+  existing IR v1 and the numerical engine is unchanged.
 - `docs/testing.md` — test coverage map and how each target runs.
 - `docs/known-differences.md` — supported models, conventions, and deliberate
   divergences from [`pysuqu`](https://github.com/znb888/pysuqu).

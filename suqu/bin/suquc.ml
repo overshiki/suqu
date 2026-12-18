@@ -26,6 +26,7 @@ type compile_mode =
   | Driven_evolution
   | Gate_fidelity
   | Grid_compile
+  | Qcis_compile
 
 let usage_text =
   "Usage: suquc <circuit.json> [-o <program.ir.json>] [--static-demo|--hamiltonian]\n" ^
@@ -34,6 +35,8 @@ let usage_text =
   "       suquc <circuit.json> --sweep <flux-changes.json>\n" ^
   "       suquc <circuit.json> --drive <drive.json>\n" ^
   "       suquc <circuit.json> --gate <gate.json>\n" ^
+  "       suquc [<circuit.json>] --qcis <program.qcis> --calibration <cal.json>\n" ^
+  "             [--frame rotating|lab]\n" ^
   "       suquc --grid <grid.json> [--target cpu|cuda] [--capabilities <caps.json>]\n" ^
   "             [--manifest <manifest.json>] [--strict-target] [-o <program.ir.json>]\n" ^
   "       suquc <circuit.json> --output <program.ir.json>\n" ^
@@ -48,6 +51,10 @@ let usage_text =
   "--sweep emits one freshly rebuilt IR program per flux patch, without cache;\n" ^
   "--drive emits a sampled-waveform driven evolution (single mode);\n" ^
   "--gate emits driven-gate process/average fidelity and leakage (single mode);\n" ^
+  "--qcis compiles the QCIS v1 subset (qubit gates, CZ, idle, terminal M)\n" ^
+  "       into one IR v1 program;\n" ^
+  "--calibration supplies calibrated qubit envelopes/frequency and couplers;\n" ^
+  "--frame selects rotating (default) or lab-frame drive lowering for --qcis;\n" ^
   "--grid fuses independent device/parameter/sweep branches with CSE and chunks\n" ^
   "  them against the selected backend's capabilities;\n" ^
   "the default remains the circuit's EC spectrum program."
@@ -90,6 +97,9 @@ type cli_options = {
   capabilities_file : string option;
   manifest_file : string option;
   strict_target : bool;
+  qcis_file : string option;
+  calibration_file : string option;
+  frame : string option;
 }
 
 let parse_arguments arguments =
@@ -99,6 +109,8 @@ let parse_arguments arguments =
         | Grid_compile, Some _ ->
             cli_error "--grid specifies its own devices; do not pass a positional circuit file"
         | Grid_compile, None -> opts
+        | Qcis_compile, None -> opts
+        | Qcis_compile, Some _ -> opts
         | _, Some _ -> opts
         | _, None -> cli_error "missing input file")
     | "--" :: rest -> (
@@ -143,6 +155,38 @@ let parse_arguments arguments =
         if Option.is_some opts.parameter_file then cli_error "parameter file specified more than once";
         loop { opts with mode; parameter_file = Some path } rest
     | "--grid" :: [] -> cli_error "missing path after --grid"
+    | "--qcis" :: path :: rest ->
+        let mode = set_mode opts.mode Qcis_compile "--qcis" in
+        if Option.is_some opts.qcis_file then cli_error "QCIS program specified more than once";
+        loop { opts with mode; qcis_file = Some path } rest
+    | "--qcis" :: [] -> cli_error "missing path after --qcis"
+    | "--calibration" :: path :: rest ->
+        if Option.is_some opts.calibration_file then
+          cli_error "--calibration specified more than once";
+        loop { opts with calibration_file = Some path } rest
+    | "--calibration" :: [] -> cli_error "missing path after --calibration"
+    | "--frame" :: value :: rest ->
+        if Option.is_some opts.frame then cli_error "--frame specified more than once";
+        if value <> "rotating" && value <> "lab" then
+          cli_error ("invalid --frame " ^ value ^ " (expected rotating or lab)");
+        loop { opts with frame = Some value } rest
+    | "--frame" :: [] -> cli_error "missing value after --frame"
+    | option :: rest when String.starts_with ~prefix:"--qcis=" option ->
+        let mode = set_mode opts.mode Qcis_compile "--qcis" in
+        if Option.is_some opts.qcis_file then cli_error "QCIS program specified more than once";
+        let path = String.sub option 7 (String.length option - 7) in
+        loop { opts with mode; qcis_file = Some path } rest
+    | option :: rest when String.starts_with ~prefix:"--calibration=" option ->
+        if Option.is_some opts.calibration_file then
+          cli_error "--calibration specified more than once";
+        let path = String.sub option 14 (String.length option - 14) in
+        loop { opts with calibration_file = Some path } rest
+    | option :: rest when String.starts_with ~prefix:"--frame=" option ->
+        if Option.is_some opts.frame then cli_error "--frame specified more than once";
+        let value = String.sub option 8 (String.length option - 8) in
+        if value <> "rotating" && value <> "lab" then
+          cli_error ("invalid --frame " ^ value ^ " (expected rotating or lab)");
+        loop { opts with frame = Some value } rest
     | "--target" :: value :: rest ->
         if Option.is_some opts.target then cli_error "--target specified more than once";
         if value <> "cpu" && value <> "cuda" then
@@ -194,21 +238,42 @@ let parse_arguments arguments =
         if Option.is_some opts.input then cli_error "more than one input file specified";
         loop { opts with input = Some path } rest
   in
-  loop
-    {
-      input = None;
-      output = None;
-      mode = Energy_spectrum;
-      charge_offsets = None;
-      spectrum = false;
-      coupling = false;
-      parameter_file = None;
-      target = None;
-      capabilities_file = None;
-      manifest_file = None;
-      strict_target = false;
-    }
-    arguments
+  let opts =
+    loop
+      {
+        input = None;
+        output = None;
+        mode = Energy_spectrum;
+        charge_offsets = None;
+        spectrum = false;
+        coupling = false;
+        parameter_file = None;
+        target = None;
+        capabilities_file = None;
+        manifest_file = None;
+        strict_target = false;
+        qcis_file = None;
+        calibration_file = None;
+        frame = None;
+      }
+      arguments
+  in
+  if opts.mode = Qcis_compile then begin
+    if Option.is_none opts.qcis_file then cli_error "--qcis requires a program path";
+    if Option.is_none opts.calibration_file then
+      cli_error "--qcis requires --calibration <cal.json>";
+    if Option.is_some opts.parameter_file then
+      cli_error "--qcis cannot be combined with --drive/--gate/--patch/--sweep/--grid"
+  end
+  else begin
+    if Option.is_some opts.qcis_file then cli_error "--qcis requires --qcis mode";
+    if Option.is_some opts.calibration_file then
+      cli_error "--calibration requires --qcis";
+    if Option.is_some opts.frame then cli_error "--frame requires --qcis"
+  end;
+  if opts.mode = Qcis_compile && (opts.spectrum || opts.coupling) then
+    cli_error "--spectrum/--coupling are not supported with --qcis";
+  opts
 
 let write_output path contents =
   let channel = open_out path in
@@ -272,11 +337,47 @@ let compile_grid opts =
   | None -> ());
   Yojson.Safe.pretty_to_string result.ir_json
 
+let compile_qcis opts spec_option =
+  let program = Qcis.parse_file (Option.get opts.qcis_file) in
+  let calibration_path = Option.get opts.calibration_file in
+  let frame = Option.map Calibration.frame_of_string opts.frame in
+  let table, model =
+    match spec_option with
+    | Some spec ->
+        let model = Hamiltonian.of_circuit_spec spec in
+        let table =
+          Calibration.of_file ~num_modes:(List.length spec.Ast.structure_index)
+            calibration_path
+        in
+        (table, Some model)
+    | None ->
+        let table = Calibration.of_file calibration_path in
+        (table, None)
+  in
+  match model with
+  | Some model -> Qcis_compile.compile ?frame model table program
+  | None -> Qcis_compile.compile_from_calibration ?frame table program
+
 let () =
   let opts = parse_arguments (List.tl (Array.to_list Sys.argv)) in
   (try
      let contents =
        if opts.mode = Grid_compile then compile_grid opts
+       else if opts.mode = Qcis_compile then
+         let spec_option =
+           match opts.input with
+           | None -> None
+           | Some input ->
+               let json =
+                 try Yojson.Safe.from_file input with
+                 | Yojson.Json_error message ->
+                     input_error "failed to parse input JSON: %s" message
+                 | Sys_error message -> input_error "%s" message
+               in
+               Some (parse_circuit_spec json)
+         in
+         compile_qcis opts spec_option
+         |> Ir.program_to_json |> Yojson.Safe.pretty_to_string
        else
          let input = Option.get opts.input in
          let json =
@@ -310,7 +411,7 @@ let () =
                    input_error "--charge-offsets requires --hamiltonian"
                | (Energy_spectrum | Static_demo), None ->
                    input_error "--spectrum requires --hamiltonian"
-               | (Parameter_patch | Flux_sweep | Driven_evolution | Gate_fidelity | Grid_compile), _ ->
+               | (Parameter_patch | Flux_sweep | Driven_evolution | Gate_fidelity | Grid_compile | Qcis_compile), _ ->
                    assert false
              in
              Ir.to_string program

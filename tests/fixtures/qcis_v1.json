@@ -1,0 +1,898 @@
+{
+  "schema": "suqu.p96-qcis-v1-fixtures.v1",
+  "provenance": {
+    "method": "Independent NumPy/SciPy physical transmon Hamiltonian assembly and scipy.integrate.solve_ivp DOP853 integration for QCIS v1 programs.",
+    "imports_pysuqu": false,
+    "imports_qutip": false,
+    "imports_qutip_test_stub": false,
+    "uses_engine_output_as_reference": false,
+    "reference_class": "independent_numpy_scipy",
+    "numpy_version": "2.5.5",
+    "scipy_version": "1.18.1",
+    "python_version": "3.14.4"
+  },
+  "tolerance": {
+    "relative": 0.02,
+    "absolute": 0.02,
+    "rationale": "Engine uses sampled piecewise-linear envelopes and RK4; independent truth is continuous DOP853 integration on the physical model."
+  },
+  "models": {
+    "single": {
+      "circuit": {
+        "structure_index": [
+          1
+        ],
+        "capacitance": [
+          [
+            8e-14
+          ]
+        ],
+        "inductance": [
+          [
+            1e+20
+          ]
+        ],
+        "resistance": [
+          [
+            10000.0
+          ]
+        ],
+        "flux": [
+          [
+            0.125
+          ]
+        ],
+        "trunc_ener_level": [
+          6
+        ],
+        "junc_ratio": [
+          [
+            1.2
+          ]
+        ]
+      },
+      "calibration": {
+        "frame": "rotating",
+        "qubits": {
+          "Q01": {
+            "mode": 0,
+            "f01_ghz": 4.734999582474251,
+            "anharmonicity_ghz": -0.2569853101424154,
+            "pi": {
+              "shape": "cosine",
+              "duration_ns": 20.0,
+              "peak_amp": 0.6451496642715367,
+              "sigma": 5.0,
+              "drag_coeff": 0.0
+            },
+            "pi_half": {
+              "shape": "gaussian",
+              "duration_ns": 12.0,
+              "peak_amp": 0.4494107725221327,
+              "sigma": 3.0,
+              "drag_coeff": 0.0
+            }
+          }
+        }
+      },
+      "metrics": {
+        "eigenvalues_2pi_ghz": [
+          -0.3902584763720012,
+          29.360621329731693,
+          57.49681481098757,
+          83.8855139746395,
+          111.91258670377908,
+          137.81050253112153
+        ],
+        "f01_ghz": 4.734999582474251,
+        "anharmonicity_ghz": -0.2569853101424154,
+        "quadrature_coupling": 0.4869556364316001
+      }
+    },
+    "coupled": {
+      "circuit": {
+        "structure_index": [
+          1,
+          1
+        ],
+        "capacitance": [
+          [
+            8.5e-14,
+            -2e-17
+          ],
+          [
+            -2e-17,
+            9.5e-14
+          ]
+        ],
+        "inductance": [
+          [
+            1e+20,
+            1e+20
+          ],
+          [
+            1e+20,
+            1e+20
+          ]
+        ],
+        "resistance": [
+          [
+            10000.0,
+            10500.0
+          ],
+          [
+            10500.0,
+            11000.0
+          ]
+        ],
+        "flux": [
+          [
+            0.125,
+            0.0
+          ],
+          [
+            0.0,
+            -0.08
+          ]
+        ],
+        "trunc_ener_level": [
+          3,
+          3
+        ],
+        "junc_ratio": [
+          [
+            1.2,
+            1.0
+          ],
+          [
+            1.0,
+            1.1
+          ]
+        ]
+      },
+      "calibration": {
+        "frame": "rotating",
+        "qubits": {
+          "Q01": {
+            "mode": 0,
+            "f01_ghz": 4.627178457166741,
+            "anharmonicity_ghz": -0.20748881623945667,
+            "pi": {
+              "shape": "cosine",
+              "duration_ns": 20.0,
+              "peak_amp": 0.6438973531283141,
+              "sigma": 5.0,
+              "drag_coeff": 0.0
+            },
+            "pi_half": {
+              "shape": "gaussian",
+              "duration_ns": 12.0,
+              "peak_amp": 0.4485384135185064,
+              "sigma": 3.0,
+              "drag_coeff": 0.0
+            }
+          },
+          "Q02": {
+            "mode": 1,
+            "f01_ghz": 4.277311156152743,
+            "anharmonicity_ghz": -0.1861797696751113,
+            "pi": {
+              "shape": "cosine",
+              "duration_ns": 20.0,
+              "peak_amp": 0.6438973531283141,
+              "sigma": 5.0,
+              "drag_coeff": 0.0
+            },
+            "pi_half": {
+              "shape": "gaussian",
+              "duration_ns": 12.0,
+              "peak_amp": 0.44818766499541235,
+              "sigma": 3.0,
+              "drag_coeff": 0.0
+            }
+          }
+        },
+        "couplers": {
+          "G0102": {
+            "qubits": [
+              "Q01",
+              "Q02"
+            ],
+            "target_mode": 0,
+            "flux": {
+              "shape": "cosine",
+              "duration_ns": 20.0,
+              "peak_amp": 0.05,
+              "sigma": 5.0,
+              "drag_coeff": 0.0
+            }
+          }
+        }
+      },
+      "metrics": {
+        "f01_ghz": [
+          4.627178457166741,
+          4.277311156152743
+        ],
+        "anharmonicity_ghz": [
+          -0.20748881623945667,
+          -0.1861797696751113
+        ]
+      }
+    }
+  },
+  "cases": [
+    {
+      "name": "single_x_rotating",
+      "description": "Calibrated X gate in the rotating frame; independent DOP853 truth on the physical transmon model.",
+      "model": "single",
+      "frame": "rotating",
+      "program": "X Q01\nB Q01\nM Q01\n",
+      "expected": {
+        "measurements": {
+          "measurement_Q01_0": 0.006398640365114041,
+          "measurement_Q01_1": 0.993594250197303
+        },
+        "populations": [
+          0.006398640365114041,
+          0.993594250197303,
+          7.109437042684822e-06,
+          5.412386531867187e-13,
+          1.2908876638147757e-19,
+          4.2370705440668154e-27
+        ],
+        "total_duration_ns": 20.0
+      },
+      "tolerance": {
+        "absolute": 0.002,
+        "relative": 0.002
+      }
+    },
+    {
+      "name": "single_y_rotating",
+      "description": "Calibrated Y gate in the rotating frame; independent DOP853 truth on the physical transmon model.",
+      "model": "single",
+      "frame": "rotating",
+      "program": "Y Q01\nB Q01\nM Q01\n",
+      "expected": {
+        "measurements": {
+          "measurement_Q01_0": 0.006398640365114064,
+          "measurement_Q01_1": 0.9935942501973021
+        },
+        "populations": [
+          0.006398640365114064,
+          0.9935942501973021,
+          7.109437042684658e-06,
+          5.412386531830716e-13,
+          1.290887691771287e-19,
+          4.2370797007099775e-27
+        ],
+        "total_duration_ns": 20.0
+      },
+      "tolerance": {
+        "absolute": 0.002,
+        "relative": 0.002
+      }
+    },
+    {
+      "name": "single_x2p_rotating",
+      "description": "Calibrated X2P gate in the rotating frame; independent DOP853 truth on the physical transmon model.",
+      "model": "single",
+      "frame": "rotating",
+      "program": "X2P Q01\nB Q01\nM Q01\n",
+      "expected": {
+        "measurements": {
+          "measurement_Q01_0": 0.502534142233943,
+          "measurement_Q01_1": 0.4973873669347135
+        },
+        "populations": [
+          0.502534142233943,
+          0.4973873669347135,
+          7.848889776918823e-05,
+          1.933542531473429e-09,
+          3.110893966638447e-14,
+          4.2725368309837615e-19
+        ],
+        "total_duration_ns": 12.0
+      },
+      "tolerance": {
+        "absolute": 0.002,
+        "relative": 0.002
+      }
+    },
+    {
+      "name": "single_x2m_rotating",
+      "description": "Calibrated X2M gate in the rotating frame; independent DOP853 truth on the physical transmon model.",
+      "model": "single",
+      "frame": "rotating",
+      "program": "X2M Q01\nB Q01\nM Q01\n",
+      "expected": {
+        "measurements": {
+          "measurement_Q01_0": 0.5025341422339435,
+          "measurement_Q01_1": 0.497387366934713
+        },
+        "populations": [
+          0.5025341422339435,
+          0.497387366934713,
+          7.848889776918716e-05,
+          1.9335425314730517e-09,
+          3.1108939666458825e-14,
+          4.272536831100437e-19
+        ],
+        "total_duration_ns": 12.0
+      },
+      "tolerance": {
+        "absolute": 0.002,
+        "relative": 0.002
+      }
+    },
+    {
+      "name": "single_y2p_rotating",
+      "description": "Calibrated Y2P gate in the rotating frame; independent DOP853 truth on the physical transmon model.",
+      "model": "single",
+      "frame": "rotating",
+      "program": "Y2P Q01\nB Q01\nM Q01\n",
+      "expected": {
+        "measurements": {
+          "measurement_Q01_0": 0.5025341422339422,
+          "measurement_Q01_1": 0.4973873669347132
+        },
+        "populations": [
+          0.5025341422339422,
+          0.4973873669347132,
+          7.848889776918783e-05,
+          1.9335425314724086e-09,
+          3.110893966624966e-14,
+          4.2725368308817507e-19
+        ],
+        "total_duration_ns": 12.0
+      },
+      "tolerance": {
+        "absolute": 0.002,
+        "relative": 0.002
+      }
+    },
+    {
+      "name": "single_y2m_rotating",
+      "description": "Calibrated Y2M gate in the rotating frame; independent DOP853 truth on the physical transmon model.",
+      "model": "single",
+      "frame": "rotating",
+      "program": "Y2M Q01\nB Q01\nM Q01\n",
+      "expected": {
+        "measurements": {
+          "measurement_Q01_0": 0.5025341422339439,
+          "measurement_Q01_1": 0.49738736693471364
+        },
+        "populations": [
+          0.5025341422339439,
+          0.49738736693471364,
+          7.848889776918737e-05,
+          1.9335425314725914e-09,
+          3.110893966616026e-14,
+          4.2725368309199337e-19
+        ],
+        "total_duration_ns": 12.0
+      },
+      "tolerance": {
+        "absolute": 0.002,
+        "relative": 0.002
+      }
+    },
+    {
+      "name": "single_phase_sequence_rotating",
+      "description": "Sequence X2P, Y2P, X2M, Y2M, X testing calibrated drive phases and block barriers.",
+      "model": "single",
+      "frame": "rotating",
+      "program": "X2P Q01\nB Q01\nY2P Q01\nB Q01\nX2M Q01\nB Q01\nY2M Q01\nB Q01\nX Q01\nB Q01\nM Q01\n",
+      "expected": {
+        "measurements": {
+          "measurement_Q01_0": 0.3624349909751929,
+          "measurement_Q01_1": 0.6374485275312965
+        },
+        "populations": [
+          0.3624349909751929,
+          0.6374485275312965,
+          0.00011647201295590712,
+          9.478667005962696e-09,
+          1.8878479732593857e-12,
+          2.6163991188611047e-17
+        ],
+        "total_duration_ns": 68.0
+      },
+      "tolerance": {
+        "absolute": 0.004,
+        "relative": 0.004
+      }
+    },
+    {
+      "name": "single_x_lab",
+      "description": "Single-qubit gate lowering in the lab frame with calibrated carrier and envelope.",
+      "model": "single",
+      "frame": "lab",
+      "program": "X Q01\nB Q01\nM Q01\n",
+      "expected": {
+        "measurements": {
+          "measurement_Q01_0": 0.006401095605783997,
+          "measurement_Q01_1": 0.9903869816151827
+        },
+        "populations": [
+          0.006401095605783997,
+          0.9903869816151827,
+          1.508277896811473e-05,
+          0.002942946546140441,
+          5.079873536390128e-07,
+          0.0002533854664738454
+        ],
+        "total_duration_ns": 20.0
+      },
+      "tolerance": {
+        "absolute": 0.03,
+        "relative": 0.03
+      }
+    },
+    {
+      "name": "single_phase_sequence_lab",
+      "description": "Single-qubit gate lowering in the lab frame with calibrated carrier and envelope.",
+      "model": "single",
+      "frame": "lab",
+      "program": "X2P Q01\nB Q01\nY2P Q01\nB Q01\nX2M Q01\nB Q01\nY2M Q01\nB Q01\nX Q01\nB Q01\nM Q01\n",
+      "expected": {
+        "measurements": {
+          "measurement_Q01_0": 0.36219008683143744,
+          "measurement_Q01_1": 0.635396045312927
+        },
+        "populations": [
+          0.36219008683143744,
+          0.635396045312927,
+          0.00034980909584833087,
+          0.0018834839996911784,
+          1.8210556653524782e-05,
+          0.00016236420321266595
+        ],
+        "total_duration_ns": 68.0
+      },
+      "tolerance": {
+        "absolute": 0.03,
+        "relative": 0.03
+      }
+    },
+    {
+      "name": "single_idle_single_rotating",
+      "description": "Explicit I idle block before a gate; split idle blocks are equivalent.",
+      "model": "single",
+      "frame": "rotating",
+      "program": "I Q01 15\nB Q01\nX Q01\nB Q01\nM Q01\n",
+      "expected": {
+        "measurements": {
+          "measurement_Q01_0": 0.006398640365113258,
+          "measurement_Q01_1": 0.9935942501971771
+        },
+        "populations": [
+          0.006398640365113258,
+          0.9935942501971771,
+          7.1094370426846554e-06,
+          5.412386531808568e-13,
+          1.2908876584759038e-19,
+          4.237048373602373e-27
+        ],
+        "total_duration_ns": 35.0
+      },
+      "tolerance": {
+        "absolute": 0.002,
+        "relative": 0.002
+      },
+      "equivalence_group": "single_idle_15ns"
+    },
+    {
+      "name": "single_idle_split_equivalent_rotating",
+      "description": "Explicit I idle block before a gate; split idle blocks are equivalent.",
+      "model": "single",
+      "frame": "rotating",
+      "program": "I Q01 5\nB Q01\nI Q01 10\nB Q01\nX Q01\nB Q01\nM Q01\n",
+      "expected": {
+        "measurements": {
+          "measurement_Q01_0": 0.006398640365113255,
+          "measurement_Q01_1": 0.9935942501971802
+        },
+        "populations": [
+          0.006398640365113255,
+          0.9935942501971802,
+          7.1094370426846885e-06,
+          5.412386531610932e-13,
+          1.290887663827272e-19,
+          4.237077738410695e-27
+        ],
+        "total_duration_ns": 35.0
+      },
+      "tolerance": {
+        "absolute": 0.002,
+        "relative": 0.002
+      },
+      "equivalence_group": "single_idle_15ns"
+    },
+    {
+      "name": "single_barrier_zero_duration",
+      "description": "Barrier B closes blocks without adding physical time; total duration is the sum of calibrated gate envelopes.",
+      "model": "single",
+      "frame": "rotating",
+      "program": "X Q01\nB Q01\nX2P Q01\nB Q01\nM Q01\n",
+      "expected": {
+        "measurements": {
+          "measurement_Q01_0": 0.49597898304942767,
+          "measurement_Q01_1": 0.5039774287158661
+        },
+        "populations": [
+          0.49597898304942767,
+          0.5039774287158661,
+          4.3576084539357195e-05,
+          1.214938845992754e-08,
+          7.788713970971838e-13,
+          2.058583083477908e-17
+        ],
+        "total_duration_ns": 32.0
+      },
+      "tolerance": {
+        "absolute": 0.002,
+        "relative": 0.002
+      }
+    },
+    {
+      "name": "coupled_cz_lab",
+      "description": "Calibrated CZ flux pulse on the coupler target mode between two X2P pulses, converting the flux-induced relative phase into joint terminal probabilities.",
+      "model": "coupled",
+      "frame": "lab",
+      "program": "X2P Q01\nB Q01\nCZ G0102\nB Q01 Q02\nX2P Q01\nB Q01\nM Q01 Q02\n",
+      "expected": {
+        "measurements": {
+          "measurement_Q01_Q02_00": 0.1270894705399587,
+          "measurement_Q01_Q02_01": 1.7267287002533853e-06,
+          "measurement_Q01_Q02_10": 0.8724268560547994,
+          "measurement_Q01_Q02_11": 2.0077070313964646e-09
+        },
+        "populations": [
+          0.12708947053995875,
+          1.7267287002533853e-06,
+          3.44927035361931e-05,
+          0.8724268560547992,
+          2.007707031396464e-09,
+          0.00023678660399406506,
+          0.00021059816384997582,
+          1.003666345483198e-08,
+          5.7160508234101696e-08
+        ],
+        "total_duration_ns": 44.0
+      },
+      "tolerance": {
+        "absolute": 0.01,
+        "relative": 0.01
+      }
+    },
+    {
+      "name": "coupled_cz_rotating",
+      "description": "Calibrated CZ flux pulse on the coupler target mode between two X2P pulses, converting the flux-induced relative phase into joint terminal probabilities.",
+      "model": "coupled",
+      "frame": "rotating",
+      "program": "X2P Q01\nB Q01\nCZ G0102\nB Q01 Q02\nX2P Q01\nB Q01\nM Q01 Q02\n",
+      "expected": {
+        "measurements": {
+          "measurement_Q01_Q02_00": 0.1272925222158743,
+          "measurement_Q01_Q02_01": 0.016495071773567273,
+          "measurement_Q01_Q02_10": 0.8554696793671815,
+          "measurement_Q01_Q02_11": 5.7256207405965336e-05
+        },
+        "populations": [
+          0.1274442113800528,
+          0.016502194251918133,
+          3.616219805153977e-05,
+          0.8555308684147636,
+          5.725620740596526e-05,
+          0.00022038567497275415,
+          0.00019658344687841964,
+          1.2292754290935844e-05,
+          4.5671665116093974e-08
+        ],
+        "total_duration_ns": 44.0
+      },
+      "tolerance": {
+        "absolute": 0.01,
+        "relative": 0.01
+      }
+    },
+    {
+      "name": "coupled_parallel_gates_rotating",
+      "description": "Two independent qubit gates in one parallel block; terminal joint measurement.",
+      "model": "coupled",
+      "frame": "rotating",
+      "program": "X Q01\nB Q01\nY Q02\nB Q01 Q02\nM Q01 Q02\n",
+      "expected": {
+        "measurements": {
+          "measurement_Q01_Q02_00": 0.002253197553879326,
+          "measurement_Q01_Q02_01": 0.013958672879910124,
+          "measurement_Q01_Q02_10": 0.019166929735817,
+          "measurement_Q01_Q02_11": 0.9637716260922938
+        },
+        "populations": [
+          0.002249014033660606,
+          0.013892213030072141,
+          3.209066288951064e-05,
+          0.0191636853367292,
+          0.9637716260922936,
+          0.000332349940673252,
+          5.1806021594709126e-05,
+          0.0004993579980362826,
+          7.856884049698544e-06
+        ],
+        "total_duration_ns": 40.0
+      },
+      "tolerance": {
+        "absolute": 0.004,
+        "relative": 0.004
+      }
+    },
+    {
+      "name": "coupled_unmeasured_mode_projector",
+      "description": "Terminal M on only Q02; Q01 is traced out with identity projector.",
+      "model": "coupled",
+      "frame": "rotating",
+      "program": "X Q01\nB Q01\nM Q02\n",
+      "expected": {
+        "measurements": {
+          "measurement_Q02_0": 0.9956384097337662,
+          "measurement_Q02_1": 0.0037234376720994937
+        },
+        "populations": [
+          0.012602745638606274,
+          0.003654622613264813,
+          3.3036675574874935e-06,
+          0.982886365684564,
+          6.118714627413416e-05,
+          0.0002742409704639692,
+          0.0005097796617744691,
+          7.62791256054648e-06,
+          1.2670493403067074e-07
+        ],
+        "total_duration_ns": 20.0
+      },
+      "tolerance": {
+        "absolute": 0.004,
+        "relative": 0.004
+      }
+    }
+  ],
+  "timing": {
+    "barrier_zero": {
+      "program": "X Q01\nB Q01\nX2P Q01\nB Q01\nM Q01\n",
+      "virtual_z_ops": [],
+      "total_duration_ns": 32.0,
+      "block_durations_ns": [
+        20.0,
+        12.0,
+        0.0
+      ],
+      "block_starts_ns": [
+        0.0,
+        20.0,
+        32.0
+      ],
+      "virtual_z": {
+        "Q01": 0.0
+      },
+      "measurement_qubits": [
+        "Q01"
+      ]
+    },
+    "idle_block": {
+      "program": "I Q01 15\nB Q01\nX Q01\nB Q01\nM Q01\n",
+      "virtual_z_ops": [],
+      "total_duration_ns": 35.0,
+      "block_durations_ns": [
+        15.0,
+        20.0,
+        0.0
+      ],
+      "block_starts_ns": [
+        0.0,
+        15.0,
+        35.0
+      ],
+      "virtual_z": {
+        "Q01": 0.0
+      },
+      "measurement_qubits": [
+        "Q01"
+      ]
+    },
+    "idle_split": {
+      "program": "I Q01 5\nB Q01\nI Q01 10\nB Q01\nX Q01\nB Q01\nM Q01\n",
+      "virtual_z_ops": [],
+      "total_duration_ns": 35.0,
+      "block_durations_ns": [
+        5.0,
+        10.0,
+        20.0,
+        0.0
+      ],
+      "block_starts_ns": [
+        0.0,
+        5.0,
+        15.0,
+        35.0
+      ],
+      "virtual_z": {
+        "Q01": 0.0
+      },
+      "measurement_qubits": [
+        "Q01"
+      ]
+    },
+    "virtual_z": {
+      "program": "X Q01\nB Q01\nY Q01\nB Q01\nM Q01\n",
+      "virtual_z_ops": [
+        {
+          "at_instruction_index": 2,
+          "qubit": "Q01",
+          "radians": 0.7
+        }
+      ],
+      "total_duration_ns": 40.0,
+      "block_durations_ns": [
+        20.0,
+        20.0,
+        0.0
+      ],
+      "block_starts_ns": [
+        0.0,
+        20.0,
+        40.0
+      ],
+      "virtual_z": {
+        "Q01": 0.7
+      },
+      "measurement_qubits": [
+        "Q01"
+      ],
+      "expected_gate_phases": {
+        "first": 0.0,
+        "second": 2.2707963267948967
+      }
+    }
+  },
+  "truncation": [
+    {
+      "nlevel": 6,
+      "program": "X Q01\nB Q01\nM Q01\n",
+      "frame": "rotating",
+      "expected": {
+        "measurements": {
+          "measurement_Q01_0": 0.006398640365114041,
+          "measurement_Q01_1": 0.993594250197303
+        },
+        "populations": [
+          0.006398640365114041,
+          0.993594250197303,
+          7.109437042684822e-06,
+          5.412386531867187e-13,
+          1.2908876638147757e-19,
+          4.2370705440668154e-27
+        ]
+      }
+    },
+    {
+      "nlevel": 7,
+      "program": "X Q01\nB Q01\nM Q01\n",
+      "frame": "rotating",
+      "expected": {
+        "measurements": {
+          "measurement_Q01_0": 0.0056042611557245966,
+          "measurement_Q01_1": 0.9943912931557293
+        },
+        "populations": [
+          0.0056042611557245966,
+          0.9943912931557293,
+          4.445688180023296e-06,
+          3.644570603336674e-13,
+          1.9773074224078718e-21,
+          2.3478006363409974e-28,
+          4.5022051464749345e-36
+        ]
+      }
+    },
+    {
+      "nlevel": 8,
+      "program": "X Q01\nB Q01\nM Q01\n",
+      "frame": "rotating",
+      "expected": {
+        "measurements": {
+          "measurement_Q01_0": 0.0049930415782692954,
+          "measurement_Q01_1": 0.9950024980783567
+        },
+        "populations": [
+          0.0049930415782692954,
+          0.9950024980783567,
+          4.4603431684044584e-06,
+          2.0403639826097214e-13,
+          1.2516253071744181e-21,
+          1.2404806945452471e-30,
+          1.590365483746678e-37,
+          5.4237256057614713e-42
+        ]
+      }
+    }
+  ],
+  "lab_rotating_agreement": [
+    {
+      "lab_case": "single_x_lab",
+      "rotating_case": "single_x_rotating",
+      "tolerance_absolute": 0.02,
+      "expected_max_abs_difference": 0.0032072685821202818,
+      "description": "Independent lab-frame integrator and rotating-frame RWA reference agree at the expected RWA level."
+    },
+    {
+      "lab_case": "single_phase_sequence_lab",
+      "rotating_case": "single_phase_sequence_rotating",
+      "tolerance_absolute": 0.03,
+      "expected_max_abs_difference": 0.0020524822183695113,
+      "description": "Independent lab-frame integrator and rotating-frame RWA reference agree at the expected RWA level."
+    },
+    {
+      "lab_case": "coupled_cz_lab",
+      "rotating_case": "coupled_cz_rotating",
+      "tolerance_absolute": 0.03,
+      "expected_max_abs_difference": 0.01695717668761787,
+      "description": "Independent lab-frame integrator and rotating-frame RWA reference agree at the expected RWA level."
+    }
+  ],
+  "rejections": [
+    {
+      "name": "cz_unknown_coupler",
+      "model": "coupled",
+      "program": "CZ G0102\nM Q01 Q02\n",
+      "calibration_mutation": "drop_coupler",
+      "error_contains": "G0102"
+    },
+    {
+      "name": "multi_qubit_m_without_multi_model",
+      "model": "single",
+      "program": "M Q01 Q02\n",
+      "error_contains": "line 1"
+    },
+    {
+      "name": "unsupported_rz",
+      "model": "single",
+      "program": "RZ Q01\n",
+      "error_contains": "RZ"
+    },
+    {
+      "name": "overlap_same_block",
+      "model": "single",
+      "program": "X Q01\nY Q01\n",
+      "error_contains": "overlap"
+    },
+    {
+      "name": "instruction_after_measurement",
+      "model": "single",
+      "program": "M Q01\nX Q01\n",
+      "error_contains": "line 2"
+    },
+    {
+      "name": "duplicate_measurement",
+      "model": "coupled",
+      "program": "M Q01 Q01\n",
+      "error_contains": "Q01"
+    },
+    {
+      "name": "invalid_frame",
+      "model": "single",
+      "frame": "fourier",
+      "program": "X Q01\n",
+      "error_contains": "frame"
+    },
+    {
+      "name": "cz_without_circuit_model",
+      "model": "coupled",
+      "omit_circuit": true,
+      "program": "CZ G0102\nB Q01 Q02\nM Q01 Q02\n",
+      "error_contains": "multi-qubit QCIS with CZ"
+    }
+  ]
+}
