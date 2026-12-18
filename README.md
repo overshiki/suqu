@@ -76,40 +76,22 @@ dune build                     # builds suquc
 
 With an NVIDIA GPU and the CUDA Toolkit installed, `./scripts/build_cuda.sh`
 builds a drop-in CUDA engine in `_build_cuda/suqu_engine_cuda` that accepts the
-**same IR v1 JSON** and emits the **same result JSON** — no compiler or IR
-changes. Independent `evolve` operations in one program (such as a Python
-experiment sweep) are batched onto the GPU automatically; small eigensolves and
-sparse workspace assembly stay on the CPU. See
-`docs/known-differences.md#cuda-backend-suqu_engine_cuda` for offload thresholds
-and limits.
+same IR v1 JSON and emits the same result JSON. Independent `evolve` operations
+in one program are batched onto the GPU automatically; small eigensolves stay
+on the CPU.
 
 ```sh
 ./scripts/build_cuda.sh        # configures _build_cuda/ with -DSUQU_ENABLE_CUDA=ON
-suquc examples/grounded_transmon.json --hamiltonian --spectrum -o spec.ir.json
-_build_cuda/suqu_engine_cuda spec.ir.json
-# or select it in the Python/glue runners:
-SUQU_ENGINE="$PWD/_build_cuda/suqu_engine_cuda" python3 glue/run_suqu.py \
-    examples/grounded_transmon.json --compiler-arg=--hamiltonian --compiler-arg=--spectrum
+_build_cuda/suqu_engine_cuda spec.ir.json --stats
 ```
 
-Set `CUDA_VISIBLE_DEVICES=<n>` (or `SUQU_CUDA_DEVICE=<n>`) to pick a GPU, and
-pass `--stats` to `suqu_engine_cuda` to print GPU/CPU case counts to stderr.
-`SUQU_CUDA_ARCH` overrides the CMake CUDA architecture (default `native`).
-
-For multi-device or parameter-grid sweeps, `suquc --grid` fuses independent
-branches, eliminates shared subexpressions (one Hamiltonian subgraph per
-distinct device), and chunks against the backend's registered capabilities.
-`suqu_engine_cuda` also accepts `{"version":1,"programs":[...]}` envelopes and a
-persistent `--serve` worker mode (reused automatically by `suqu_experiment`):
-
-```sh
-python3 glue/run_suqu.py --target cuda \
-    --compiler-arg=--grid --compiler-arg=my_grid.json \
-    --manifest grid.manifest.json
-```
-
-See `docs/parallel-compilation.md` for the grid JSON format, capability schema,
-and persistent-worker protocol.
+Select it in the Python/glue runners with
+`SUQU_ENGINE="$PWD/_build_cuda/suqu_engine_cuda"`. `CUDA_VISIBLE_DEVICES` or
+`SUQU_CUDA_DEVICE` picks the GPU, and `SUQU_CUDA_ARCH` overrides the CUDA
+architecture (default `native`). See
+`docs/known-differences.md#cuda-backend-suqu_engine_cuda` for offload
+thresholds and limits, and `docs/parallel-compilation.md` for `--grid`
+envelopes and the persistent `--serve` worker mode.
 
 ## Test
 
@@ -123,12 +105,10 @@ ctest --test-dir _build_cpp --output-on-failure   # C++ + Python-driven parity t
 
 ## Performance benchmarks
 
-Reproducible end-to-end sweep benchmarks (`scripts/benchmark_backends.py`) run
-the **same compiled IR v1** through the CPU engine (Eigen, 1 thread on a Xeon
-Gold 6530), single-trajectory GPU (`--max-batch=1`), and batch GPU (persistent
-SM work queue + batched Jacobi) on an NVIDIA RTX 5090 (CUDA 13.1). Every case
-passes the cross-backend accuracy gate (max density-matrix / observable
-difference ≤ `8.1e-12`, typically ~`1e-15`).
+Reproducible sweep benchmarks (`scripts/benchmark_backends.py`) run the **same
+compiled IR v1** on a CPU (Xeon Gold 6530, 1 thread), a single-trajectory GPU,
+and a batched GPU (NVIDIA RTX 5090). Every case agrees across backends
+(density-matrix / observable difference ≤ `8.1e-12`, typically ~`1e-15`).
 
 Selected medians from the [full benchmark report](demo/suqu-experiment/benchmark/results/backends-full/report.md):
 
@@ -149,19 +129,10 @@ Selected medians from the [full benchmark report](demo/suqu-experiment/benchmark
 
 ![Throughput vs batch size](demo/suqu-experiment/benchmark/results/backends-full/figures/throughput_vs_batch.png)
 
-- **Batching is what unlocks the GPU.** Single-trajectory GPU execution loses to
-  1 CPU thread on small Hilbert spaces because per-operation launch overhead
-  dominates. Fusing independent sweep branches onto the persistent batch engine
-  overtakes 1 CPU thread around `B = 8` and reaches **~11–13× at `B = 512`**
-  (and **~79×** over `--max-batch=1`).
-- **Small eigensolves stay on CPU.** `d ≤ 32` Jacobi grids are dominated by
-  host/device transfer and launch cost; `suqu_engine_cuda` keeps them on CPU
-  automatically.
-- **Open systems improve further after this run.** This report predates the
-  structured Lindblad fast path (diagonal `H` + sparse/diagonal `L_k`), which
-  cuts `d = 3` Lindblad kernel time another **3.8×** and reaches **74.6× vs.
-  1 CPU thread** at `d = 16` (`max |Δ| ≤ 3e-15`); see
-  `docs/known-differences.md`.
+**In short:** batch GPU is a big win for sweeps — from about 2× at 8
+trajectories up to 13× at 512 — while tiny eigensolves (d ≤ 32) stay on the CPU
+automatically. Open-system runs benefit further from the Lindblad fast path
+(see `docs/known-differences.md` for details and limits).
 
 To reproduce (see `demo/suqu-experiment/benchmark/README.md` for options):
 
@@ -289,6 +260,7 @@ Run `suquc --help` for the full list. Every mode writes IR JSON to stdout, or to
 | `--grid grid.json` | fuse device × patch × sweep × shot branches with CSE; chunk against `--target` capabilities |
 | `--drive drive.json` | sampled-waveform driven evolution (single mode) |
 | `--gate gate.json` | driven-gate process/average fidelity and leakage (single mode) |
+| `--qcis program.qcis --calibration cal.json` | compile a QCIS v1 program to IR (`--frame rotating` or `--frame lab`; positional circuit JSON optional for one qubit, required for multi-qubit `CZ`) |
 
 Example:
 
@@ -311,6 +283,16 @@ Example circuits shipped in `examples/`:
 | `two_qubit.json` | 1+1 grounded | multi-mode `--hamiltonian` (4×4 truncated) |
 | `three_mode_coupler.json` | 2+1+2 (F-G-F) | `--hamiltonian --coupling` (three-mode metrics) |
 
+### QCIS front end
+
+`suquc --qcis program.qcis --calibration cal.json` compiles a line-oriented
+QCIS v1 program (`X`/`Y`/`X2P`/`X2M`/`Y2P`/`Y2M`, `CZ`, `I`, `B`, terminal `M`)
+against a strict calibration JSON into the existing IR v1, then runs through
+the same engine. `--frame rotating` (default) uses the rotating-wave lowering;
+`--frame lab` samples the explicit carrier. In Python,
+`suqu_experiment.run_qcis` wraps the same path. Syntax, calibration schema,
+timing/virtual-Z semantics, frame choice, and non-goals are in `docs/qcis.md`.
+
 ### Glue runner
 
 ```sh
@@ -325,8 +307,9 @@ required when the option starts with `-`). See `glue/README.md`.
 
 ### Input formats
 
-Four input files are accepted besides the circuit. All four are shown below;
-working copies live in `examples/`.
+Five input files are accepted besides the circuit (the patch, sweep, drive,
+gate, and QCIS/calibration inputs). All are shown below or in
+`docs/qcis.md`; working copies of the JSON inputs live in `examples/`.
 
 #### 1. Circuit specification (positional argument)
 
@@ -429,11 +412,38 @@ behavior (zero carrier) remains supported through the computed
 `average_gate_fidelity`, `unitarity_error`, `average_leakage`,
 `survival_probability`, `leakage0`, `leakage1`, `unitary`, `raw_unitary`.
 
+#### 6. `--qcis program.qcis --calibration cal.json` — QCIS v1 program
+
+QCIS text (one instruction per line, `#` comment lines) plus a strict
+calibration JSON describing each qubit (`f01_ghz`, `anharmonicity_ghz`, `pi`
+and `pi_half` pulse envelopes) and coupler (`target_mode`, `flux` envelope).
+The calibration `frame` field (or `--frame`) selects `rotating` (default) or
+`lab`. A positional circuit JSON supplies the device model; it is optional for
+a single qubit and required for `CZ`.
+
+```json
+{
+  "frame": "rotating",
+  "qubits": {
+    "Q01": {
+      "mode": 0, "f01_ghz": 4.93, "anharmonicity_ghz": -0.25,
+      "pi": { "shape": "cosine", "duration_ns": 200.0, "peak_amp": 0.0642 },
+      "pi_half": { "shape": "cosine", "duration_ns": 200.0, "peak_amp": 0.0321 }
+    }
+  }
+}
+```
+
+Result keys are `measurement_<Q>_<bit>` per measured outcome, plus
+`qcis_evolution`. Idle `I`, barrier `B`, virtual-Z phases, the full calibration
+schema, and worked examples are in `docs/qcis.md`.
+
 ## Layout
 
 ```text
 suqu/lib/      OCaml compiler library (circuit, qubit, hamiltonian, ir,
-               parameterized, waveform, decoherence, noise_decoherence)
+               parameterized, waveform, decoherence, noise_decoherence,
+               qcis, calibration, pulse_schedule, qcis_compile, qcis_multi)
 suqu/bin/      suquc
 suqu/test/     OCaml unit tests + CLI tests
 cpp/src/       suqu_engine (engine.cpp = numerics, main.cpp = CLI)
