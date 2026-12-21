@@ -89,6 +89,9 @@ let finite value =
   if not (Float.is_finite value) then raise_parse "IR scalars must be finite";
   value
 
+(* Serialization convention: real complex numbers are emitted as plain JSON
+   numbers (canonical form), complex ones as {"re":..,"im":..}; both forms are
+   accepted on input so old real-only IR stays readable. *)
 let scalar_to_json { re; im } =
   finite re |> ignore;
   finite im |> ignore;
@@ -115,6 +118,8 @@ let matrix_to_json matrix =
     (Array.to_list
        (Array.map (fun row -> `List (Array.to_list (Array.map scalar_to_json row))) matrix))
 
+(* Parse a square-ish nested list of scalars, rejecting jagged rows early
+   (the engine assumes every matrix is rectangular). *)
 let matrix_of_json = function
   | `List rows ->
       let matrix =
@@ -205,6 +210,8 @@ let samples_of_json json =
         samples
   | _ -> raise_parse "drive_samples must be a matrix of complex scalars"
 
+(* Emit one operation with its array position as "index"; operand fields are
+   integer slot references into earlier elements of the same array. *)
 let op_to_json idx op =
   let base = [ ("index", `Int idx) ] in
   match op with
@@ -304,6 +311,8 @@ let op_to_json idx op =
       :: ("operand", `Int operand)
       :: base
 
+(* Decode one operation and enforce the schema invariant that its "index"
+   field equals its position in the operations array. *)
 let op_of_json ~index assoc =
   let field key =
     match List.assoc_opt key assoc with
@@ -427,6 +436,8 @@ let op_of_json ~index assoc =
   check_index ();
   operation
 
+(* Product of per-mode dimensions with explicit empty/positive/overflow
+   checks, so Hilbert-space sizes can never silently wrap. *)
 let product ?(field = "nlevel") = function
   | [] -> raise_parse (field ^ " must not be empty")
   | levels ->
@@ -437,6 +448,8 @@ let product ?(field = "nlevel") = function
           total * level)
         1 levels
 
+(* IR programs are a topologically ordered dataflow: every operand must refer
+   to an earlier slot (never forward, never itself). *)
 let validate_operand ~index operand =
   if operand < 0 || operand >= index then
     raise_parse
@@ -449,6 +462,9 @@ let validate_operands ~index operands =
 
 let validate_nlevels levels = ignore (product levels)
 
+(* Per-operation structural validation: shapes, operand references, mode
+   counts, truncation direction, evolve time grids, and gate-fidelity basis
+   alternatives.  This is the compiler/engine contract checked on both sides. *)
 let validate_op ~index = function
   | Diagonalize { matrix } ->
       let rows = Array.length matrix in
@@ -540,6 +556,7 @@ let validate_op ~index = function
         raise_parse "gate_fidelity drive_samples must match time_points length"
   | StoreResult { label = _; operand } -> validate_operand ~index operand
 
+(* Validate every operation in order and require store labels to be unique. *)
 let validate_program program =
   let labels = Hashtbl.create 16 in
   List.iteri
@@ -582,6 +599,8 @@ let program_of_json = function
 
 let to_string program = Yojson.Safe.pretty_to_string (program_to_json program)
 
+(* Parse JSON text into an IR program, wrapping JSON syntax errors as
+   [Parse_error] alongside schema errors. *)
 let of_string string =
   try program_of_json (Yojson.Safe.from_string string) with
   | Yojson.Json_error message -> raise_parse ("invalid IR JSON: " ^ message)

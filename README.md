@@ -140,6 +140,10 @@ To reproduce (see `demo/suqu-experiment/benchmark/README.md` for options):
 python3 scripts/benchmark_backends.py run --gpu 5
 ```
 
+Pair-factorised 9- and 36-qubit AshN B/SU(4) compilation + simulation
+benchmarks against the QCIS path are recorded in
+`demo/suqu-experiment/benchmark/results/ashn-compilation-2026-12-21/ashn_compilation.md`.
+
 ## Python experiments (`demo/suqu-experiment`)
 
 `demo/suqu-experiment` is a pure-Python package (`suqu_experiment`; numpy,
@@ -261,6 +265,7 @@ Run `suquc --help` for the full list. Every mode writes IR JSON to stdout, or to
 | `--drive drive.json` | sampled-waveform driven evolution (single mode) |
 | `--gate gate.json` | driven-gate process/average fidelity and leakage (single mode) |
 | `--qcis program.qcis --calibration cal.json` | compile a QCIS v1 program to IR (`--frame rotating` or `--frame lab`; positional circuit JSON optional for one qubit, required for multi-qubit `CZ`) |
+| `--format <fmt> --target <target> program --calibration cal.json` | unified `suqu` compilation: formats `qcis`, `suqu-json`, `ashn-json`; targets `qcis`, `ashn` (`--qcis` remains a QCIS alias) |
 
 Example:
 
@@ -292,6 +297,24 @@ the same engine. `--frame rotating` (default) uses the rotating-wave lowering;
 `--frame lab` samples the explicit carrier. In Python,
 `suqu_experiment.run_qcis` wraps the same path. Syntax, calibration schema,
 timing/virtual-Z semantics, frame choice, and non-goals are in `docs/qcis.md`.
+
+### AshN front end
+
+The separate AshN target (`suqu/lib/ashn`) accepts abstract `suqu-json`
+programs or physical `ashn-json` programs and lowers calibrated B/SU(4) gates to
+existing IR v1 evolution/pulse programs (no IR or engine changes):
+
+```sh
+suquc --format suqu-json --target ashn program.json --calibration ashn_cal.json -o program.ir.json
+_build_cpp/suqu_engine program.ir.json
+```
+
+In Python, `suqu_experiment.suqu.run_program` provides clean format/target
+selection and AshN program/calibration helpers; `run_qcis` remains compatible.
+Calibration schema, effective Hamiltonian conventions, virtual-Z/terminal
+measurement rules and explicit non-goals (including the pair-factorised 9/36
+qubit benchmark scope) are in `docs/ashn.md`; the architecture is in
+`docs/suqu-compilation-design.md`.
 
 ### Glue runner
 
@@ -441,9 +464,10 @@ schema, and worked examples are in `docs/qcis.md`.
 ## Layout
 
 ```text
-suqu/lib/      OCaml compiler library (circuit, qubit, hamiltonian, ir,
-               parameterized, waveform, decoherence, noise_decoherence,
-               qcis, calibration, pulse_schedule, qcis_compile, qcis_multi)
+suqu/lib/      OCaml compiler library: compiler/ (common mixed-circuit model,
+               target interface, pipeline, KAK, suqu-json, scheduling core),
+               qcis/ (QCIS format/ISA/calibration/lowering), ashn/ (AshN
+               model/ISA/calibration/scheduler/B-pass/single-qubit pass/lowering)
 suqu/bin/      suquc
 suqu/test/     OCaml unit tests + CLI tests
 cpp/src/       suqu_engine (engine.cpp = numerics, main.cpp = CLI)
@@ -465,6 +489,10 @@ docs/          IR schema, testing guide, known differences
   virtual-Z phase, calibration schema, rotating/lab frames, terminal
   measurements, CLI examples, and explicit non-goals); it is lowered to the
   existing IR v1 and the numerical engine is unchanged.
+- `docs/ashn.md` — AshN effective model, calibration/workflow, formats/targets,
+  Python `suqu` namespace, and non-goals.
+- `docs/suqu-compilation-design.md` — shared compilation architecture: formats
+  vs instruction sets, targets, pass model and target directories.
 - `docs/testing.md` — test coverage map and how each target runs.
 - `docs/known-differences.md` — supported models, conventions, and deliberate
   divergences from [`pysuqu`](https://github.com/znb888/pysuqu).

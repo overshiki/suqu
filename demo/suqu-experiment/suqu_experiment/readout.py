@@ -83,6 +83,7 @@ class ReadoutConsistency:
 
 
 def _as_float_array(value: Any, name: str, shape: tuple[int, ...] | None) -> np.ndarray:
+    """Convert to a finite float array with an optional exact shape check."""
     array = np.asarray(value, dtype=float)
     if shape is not None and array.shape != shape:
         raise ReadoutError(f"{name} must have shape {shape}, got {array.shape}")
@@ -115,6 +116,7 @@ class ReadoutModel:
     confusion: np.ndarray
 
     def __post_init__(self) -> None:
+        """Validate and copy centres/widths/confusion (rows stochastic)."""
         centres = _as_float_array(self.centres, "centres", None)
         if centres.ndim != 2 or centres.shape[1] != 2:
             raise ReadoutError(f"centres must be (n, 2), got {centres.shape}")
@@ -163,6 +165,7 @@ class ReadoutModel:
     # -- derived quantities ------------------------------------------------
     @property
     def n_levels(self) -> int:
+        """Number of prepared/read-out states in the model."""
         return int(self.centres.shape[0])
 
     @property
@@ -316,6 +319,7 @@ class MeasurementRecord:
 
     @property
     def shots(self) -> int:
+        """Number of IQ samples drawn in this acquisition."""
         return int(self.iq.size)
 
 

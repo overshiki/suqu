@@ -77,6 +77,7 @@
  (deps
   ../scripts/audit_fixtures.py
   ../scripts/fixture_provenance.py
+  ../scripts/export_ashn_fixtures.py
   (glob_files ../scripts/export_p*.py)
   (glob_files fixtures/*.json))
  (action
@@ -120,3 +121,109 @@
  (deps ../scripts/export_p96_qcis_fixtures.py fixtures/qcis_v1.json)
  (action
   (run python3 ../scripts/export_p96_qcis_fixtures.py --check --output fixtures/qcis_v1.json)))
+
+(test
+ (name test_p99_compilation_model)
+ (libraries suqu ounit2)
+ (action
+  (run %{test} -runner sequential -no-cache-filename)))
+
+(test
+ (name test_p100_qcis_split)
+ (libraries suqu ounit2)
+ (action
+  (run %{test} -runner sequential -no-cache-filename)))
+
+(test
+ (name test_p101_scheduler_split)
+ (libraries suqu ounit2 yojson)
+ (action
+  (run %{test} -runner sequential -no-cache-filename)))
+
+(test
+ (name test_p102_pipeline)
+ (libraries suqu ounit2)
+ (action
+  (run %{test} -runner sequential -no-cache-filename)))
+
+(test
+ (name test_p103_suqu_json)
+ (libraries suqu ounit2)
+ (action
+  (run %{test} -runner sequential -no-cache-filename)))
+
+(test
+ (name test_p104_kak)
+ (libraries suqu ounit2 yojson)
+ (deps fixtures/p104_kak.json)
+ (action
+  (setenv SUQU_P104_KAK_FIXTURE fixtures/p104_kak.json
+    (run %{test} -runner sequential -no-cache-filename))))
+
+(rule
+ (alias fixtures)
+ (deps ../scripts/export_p104_kak_fixtures.py fixtures/p104_kak.json)
+ (action
+  (run python3 ../scripts/export_p104_kak_fixtures.py --check --output fixtures/p104_kak.json)))
+
+(test
+ (name test_p105_qcis_pass)
+ (libraries suqu ounit2 yojson)
+ (deps fixtures/p105_qcis_synthesis.json)
+ (action
+  (setenv SUQU_P105_QCIS_SYNTH_FIXTURE fixtures/p105_qcis_synthesis.json
+    (run %{test} -runner sequential -no-cache-filename))))
+
+(rule
+ (alias fixtures)
+ (deps ../scripts/export_p105_qcis_synthesis_fixtures.py fixtures/p105_qcis_synthesis.json)
+ (action
+  (run python3 ../scripts/export_p105_qcis_synthesis_fixtures.py --check --output fixtures/p105_qcis_synthesis.json)))
+
+(test
+ (name test_p106_ashn_model)
+ (libraries suqu ounit2 yojson)
+ (deps fixtures/ashn_v1.json)
+ (action
+  (setenv SUQU_P106_AShN_FIXTURE fixtures/ashn_v1.json
+    (run %{test} -runner sequential -no-cache-filename))))
+
+(rule
+ (alias fixtures)
+ (deps ../scripts/export_ashn_fixtures.py fixtures/ashn_v1.json)
+ (action
+  (run python3 ../scripts/export_ashn_fixtures.py --check --output fixtures/ashn_v1.json)))
+
+(test
+ (name test_p107_ashn_isa)
+ (libraries suqu ounit2 yojson)
+ (action
+  (run %{test} -runner sequential -no-cache-filename)))
+
+(test
+ (name test_p108_ashn_b_pass)
+ (libraries suqu ounit2)
+ (action
+  (run %{test} -runner sequential -no-cache-filename)))
+
+
+(test
+ (name test_p109_ashn_single_qubit)
+ (libraries suqu ounit2)
+ (action
+  (run %{test} -runner sequential -no-cache-filename)))
+
+
+(test
+ (name test_p110_ashn_lowering)
+ (libraries suqu ounit2 yojson)
+ (deps fixtures/p110_ashn_lowering.json)
+ (action
+  (setenv SUQU_P110_ASHN_FIXTURE fixtures/p110_ashn_lowering.json
+    (run %{test} -runner sequential -no-cache-filename))))
+
+(rule
+ (alias fixtures)
+ (deps ../scripts/export_p110_ashn_fixtures.py fixtures/p110_ashn_lowering.json)
+ (action
+  (run python3 ../scripts/export_p110_ashn_fixtures.py --check --output fixtures/p110_ashn_lowering.json)))

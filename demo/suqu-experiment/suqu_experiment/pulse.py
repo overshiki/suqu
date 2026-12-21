@@ -44,6 +44,7 @@ class Envelope:
     phase: float = 0.0
 
     def __post_init__(self) -> None:
+        """Normalize times to ns and reject unknown shapes/non-positive widths."""
         object.__setattr__(self, "duration", to_ns(self.duration))
         object.__setattr__(self, "start", to_ns(self.start))
         if self.shape not in SHAPES:
@@ -55,9 +56,11 @@ class Envelope:
 
     @property
     def stop(self) -> float:
+        """End time of the envelope in ns (start + duration)."""
         return self.start + self.duration
 
     def _baseband(self, t: np.ndarray) -> np.ndarray:
+        """Evaluate the unphased, un-DRAGed shape on local times in [0, duration]."""
         duration = self.duration
         if self.shape == "constant":
             # Bound by the envelope window; otherwise a delayed pulse would be
@@ -100,15 +103,18 @@ class Sequence:
     initial_state: list[complex] | None = None
 
     def __post_init__(self) -> None:
+        """Copy the envelope list and normalize any explicit initial state."""
         self.envelopes = list(self.envelopes)
         if self.initial_state is not None:
             self.initial_state = [complex(value) for value in self.initial_state]
 
     @property
     def duration(self) -> float:
+        """Total sequence duration: the latest envelope stop (0 if empty)."""
         return max((envelope.stop for envelope in self.envelopes), default=0.0)
 
     def envelope(self, t: np.ndarray, *, drag_scale: float = 0.0) -> np.ndarray:
+        """Sum active envelopes at absolute times ``t`` (with per-pulse phases)."""
         t = np.asarray(t, dtype=float)
         total = np.zeros_like(t, dtype=complex)
         # A sample drives the interval that follows it, so a sample sitting on a

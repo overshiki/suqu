@@ -58,6 +58,10 @@ EXPORTERS = [
     "export_p85_carrier_fixtures.py",
     "export_p87_carrier_validation_fixtures.py",
     "export_p96_qcis_fixtures.py",
+    "export_ashn_fixtures.py",
+    "export_p104_kak_fixtures.py",
+    "export_p105_qcis_synthesis_fixtures.py",
+    "export_p110_ashn_fixtures.py",
 ]
 
 

@@ -62,11 +62,13 @@ class SuquResult:
     elapsed_s: float
 
     def vector(self, label: str) -> list[complex]:
+        """Decode a stored vector result by its label."""
         from .ir import decode_vector
 
         return decode_vector(self.values[label])
 
     def real_vector(self, label: str) -> list[float]:
+        """Real parts of a stored vector result."""
         return [value.real for value in self.vector(label)]
 
 
@@ -98,6 +100,7 @@ def _candidates(name: str) -> list[Path]:
 
 
 def find_engine(explicit: str | os.PathLike[str] | None = None) -> Path:
+    """Locate ``suqu_engine``: explicit path, SUQU_ENGINE, build tree, PATH."""
     if explicit is not None:
         path = Path(explicit)
         if not path.is_file():
@@ -119,6 +122,7 @@ def find_engine(explicit: str | os.PathLike[str] | None = None) -> Path:
 
 
 def find_compiler(explicit: str | os.PathLike[str] | None = None) -> Path:
+    """Locate ``suquc``: explicit path, SUQU_COMPILER, build tree, PATH."""
     if explicit is not None:
         path = Path(explicit)
         if not path.is_file():
@@ -145,10 +149,12 @@ _SHARED_WORKERS_LOCK = threading.Lock()
 
 
 def _worker_key(binary: Path) -> tuple[str, str]:
+    """Sharing key: binary path plus GPU visibility, so CUDA contexts stay per-device."""
     return (str(binary.resolve()), os.environ.get("CUDA_VISIBLE_DEVICES", ""))
 
 
 def _supports_serve(binary: Path) -> bool:
+    """Probe (and cache) whether the engine binary supports ``--serve``."""
     key = str(binary.resolve())
     with _SERVE_SUPPORT_LOCK:
         if key in _SERVE_SUPPORT:
@@ -174,6 +180,7 @@ class _PersistentWorker:
     """
 
     def __init__(self, binary: Path) -> None:
+        """Start the framed stdio worker and its daemon response reader."""
         self.binary = binary
         self._lock = threading.RLock()
         self._responses: queue.Queue[dict[str, Any] | BaseException] = queue.Queue()
@@ -190,9 +197,11 @@ class _PersistentWorker:
 
     @property
     def alive(self) -> bool:
+        """True while the worker process is running and not closed by us."""
         return not self._closed and self._proc.poll() is None
 
     def _read_loop(self) -> None:
+        """Read length-prefixed JSON responses; propagate failure to waiters."""
         assert self._proc.stdout is not None
         try:
             while True:
@@ -223,6 +232,7 @@ class _PersistentWorker:
             )
 
     def run(self, ir_text: str, timeout_s: float) -> dict[str, Any]:
+        """Submit one framed IR request and wait for its matching response."""
         with self._lock:
             if self._closed or self._proc.poll() is not None:
                 raise SuquEngineError("suqu_engine serve worker is not running")
@@ -264,6 +274,7 @@ class _PersistentWorker:
             return result
 
     def close(self) -> None:
+        """Kill and reap the worker; idempotent and safe under the lock."""
         with self._lock:
             if self._closed:
                 return
@@ -296,6 +307,7 @@ def _acquire_worker(binary: Path) -> _PersistentWorker:
 
 
 def _release_worker(binary: Path, worker: _PersistentWorker) -> None:
+    """Drop one reference to a shared worker; close it at refcount zero."""
     key = _worker_key(binary)
     with _SHARED_WORKERS_LOCK:
         entry = _SHARED_WORKERS.get(key)
@@ -311,6 +323,7 @@ def _release_worker(binary: Path, worker: _PersistentWorker) -> None:
 
 
 def _shutdown_all_workers() -> None:
+    """atexit hook: close every persistent engine worker still registered."""
     with _SHARED_WORKERS_LOCK:
         workers = [worker for worker, _ in _SHARED_WORKERS.values()]
         _SHARED_WORKERS.clear()
@@ -338,6 +351,7 @@ class Engine:
         timeout_s: float = 600.0,
         keep_ir: Path | None = None,
     ) -> None:
+        """Resolve the engine binary and configure timeout/IR retention."""
         self.binary = find_engine(binary)
         self.timeout_s = timeout_s
         self.keep_ir = keep_ir
@@ -345,11 +359,13 @@ class Engine:
         self._release: weakref.finalize | None = None
 
     def close(self) -> None:
+        """Release this handle's reference to a shared serve worker."""
         if self._release is not None and self._release.alive:
             self._release()
         self._worker = None
 
     def run(self, program: Program | Mapping[str, Any]) -> SuquResult:
+        """Execute one IR program and return its decoded result."""
         document = program.to_json() if isinstance(program, Program) else dict(program)
         try:
             text = json.dumps(document, allow_nan=False)
@@ -406,4 +422,5 @@ def run_program(
     binary: str | os.PathLike[str] | None = None,
     timeout_s: float = 600.0,
 ) -> SuquResult:
+    """One-shot convenience wrapper around :class:`Engine`."""
     return Engine(binary, timeout_s=timeout_s).run(program)

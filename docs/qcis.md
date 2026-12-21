@@ -1,7 +1,12 @@
 # QCIS v1 compile-time subset
 
-QCIS support in Suqu is an **OCaml compile-time layer over the existing IR v1**:
-`suquc --qcis` parses a line-oriented QCIS program and a calibration JSON,
+QCIS support in Suqu is an **OCaml compile-time layer over the existing IR v1**.
+QCIS is one instruction-set target in the `suqu` compilation layer: `suqu-json`
+abstract programs and `qcis` text can target `--target qcis`, while the
+separate AshN target lives under `suqu/lib/ashn` and has its own calibration
+and instruction set (see [`docs/ashn.md`](ashn.md) and
+[`docs/suqu-compilation-design.md`](suqu-compilation-design.md)).
+Concretely, `suquc --qcis` parses a line-oriented QCIS program and a calibration JSON,
 schedules the instructions, and emits an ordinary IR v1 program made only of
 existing operations (`Hamiltonian.build`, `DiagonalizeOperand`,
 `KroneckerProduct`, `Evolve`, `Expectation`, `StoreResult`, etc.).

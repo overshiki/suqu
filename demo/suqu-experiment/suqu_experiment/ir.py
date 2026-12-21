@@ -81,6 +81,7 @@ def encode_complex(value: complex) -> float | dict[str, float]:
 
 
 def decode_complex(value: Any) -> complex:
+    """Decode a real number or {"re","im"} object into a complex number."""
     if isinstance(value, (int, float)):
         return complex(value)
     if isinstance(value, dict):
@@ -89,10 +90,12 @@ def decode_complex(value: Any) -> complex:
 
 
 def encode_vector(vector: Sequence[complex] | np.ndarray) -> list[Any]:
+    """Encode a vector as a flat JSON array of canonical scalars."""
     return [encode_complex(entry) for entry in np.ravel(np.asarray(vector, dtype=complex))]
 
 
 def encode_matrix(matrix: Sequence[Sequence[complex]] | np.ndarray) -> list[list[Any]]:
+    """Encode a finite 2-D matrix as nested JSON arrays of canonical scalars."""
     array = np.asarray(matrix, dtype=complex)
     if array.ndim != 2:
         raise ValueError(f"matrix must be 2-D, got shape {array.shape}")
@@ -102,10 +105,12 @@ def encode_matrix(matrix: Sequence[Sequence[complex]] | np.ndarray) -> list[list
 
 
 def decode_vector(values: Iterable[Any]) -> list[complex]:
+    """Decode a JSON vector into a Python list of complex numbers."""
     return [decode_complex(value) for value in values]
 
 
 def decode_matrix(rows: Iterable[Iterable[Any]]) -> np.ndarray:
+    """Decode nested JSON arrays into a complex NumPy matrix."""
     return np.array([[decode_complex(entry) for entry in row] for row in rows], dtype=complex)
 
 
@@ -129,9 +134,11 @@ class Program:
     # -- low level --------------------------------------------------------
     @property
     def last_index(self) -> int:
+        """Slot index of the most recently emitted operation (-1 if empty)."""
         return len(self.operations) - 1
 
     def _add(self, payload: dict[str, Any]) -> int:
+        """Append an operation with its positional index and update shape bookkeeping."""
         index = len(self.operations)
         payload = dict(payload)
         payload["index"] = index
@@ -173,9 +180,11 @@ class Program:
         return operand
 
     def to_json(self) -> dict[str, Any]:
+        """Return the complete IR document (version 1, operations array)."""
         return {"version": IR_VERSION, "operations": list(self.operations)}
 
     def to_text(self, *, indent: int | None = None) -> str:
+        """Serialize the IR document to strict JSON (NaN/Infinity rejected)."""
         return json.dumps(self.to_json(), allow_nan=False, indent=indent)
 
     # -- producers --------------------------------------------------------
@@ -344,6 +353,7 @@ class Program:
         return self._add({"op": "matmul", "operands": checked})
 
     def scale(self, operand: int, factor: complex) -> int:
+        """Multiply an earlier matrix value by a complex scalar."""
         return self._add(
             {
                 "op": "scale",
@@ -353,6 +363,7 @@ class Program:
         )
 
     def add(self, operands: Sequence[int]) -> int:
+        """Sum earlier matrix values after checking their recorded shapes agree."""
         checked = [self._require(op, what="add operands") for op in operands]
         if not checked:
             raise ValueError("add requires at least one operand")
@@ -363,6 +374,7 @@ class Program:
         return self._add({"op": "add", "operands": checked})
 
     def store(self, label: str, operand: int) -> int:
+        """Attach a unique result label to an earlier value for engine output."""
         if not label:
             raise ValueError("result label must be non-empty")
         if label in self._labels:
@@ -378,6 +390,7 @@ class Program:
 
 
 def _clean_nlevel(nlevel: Sequence[int]) -> list[int]:
+    """Normalize a level list and run the same positivity/overflow checks as the engine."""
     levels = [int(level) for level in nlevel]
     level_product(levels)  # validates positivity and overflow
     return levels

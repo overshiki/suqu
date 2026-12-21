@@ -1,0 +1,967 @@
+{
+  "calibrations": {
+    "lab": {
+      "frame": "lab",
+      "levels": [
+        2,
+        2
+      ],
+      "pairs": {
+        "P01": {
+          "ashn": {
+            "detuning_over_2pi_ghz": 0.0,
+            "duration_ns": 30.0,
+            "omega1_over_2pi_ghz": 0.01,
+            "omega2_over_2pi_ghz": 0.005
+          },
+          "b": {
+            "detuning_over_2pi_ghz": 0.0,
+            "duration_ns": 40.0,
+            "omega1_over_2pi_ghz": 0.0139875,
+            "omega2_over_2pi_ghz": 0.0
+          },
+          "exchange_over_2pi_ghz": 0.00625,
+          "qubits": [
+            "Q0",
+            "Q1"
+          ],
+          "resonance_ghz": 4.0
+        }
+      },
+      "qubits": {
+        "Q0": {
+          "frequency_ghz": 4.0,
+          "mode": 0,
+          "pi": {
+            "duration_ns": 40.0,
+            "peak_amp": 0.025,
+            "shape": "cosine",
+            "sigma": 10.0
+          },
+          "pi_half": {
+            "duration_ns": 20.0,
+            "peak_amp": 0.025,
+            "shape": "cosine",
+            "sigma": 5.0
+          }
+        },
+        "Q1": {
+          "frequency_ghz": 4.0,
+          "mode": 1,
+          "pi": {
+            "duration_ns": 40.0,
+            "peak_amp": 0.025,
+            "shape": "cosine",
+            "sigma": 10.0
+          },
+          "pi_half": {
+            "duration_ns": 20.0,
+            "peak_amp": 0.025,
+            "shape": "cosine",
+            "sigma": 5.0
+          }
+        }
+      }
+    },
+    "rotating": {
+      "frame": "rotating",
+      "levels": [
+        2,
+        2
+      ],
+      "pairs": {
+        "P01": {
+          "ashn": {
+            "detuning_over_2pi_ghz": 0.0,
+            "duration_ns": 30.0,
+            "omega1_over_2pi_ghz": 0.01,
+            "omega2_over_2pi_ghz": 0.005
+          },
+          "b": {
+            "detuning_over_2pi_ghz": 0.0,
+            "duration_ns": 40.0,
+            "omega1_over_2pi_ghz": 0.0139875,
+            "omega2_over_2pi_ghz": 0.0
+          },
+          "exchange_over_2pi_ghz": 0.00625,
+          "qubits": [
+            "Q0",
+            "Q1"
+          ],
+          "resonance_ghz": 4.0
+        }
+      },
+      "qubits": {
+        "Q0": {
+          "frequency_ghz": 4.0,
+          "mode": 0,
+          "pi": {
+            "duration_ns": 40.0,
+            "peak_amp": 0.025,
+            "shape": "cosine",
+            "sigma": 10.0
+          },
+          "pi_half": {
+            "duration_ns": 20.0,
+            "peak_amp": 0.025,
+            "shape": "cosine",
+            "sigma": 5.0
+          }
+        },
+        "Q1": {
+          "frequency_ghz": 4.0,
+          "mode": 1,
+          "pi": {
+            "duration_ns": 40.0,
+            "peak_amp": 0.025,
+            "shape": "cosine",
+            "sigma": 10.0
+          },
+          "pi_half": {
+            "duration_ns": 20.0,
+            "peak_amp": 0.025,
+            "shape": "cosine",
+            "sigma": 5.0
+          }
+        }
+      }
+    }
+  },
+  "cases": [
+    {
+      "calibration_name": "rotating",
+      "expected_final_state": [
+        {
+          "im": 0.0,
+          "re": 0.025144454318698745
+        },
+        {
+          "im": 0.0,
+          "re": -0.6054667292428203
+        },
+        {
+          "im": -0.6054667292428985,
+          "re": 0.0
+        },
+        {
+          "im": 0.5159339453621151,
+          "re": 0.0
+        }
+      ],
+      "expected_probabilities": {
+        "measurement_Q0_Q1_00": 0.0006322435829851279,
+        "measurement_Q0_Q1_01": 0.3665899602199987,
+        "measurement_Q0_Q1_10": 0.3665899602200933,
+        "measurement_Q0_Q1_11": 0.266187835976918
+      },
+      "format": "ashn-json",
+      "frame": "rotating",
+      "measured": [
+        "Q0",
+        "Q1"
+      ],
+      "name": "b_calibrated_rotating",
+      "probability_tolerance": 2e-06,
+      "program": {
+        "operations": [
+          {
+            "op": "Ashn.B",
+            "qubits": [
+              "Q0",
+              "Q1"
+            ]
+          },
+          {
+            "op": "Ashn.Barrier",
+            "qubits": [
+              "Q0",
+              "Q1"
+            ]
+          },
+          {
+            "op": "Ashn.Measure",
+            "qubits": [
+              "Q0",
+              "Q1"
+            ]
+          }
+        ],
+        "version": 1
+      },
+      "state_tolerance": 2e-06,
+      "target": "ashn"
+    },
+    {
+      "calibration_name": "rotating",
+      "expected_final_state": [
+        {
+          "im": -0.12610732774683142,
+          "re": 0.5482100905255274
+        },
+        {
+          "im": -0.14246921805453647,
+          "re": -0.43522289694789984
+        },
+        {
+          "im": -0.5205231553982986,
+          "re": -0.26420066472833836
+        },
+        {
+          "im": 0.16750517364010767,
+          "re": -0.3241016208982139
+        }
+      ],
+      "expected_probabilities": {
+        "measurement_Q0_Q1_00": 0.31643736146545365,
+        "measurement_Q0_Q1_01": 0.20971644812079332,
+        "measurement_Q0_Q1_10": 0.3407463465486972,
+        "measurement_Q0_Q1_11": 0.1330998438650522
+      },
+      "format": "ashn-json",
+      "frame": "rotating",
+      "measured": [
+        "Q0",
+        "Q1"
+      ],
+      "name": "ashn_parameterized_rotating",
+      "probability_tolerance": 2e-06,
+      "program": {
+        "operations": [
+          {
+            "detuning_over_2pi_ghz": 0.002,
+            "duration_ns": 30.0,
+            "omega1_over_2pi_ghz": 0.01,
+            "omega2_over_2pi_ghz": 0.005,
+            "op": "Ashn.AshN",
+            "qubits": [
+              "Q0",
+              "Q1"
+            ]
+          },
+          {
+            "op": "Ashn.Barrier",
+            "qubits": [
+              "Q0",
+              "Q1"
+            ]
+          },
+          {
+            "op": "Ashn.Measure",
+            "qubits": [
+              "Q0",
+              "Q1"
+            ]
+          }
+        ],
+        "version": 1
+      },
+      "state_tolerance": 2e-06,
+      "target": "ashn"
+    },
+    {
+      "calibration_name": "rotating",
+      "expected_final_state": [
+        {
+          "im": -4.2885109604252105e-17,
+          "re": 0.7071067811866296
+        },
+        {
+          "im": 0.0,
+          "re": 0.0
+        },
+        {
+          "im": -0.693011723205815,
+          "re": 0.14048043101897711
+        },
+        {
+          "im": 0.0,
+          "re": 0.0
+        }
+      ],
+      "expected_probabilities": {
+        "measurement_Q0_0": 0.5000000000001161,
+        "measurement_Q0_1": 0.4999999999999707
+      },
+      "format": "ashn-json",
+      "frame": "rotating",
+      "measured": [
+        "Q0"
+      ],
+      "name": "single_pi_half_rotating",
+      "probability_tolerance": 2e-06,
+      "program": {
+        "operations": [
+          {
+            "op": "Ashn.PiHalf",
+            "phase_rad": 0.2,
+            "qubits": [
+              "Q0"
+            ]
+          },
+          {
+            "op": "Ashn.Barrier",
+            "qubits": [
+              "Q0"
+            ]
+          },
+          {
+            "op": "Ashn.Measure",
+            "qubits": [
+              "Q0"
+            ]
+          }
+        ],
+        "version": 1
+      },
+      "state_tolerance": 2e-06,
+      "target": "ashn"
+    },
+    {
+      "calibration_name": "rotating",
+      "expected_final_state": [
+        {
+          "im": 0.1449897113302515,
+          "re": 0.09686498720481995
+        },
+        {
+          "im": 0.27439088756480795,
+          "re": 0.40787922826884676
+        },
+        {
+          "im": 0.32142192795332875,
+          "re": -0.08015840247026818
+        },
+        {
+          "im": 0.38857620089529704,
+          "re": -0.6835279399357067
+        }
+      ],
+      "expected_probabilities": {
+        "measurement_Q0_Q1_00": 0.03040484213781959,
+        "measurement_Q0_Q1_01": 0.24165582403179306,
+        "measurement_Q0_Q1_10": 0.10973742525582036,
+        "measurement_Q0_Q1_11": 0.6182019085749734
+      },
+      "format": "ashn-json",
+      "frame": "rotating",
+      "measured": [
+        "Q0",
+        "Q1"
+      ],
+      "name": "mixed_synchronized_rotating",
+      "probability_tolerance": 2e-06,
+      "program": {
+        "operations": [
+          {
+            "op": "Ashn.PiHalf",
+            "phase_rad": 0.2,
+            "qubits": [
+              "Q0"
+            ]
+          },
+          {
+            "op": "Ashn.Pi",
+            "phase_rad": -0.3,
+            "qubits": [
+              "Q1"
+            ]
+          },
+          {
+            "op": "Ashn.Barrier",
+            "qubits": [
+              "Q0",
+              "Q1"
+            ]
+          },
+          {
+            "detuning_over_2pi_ghz": -0.0015,
+            "duration_ns": 35.0,
+            "omega1_over_2pi_ghz": 0.008,
+            "omega2_over_2pi_ghz": 0.004,
+            "op": "Ashn.AshN",
+            "qubits": [
+              "Q0",
+              "Q1"
+            ]
+          },
+          {
+            "op": "Ashn.Barrier",
+            "qubits": [
+              "Q0",
+              "Q1"
+            ]
+          },
+          {
+            "op": "Ashn.Measure",
+            "qubits": [
+              "Q0",
+              "Q1"
+            ]
+          }
+        ],
+        "version": 1
+      },
+      "state_tolerance": 2e-06,
+      "target": "ashn"
+    },
+    {
+      "calibration_name": "rotating",
+      "expected_final_state": [
+        {
+          "im": 7.9929979055951e-18,
+          "re": 0.7071067811866295
+        },
+        {
+          "im": 0.0,
+          "re": 0.0
+        },
+        {
+          "im": -0.7035741925769321,
+          "re": 0.07059288589999212
+        },
+        {
+          "im": 0.0,
+          "re": 0.0
+        }
+      ],
+      "expected_probabilities": {
+        "measurement_Q0_0": 0.5000000000001159,
+        "measurement_Q0_1": 0.4999999999999712
+      },
+      "format": "ashn-json",
+      "frame": "rotating",
+      "measured": [
+        "Q0"
+      ],
+      "name": "idle_rotating",
+      "probability_tolerance": 2e-06,
+      "program": {
+        "operations": [
+          {
+            "op": "Ashn.PiHalf",
+            "phase_rad": 0.1,
+            "qubits": [
+              "Q0"
+            ]
+          },
+          {
+            "op": "Ashn.Barrier",
+            "qubits": [
+              "Q0"
+            ]
+          },
+          {
+            "duration_ns": 15.0,
+            "op": "Ashn.Idle",
+            "qubits": [
+              "Q0"
+            ]
+          },
+          {
+            "op": "Ashn.Barrier",
+            "qubits": [
+              "Q0"
+            ]
+          },
+          {
+            "op": "Ashn.Measure",
+            "qubits": [
+              "Q0"
+            ]
+          }
+        ],
+        "version": 1
+      },
+      "state_tolerance": 2e-06,
+      "target": "ashn"
+    },
+    {
+      "calibration_name": "lab",
+      "expected_final_state": [
+        {
+          "im": 2.8092490227777604e-11,
+          "re": 0.025144454317488216
+        },
+        {
+          "im": -3.263811781034481e-11,
+          "re": -0.6054667292414196
+        },
+        {
+          "im": -0.605466729239958,
+          "re": 4.258110200338972e-11
+        },
+        {
+          "im": 0.5159339453598759,
+          "re": -3.1528789995460826e-12
+        }
+      ],
+      "expected_probabilities": {
+        "measurement_Q0_Q1_00": 0.0006322435829242518,
+        "measurement_Q0_Q1_01": 0.3665899602183026,
+        "measurement_Q0_Q1_10": 0.3665899602165327,
+        "measurement_Q0_Q1_11": 0.26618783597460743
+      },
+      "format": "ashn-json",
+      "frame": "lab",
+      "measured": [
+        "Q0",
+        "Q1"
+      ],
+      "name": "b_calibrated_lab",
+      "probability_tolerance": 0.0001,
+      "program": {
+        "operations": [
+          {
+            "op": "Ashn.B",
+            "qubits": [
+              "Q0",
+              "Q1"
+            ]
+          },
+          {
+            "op": "Ashn.Barrier",
+            "qubits": [
+              "Q0",
+              "Q1"
+            ]
+          },
+          {
+            "op": "Ashn.Measure",
+            "qubits": [
+              "Q0",
+              "Q1"
+            ]
+          }
+        ],
+        "version": 1
+      },
+      "state_tolerance": 0.0001,
+      "target": "ashn"
+    },
+    {
+      "calibration_name": "lab",
+      "expected_final_state": [
+        {
+          "im": 4.949806363396814e-11,
+          "re": 0.7071067811834408
+        },
+        {
+          "im": 0.0,
+          "re": 0.0
+        },
+        {
+          "im": -0.6930117231995411,
+          "re": 0.14048043104092345
+        },
+        {
+          "im": 0.0,
+          "re": 0.0
+        }
+      ],
+      "expected_probabilities": {
+        "measurement_Q0_0": 0.49999999999560646,
+        "measurement_Q0_1": 0.499999999997441
+      },
+      "format": "ashn-json",
+      "frame": "lab",
+      "measured": [
+        "Q0"
+      ],
+      "name": "single_pi_half_lab",
+      "probability_tolerance": 0.0001,
+      "program": {
+        "operations": [
+          {
+            "op": "Ashn.PiHalf",
+            "phase_rad": 0.2,
+            "qubits": [
+              "Q0"
+            ]
+          },
+          {
+            "op": "Ashn.Barrier",
+            "qubits": [
+              "Q0"
+            ]
+          },
+          {
+            "op": "Ashn.Measure",
+            "qubits": [
+              "Q0"
+            ]
+          }
+        ],
+        "version": 1
+      },
+      "state_tolerance": 0.0001,
+      "target": "ashn"
+    },
+    {
+      "calibration_name": "rotating",
+      "expected_final_state": [
+        {
+          "im": 0.0,
+          "re": 0.9393727128473789
+        },
+        {
+          "im": 0.0,
+          "re": 0.0
+        },
+        {
+          "im": 0.06812327793826826,
+          "re": 0.3360626807021292
+        },
+        {
+          "im": 0.0,
+          "re": 0.0
+        }
+      ],
+      "expected_probabilities": {
+        "measurement_Q0_0": 0.8824210936422442,
+        "measurement_Q0_1": 0.11757890635775578
+      },
+      "format": "suqu-json",
+      "frame": "rotating",
+      "measured": [
+        "Q0"
+      ],
+      "name": "abstract_u3_rotating",
+      "probability_tolerance": 5e-05,
+      "program": {
+        "operations": [
+          {
+            "lambda": -0.3,
+            "op": "Abstract.U3",
+            "phi": 0.2,
+            "qubits": [
+              "Q0"
+            ],
+            "theta": 0.7
+          },
+          {
+            "op": "Abstract.Barrier",
+            "qubits": [
+              "Q0"
+            ]
+          },
+          {
+            "op": "Abstract.Measure",
+            "qubits": [
+              "Q0"
+            ]
+          }
+        ],
+        "version": 1
+      },
+      "state_tolerance": 5e-05,
+      "target": "ashn"
+    }
+  ],
+  "provenance": {
+    "imports_pysuqu": false,
+    "imports_qutip": false,
+    "imports_qutip_test_stub": false,
+    "method": "Independent SciPy DOP853 integration of the documented AshN effective pair Hamiltonian and calibrated local envelopes; ideal U3 arithmetic for the abstract single-qubit end-to-end case.",
+    "reference_class": "independent_numpy_scipy",
+    "uses_engine_output_as_reference": false
+  },
+  "rejections": [
+    {
+      "expected_stderr": "compilation error",
+      "format": "ashn-json",
+      "frame": "rotating",
+      "name": "foreign_target",
+      "program": {
+        "operations": [
+          {
+            "op": "Ashn.B",
+            "qubits": [
+              "Q0",
+              "Q1"
+            ]
+          },
+          {
+            "op": "Ashn.Barrier",
+            "qubits": [
+              "Q0",
+              "Q1"
+            ]
+          },
+          {
+            "op": "Ashn.Measure",
+            "qubits": [
+              "Q0",
+              "Q1"
+            ]
+          }
+        ],
+        "version": 1
+      },
+      "target": "qcis"
+    },
+    {
+      "expected_stderr": "unknown AshN physical operation",
+      "format": "ashn-json",
+      "frame": "rotating",
+      "name": "unknown_physical_operation",
+      "program": {
+        "operations": [
+          {
+            "op": "Ashn.Bogus",
+            "qubits": [
+              "Q0"
+            ]
+          }
+        ],
+        "version": 1
+      },
+      "target": "ashn"
+    },
+    {
+      "expected_stderr": "requires --calibration",
+      "format": "ashn-json",
+      "frame": "rotating",
+      "name": "missing_calibration",
+      "program": {
+        "operations": [
+          {
+            "op": "Ashn.Barrier",
+            "qubits": [
+              "Q0"
+            ]
+          }
+        ],
+        "version": 1
+      },
+      "skip_calibration": true,
+      "target": "ashn"
+    },
+    {
+      "calibration": {
+        "frame": "rotating",
+        "levels": [
+          2,
+          2
+        ],
+        "pairs": {
+          "P01": {
+            "ashn": {
+              "detuning_over_2pi_ghz": 0.0,
+              "duration_ns": 30.0,
+              "omega1_over_2pi_ghz": 0.01,
+              "omega2_over_2pi_ghz": 0.005
+            },
+            "b": {
+              "detuning_over_2pi_ghz": 0.0,
+              "duration_ns": 40.0,
+              "omega1_over_2pi_ghz": 0.0139875,
+              "omega2_over_2pi_ghz": 0.0
+            },
+            "exchange_over_2pi_ghz": 0.00625,
+            "qubits": [
+              "Q0",
+              "Q1"
+            ],
+            "resonance_ghz": 4.0
+          },
+          "P12": {
+            "ashn": {
+              "detuning_over_2pi_ghz": 0.0,
+              "duration_ns": 30.0,
+              "omega1_over_2pi_ghz": 0.01,
+              "omega2_over_2pi_ghz": 0.005
+            },
+            "b": {
+              "detuning_over_2pi_ghz": 0.0,
+              "duration_ns": 40.0,
+              "omega1_over_2pi_ghz": 0.0139875,
+              "omega2_over_2pi_ghz": 0.0
+            },
+            "exchange_over_2pi_ghz": 0.00625,
+            "qubits": [
+              "Q1",
+              "Q2"
+            ],
+            "resonance_ghz": 4.0
+          }
+        },
+        "qubits": {
+          "Q0": {
+            "frequency_ghz": 4.0,
+            "mode": 0,
+            "pi": {
+              "duration_ns": 40.0,
+              "peak_amp": 0.025,
+              "shape": "cosine",
+              "sigma": 10.0
+            },
+            "pi_half": {
+              "duration_ns": 20.0,
+              "peak_amp": 0.025,
+              "shape": "cosine",
+              "sigma": 5.0
+            }
+          },
+          "Q1": {
+            "frequency_ghz": 4.0,
+            "mode": 1,
+            "pi": {
+              "duration_ns": 40.0,
+              "peak_amp": 0.025,
+              "shape": "cosine",
+              "sigma": 10.0
+            },
+            "pi_half": {
+              "duration_ns": 20.0,
+              "peak_amp": 0.025,
+              "shape": "cosine",
+              "sigma": 5.0
+            }
+          },
+          "Q2": {
+            "frequency_ghz": 4.0,
+            "mode": 2,
+            "pi": {
+              "duration_ns": 40.0,
+              "peak_amp": 0.025,
+              "shape": "cosine",
+              "sigma": 10.0
+            },
+            "pi_half": {
+              "duration_ns": 20.0,
+              "peak_amp": 0.025,
+              "shape": "cosine",
+              "sigma": 5.0
+            }
+          }
+        }
+      },
+      "expected_stderr": "only one configured AshN pair",
+      "format": "ashn-json",
+      "frame": "rotating",
+      "name": "multiple_pairs_in_program",
+      "program": {
+        "operations": [
+          {
+            "op": "Ashn.B",
+            "qubits": [
+              "Q0",
+              "Q1"
+            ]
+          },
+          {
+            "op": "Ashn.Barrier",
+            "qubits": [
+              "Q0",
+              "Q1"
+            ]
+          },
+          {
+            "op": "Ashn.B",
+            "qubits": [
+              "Q1",
+              "Q2"
+            ]
+          },
+          {
+            "op": "Ashn.Barrier",
+            "qubits": [
+              "Q0",
+              "Q1",
+              "Q2"
+            ]
+          },
+          {
+            "op": "Ashn.Measure",
+            "qubits": [
+              "Q0"
+            ]
+          }
+        ],
+        "version": 1
+      },
+      "target": "ashn"
+    },
+    {
+      "calibration": {
+        "frame": "rotating",
+        "levels": [
+          3,
+          3
+        ],
+        "pairs": {
+          "P01": {
+            "ashn": {
+              "detuning_over_2pi_ghz": 0.0,
+              "duration_ns": 30.0,
+              "omega1_over_2pi_ghz": 0.01,
+              "omega2_over_2pi_ghz": 0.005
+            },
+            "b": {
+              "detuning_over_2pi_ghz": 0.0,
+              "duration_ns": 40.0,
+              "omega1_over_2pi_ghz": 0.0139875,
+              "omega2_over_2pi_ghz": 0.0
+            },
+            "exchange_over_2pi_ghz": 0.00625,
+            "qubits": [
+              "Q0",
+              "Q1"
+            ],
+            "resonance_ghz": 4.0
+          }
+        },
+        "qubits": {
+          "Q0": {
+            "frequency_ghz": 4.0,
+            "mode": 0,
+            "pi": {
+              "duration_ns": 40.0,
+              "peak_amp": 0.025,
+              "shape": "cosine",
+              "sigma": 10.0
+            },
+            "pi_half": {
+              "duration_ns": 20.0,
+              "peak_amp": 0.025,
+              "shape": "cosine",
+              "sigma": 5.0
+            }
+          },
+          "Q1": {
+            "frequency_ghz": 4.0,
+            "mode": 1,
+            "pi": {
+              "duration_ns": 40.0,
+              "peak_amp": 0.025,
+              "shape": "cosine",
+              "sigma": 10.0
+            },
+            "pi_half": {
+              "duration_ns": 20.0,
+              "peak_amp": 0.025,
+              "shape": "cosine",
+              "sigma": 5.0
+            }
+          }
+        }
+      },
+      "expected_stderr": "levels",
+      "format": "ashn-json",
+      "frame": "rotating",
+      "name": "unsupported_levels",
+      "program": {
+        "operations": [],
+        "version": 1
+      },
+      "target": "ashn"
+    }
+  ],
+  "schema": "suqu.p110.ashn-lowering.v1",
+  "tolerance": {
+    "abstract_u3_state_absolute": 5e-05,
+    "lab_state_absolute": 0.0001,
+    "probability_absolute": 0.0001,
+    "rotating_state_absolute": 2e-06
+  }
+}

@@ -1,7 +1,14 @@
+(* JSON front end: validates user circuit/drive/gate specifications and emits
+   IR v1 programs.  All scientific validation lives here (shapes, units,
+   positive duration, lab-frame sample rate); the engine only executes valid
+   IR and never silently repairs a bad request.  Parse errors are consistently
+   raised as [Input_error] so the CLI can prefix them with "suquc: input error". *)
+
 exception Input_error of string
 
 let input_error fmt = Printf.ksprintf (fun message -> raise (Input_error message)) fmt
 
+(* Read a required field from a JSON object, or raise [Input_error]. *)
 let required_field name json =
   match json with
   | `Assoc fields -> (
@@ -10,6 +17,8 @@ let required_field name json =
       | None -> input_error "missing required field %S" name)
   | _ -> input_error "circuit specification must be a JSON object"
 
+(* Parse one finite JSON number; [Intlit] covers integers that overflowed
+   OCaml's immediate int representation. *)
 let parse_float ~field json =
   let value =
     match json with
@@ -25,6 +34,7 @@ let parse_float ~field json =
     input_error "field %S must contain finite numbers" field;
   value
 
+(* Parse a rectangular float matrix, naming the offending row in errors. *)
 let parse_float_matrix ~field json =
   match json with
   | `List rows ->
@@ -48,6 +58,8 @@ let parse_int_list ~field json =
         values
   | _ -> input_error "field %S must be an array of integers" field
 
+(* Parse the circuit-spec shape without validating physics yet (that happens
+   in [validate_circuit_spec], so callers can inspect the parsed record). *)
 let parse_circuit_spec json =
   let field name = required_field name json in
   {
@@ -65,6 +77,9 @@ let parse_float_array ~field json =
   | `List values -> Array.of_list (List.map (parse_float ~field) values)
   | _ -> input_error "field %S must be an array of numbers" field
 
+(* A --patch object may change only the six named parameters.  Flux and
+   junction ratio preserve the scalar/vector/matrix distinction via the
+   same [[ ]]/[[x]]/one-row convention as [Circuit.transformed_input_of_spec]. *)
 let parse_parameter_patch json =
   let fields =
     match json with
@@ -97,6 +112,9 @@ let parse_parameter_patch json =
     charges = Option.map (parse_float_array ~field:"charges") (optional "charges");
   }
 
+(* Sweeps are flux-only: every entry must carry flux and no other parameter,
+   which keeps sweep semantics compatible with the parameterized rebuild
+   cache-free contract. *)
 let parse_sweep json =
   match json with
   | `List values ->
@@ -125,6 +143,8 @@ let validate_rectangular_matrix ~field ~dimension matrix =
           field row_index dimension (Array.length row))
     matrix
 
+(* Flux/ratio accept the compact scalar, empty, and reduced-vector forms in
+   addition to a full node-by-node square matrix. *)
 let validate_flux_or_ratio ~field ~structure ~node_count matrix =
   let retained_count = Array.length structure in
   match matrix with
@@ -134,6 +154,9 @@ let validate_flux_or_ratio ~field ~structure ~node_count matrix =
   | [| vector |] when Array.length vector = retained_count -> ()
   | matrix -> validate_rectangular_matrix ~field ~dimension:node_count matrix
 
+(* Full circuit validation: topology codes, one positive truncation level per
+   mode, node-square capacitance/inductance/resistance, nonzero inductance,
+   positive resistance, and valid flux/ratio shapes. *)
 let validate_circuit_spec (spec : Ast.circuit_spec) =
   let structure = Array.of_list spec.structure_index in
   if Array.length structure = 0 then input_error "field %S must not be empty" "structure_index";
@@ -188,6 +211,8 @@ let energy_matrix spec =
   in
   ec
 
+(* Minimal IR used by the P1 EC probe: diagonalize the literal charging matrix
+   and store its eigenvalues. *)
 let compile_ec_matrix ec =
   {
     Ir.ops =
@@ -199,6 +224,9 @@ let compile_ec_matrix ec =
 
 let compile_ec spec = compile_ec_matrix (energy_matrix spec)
 
+(* Exercise all basic IR operands in one legacy static program: ladder
+   operators in workspace dimensions, explicit truncation, complex scaling,
+   Kronecker embedding, and stored intermediate results. *)
 let compile_static_demo spec =
   let ec = energy_matrix spec in
   let nlevel = spec.Ast.trunc_ener_level in
@@ -252,6 +280,8 @@ let compile_static_demo spec =
   store "identity_tensor_number" explicit_tensor;
   { Ir.ops = List.rev !operations }
 
+(* CLI-facing Hamiltonian compilation: enforce mode-count preconditions for
+   spectrum/coupling analyses, then delegate to [Hamiltonian.build]. *)
 let compile_hamiltonian_model ~structure ?(spectrum = false) ?(coupling = false)
     (model : Hamiltonian.t) =
   if spectrum && List.length structure <> 1 then
@@ -285,6 +315,11 @@ type drive_spec = {
    samples per period; 20 is the documented minimum. *)
 let min_samples_per_period = 20.0
 
+(* Parse a drive payload and sample its envelope on the time grid.  Defaults
+   keep legacy baseband behaviour (cosine, 1.0 peak, 20 ns, 0.1 ns sampling,
+   lab frame).  In the lab frame with a carrier, require at least 20 samples
+   per carrier period so linear interpolation of the emitted samples is
+   faithful; the rotating frame avoids that sampling constraint. *)
 let parse_drive_json json =
   let field name = match json with
     | `Assoc fields -> (match List.assoc_opt name fields with Some v -> v | None -> `Null)
@@ -330,6 +365,8 @@ let parse_drive_json json =
   ignore (string_field "observable" "number");
   { time_points; drive_samples; carrier_ghz; phase; frame }
 
+(* Build the Hamiltonian program and expose its last operation (the explicit
+   truncation) as the base operand for the drive/gate dataflow. *)
 let build_hamiltonian_model_ops (model : Hamiltonian.t) =
   let ham_result = Hamiltonian.build ~store_intermediates:false model in
   let ops = ref [] in
@@ -338,6 +375,8 @@ let build_hamiltonian_model_ops (model : Hamiltonian.t) =
   let truncated_index = List.length !ops - 1 in
   (ops, truncated_index, model)
 
+(* A zero carrier and zero phase is the legacy baseband convention; callers
+   keep its samples byte-for-byte for fixture compatibility. *)
 let is_baseband (drive : drive_spec) = drive.carrier_ghz = 0.0 && drive.phase = 0.0
 
 (* Physical real drive in the lab frame: Re[z(t) exp(i (omega t + phase))].
@@ -354,6 +393,8 @@ let lab_frame_samples (drive : drive_spec) =
         Ir.real value)
       drive.drive_samples
 
+(* Map the JSON observable name to the IR operator kind; unknown names fail
+   loudly. *)
 let observable_kind_of_string = function
   | "number" -> Ir.Number
   | "phase" -> Ir.Phase
@@ -403,6 +444,9 @@ let add_rotating_frame add (model : Hamiltonian.t) truncated_index carrier_ghz =
   in
   (static_rot, eigenvectors_dag, quadrature_x, quadrature_y, transform_operator)
 
+(* Rotate the complex envelope by the drive phase and split it into the two
+   real coefficients of the rotating-frame quadratures (0.5 * I, -0.5 * Q for
+   the charge convention used by [add_rotating_frame]). *)
 let rotating_envelope_coefficients (drive : drive_spec) =
   let phi = drive.phase in
   let cos_phi = Float.cos phi in
@@ -414,6 +458,10 @@ let rotating_envelope_coefficients (drive : drive_spec) =
       (0.5 *. in_phase, -0.5 *. quadrature))
     drive.drive_samples
 
+(* Build a driven single-mode program.  Rotating frame: diagonalized static
+   frame minus omega*N and nearest-level quadratures; lab frame: truncated
+   Hamiltonian driven by the oscillating charge samples.  Both store the final
+   evolution and the requested observable expectation. *)
 let compile_drive_model (model : Hamiltonian.t) json =
   if List.length model.nlevel <> 1 then
     input_error "--drive requires exactly one circuit mode";
@@ -499,6 +547,11 @@ let compile_drive_model (model : Hamiltonian.t) json =
 let compile_drive_json spec json =
   compile_drive_model (Hamiltonian.of_circuit_spec spec) json
 
+(* Build a gate-fidelity program.  Three paths are preserved for fixture
+   compatibility: legacy baseband (historical samples plus an explicit
+   rotating phase shift), modern rotating frame (real envelope on transformed
+   quadratures, basis kets pulled back into the eigenbasis), and lab frame
+   (carrier samples on the charge operator). *)
 let compile_gate_model (model : Hamiltonian.t) json =
   if List.length model.nlevel <> 1 then
     input_error "--gate requires exactly one circuit mode";

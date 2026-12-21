@@ -21,6 +21,9 @@ type result = {
 
 type builder = { mutable reverse_operations : Ir.op list }
 
+(* Tiny IR emitter: operations are prepended while building and reversed at
+   the end.  Each helper returns the new operation's slot index, which is how
+   subsequent operations refer to it (IR operands always point backward). *)
 let create_builder () = { reverse_operations = [] }
 let add builder operation =
   let index = List.length builder.reverse_operations in
@@ -32,6 +35,9 @@ let scale builder operand factor = add builder (Ir.Scale { operand; factor = Ir.
 let add_many builder operands = add builder (Ir.Add { operands })
 let product builder operands = add builder (Ir.Matmul { operands })
 
+(* Repeated matrix powers via binary-free repeated multiplication; exponent 0
+   is deliberately rejected because it would need a tensor identity, not a
+   local identity of unknown shape. *)
 let power builder operand = function
   | 0 -> invalid_arg "Hamiltonian.power: zero power requires a tensor identity"
   | 1 -> operand
@@ -42,6 +48,8 @@ let power builder operand = function
       in
       powers operand exponent
 
+(* Assemble the builder inputs from a circuit specification: Ec/El/Ej matrices
+   from the retained-node conversion, with Ej already flux/ratio adjusted. *)
 let of_circuit_spec ?(charges = [||]) (spec : Ast.circuit_spec) =
   let qubit = Qubit.make spec in
   let _, ec, el, _ = Qubit.energy_matrices qubit in
@@ -70,6 +78,16 @@ let nonnegative_finite label value =
     invalid_arg ("Hamiltonian requires finite nonnegative " ^ label);
   value
 
+(* Emit the full transmon Hamiltonian IR in 2*pi*GHz.
+   Key invariants:
+   - all operators live in a workspace of each mode's nlevel+8;
+   - the final [Truncate] is explicit to the requested nlevel;
+   - local terms are H0 = harmonic*N - Ej/24 phi^4 + Ej/720 phi^6
+     - Ej/40380 phi^8, and pair terms use the same cosine expansion in
+     phi_i - phi_j;
+   - coupling terms use the ng-shifted charge operators;
+   - optional stored intermediates/spectrum/coupling metrics are appended in
+     the same program, never computed by a separate hidden path. *)
 let build ?(store_intermediates = false) ?(spectrum = false) ?(coupling = false) model =
   let mode_count = List.length model.nlevel in
   if mode_count = 0 then invalid_arg "Hamiltonian requires at least one mode";

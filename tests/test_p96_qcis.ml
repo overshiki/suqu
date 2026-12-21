@@ -184,7 +184,7 @@ let test_timing_and_virtual_z _ =
       let schedule = Pulse_schedule.schedule ~virtual_z_ops program calibration in
       assert_bool (name ^ ": total duration")
         (Float.abs
-           (schedule.Pulse_schedule.total_duration_ns
+           (schedule.total_duration_ns
            -. json_float (json_field "total_duration_ns" entry))
         <= 1e-9);
       assert_equal

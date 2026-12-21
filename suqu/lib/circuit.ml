@@ -8,6 +8,9 @@ let pi = Float.pi
 let hbar = 1.0545718176461565e-34
 let e_charge = 1.602176634e-19
 
+(* One retained node per structure element: grounded elements keep their
+   single node, floating pairs keep their first node.  The retained-node index
+   is what the energy matrices and operators are expressed in. *)
 let build_retain_nodes struct_ =
   let rec loop idx = function
     | [] -> []
@@ -17,6 +20,9 @@ let build_retain_nodes struct_ =
   in
   loop 0 struct_
 
+(* Block-diagonal congruence matrix S: grounded nodes use [1], floating pairs
+   use the 2x2 block [[1,-1],[1,1]].  Multiplying by S converts branch flux and
+   capacitance/inductance matrices to the retained-node basis. *)
 let assemble_s_matrix struct_ =
   let total_dim = List.fold_left (+) 0 struct_ in
   let blocks =
@@ -53,6 +59,9 @@ let assemble_s_matrix struct_ =
     done;
     row)
 
+(* Shared shape checks for projecting a node-by-node matrix onto the retained
+   nodes: square input, valid structure codes, and a paired node for floating
+   elements. *)
 let _validate_projection_layout values struct_ retain_nodes =
   if Array.length struct_ <> List.length retain_nodes then
     invalid_arg "projection: structure and retained-node counts differ";
@@ -69,6 +78,9 @@ let _validate_projection_layout values struct_ retain_nodes =
         invalid_arg "projection: floating structure needs a paired node")
     retain_nodes
 
+(* Extract the retained-node diagonal entries: a grounded element reads its
+   node diagonal, a floating element reads the off-diagonal coupling to its
+   paired node.  Everything else is discarded. *)
 let _project_retained_diagonal values struct_ retain_nodes =
   _validate_projection_layout values struct_ retain_nodes;
   let n = List.length retain_nodes in
@@ -91,12 +103,16 @@ type transformed_input =
   | Vector of float array
   | Matrix of float array array
 
+(* Flux projection: scalar broadcasts to one value per retained node, a vector
+   is copied unchanged (already reduced), a matrix is projected diagonally. *)
 let project_transformed_flux flux struct_ retain_nodes =
   match flux with
   | Scalar value -> Vector (Array.make (List.length retain_nodes) value)
   | Vector vector -> Vector (Array.copy vector)
   | Matrix matrix -> Matrix (_project_retained_diagonal matrix struct_ retain_nodes)
 
+(* Junction ratio keeps scalar/vector inputs as-is; only full matrices need
+   projection onto the retained nodes. *)
 let project_transformed_junction_ratio junc_ratio struct_ retain_nodes =
   match junc_ratio with
   | Scalar _ | Vector _ as input -> input
@@ -114,6 +130,8 @@ let transformed_input_of_spec ~structure = function
       Vector (Array.copy vector)
   | matrix -> Matrix matrix
 
+(* Ambegaokar-Baratoff at T=0: Ej0 = (h/2e) * Ic with a 280 nA / 1 kOhm
+   reference critical-current scaling.  Result in joules. *)
 let convert_resistance_to_ej0 resis =
   let critical_current = 280e-9 in
   let reference_resistance = 1000.0 in
@@ -205,6 +223,9 @@ let transpose m =
   let p = length m.(0) in
   init p (fun i -> init n (fun j -> m.(j).(i)))
 
+(* Build Maxwell capacitance/inductance matrices, convert to charging/inductive
+   energies in the engine's 2*pi*GHz units, then transform by the congruence S
+   and truncate to the retained nodes.  Ej0 is diagonal on retained nodes. *)
 let convert_elements_to_energy_matrices capac induc resis s_matrix retain_nodes struct_ =
   let open Array in
   let n = length capac in
@@ -244,6 +265,7 @@ let convert_elements_to_energy_matrices capac induc resis s_matrix retain_nodes 
   let ej0_transform = _project_retained_diagonal ej_matrix struct_ retain_nodes in
   ({ capac = capac_maxwell; induc = induc_maxwell }, ec_transform, el_transform, ej0_transform)
 
+(* The transmon's Ec is the (0,0) entry of the reduced charging matrix. *)
 let _extract_primary_ec ec =
   let open Array in
   if length ec = 0 || length ec.(0) = 0 then invalid_arg "_extract_primary_ec: empty matrix"
@@ -257,6 +279,9 @@ let transmon_effective_capacitance_from_ec ec =
 
 type drive_coupling = Coupling of float option | Coupling_pair of float option * float option
 
+(* Normalise the coupling-type spelling and return (inductive H, capacitive F).
+   Shape mismatches (a pair supplied for a scalar type, or vice versa) are
+   rejected rather than silently zeroed. *)
 let _normalize_drive_couplings couple_term couple_type =
   let normalized =
     String.lowercase_ascii couple_type
@@ -286,6 +311,8 @@ let _normalize_drive_couplings couple_term couple_type =
       (capac, induc)
   | _ -> invalid_arg ("Unsupported couple_type: " ^ couple_type)
 
+(* Purcell T1 from the drive line: combine inductive and capacitive loss rates
+   in parallel; return [infinity] when the line carries no coupling term. *)
 let estimate_drive_line_t1_ns ~qubit_frequency_ghz ~couple_term ~couple_type ?ec
     ?(effective_capacitance_f = None) ?(line_impedance_ohm = 50.0) () =
   (if qubit_frequency_ghz <= 0.0 then invalid_arg "estimate_drive_line_t1_ns: frequency must be positive");

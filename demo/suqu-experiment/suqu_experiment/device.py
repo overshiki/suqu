@@ -33,6 +33,7 @@ class TransmonError(ValueError):
 
 
 def _annihilation(dimension: int) -> np.ndarray:
+    """Bosonic annihilation operator truncated to ``dimension`` Fock levels."""
     return np.diag(np.sqrt(np.arange(1, dimension, dtype=float)), k=1).astype(complex)
 
 
@@ -85,12 +86,15 @@ class Device:
     levels: int
 
     def hamiltonian_2pi_ghz(self) -> np.ndarray:  # pragma: no cover - interface
+        """Static Hamiltonian in 2*pi*GHz (subclasses implement)."""
         raise NotImplementedError
 
     def drive_operator(self) -> np.ndarray:  # pragma: no cover - interface
+        """Hermitian drive coupling operator multiplied by the sampled drive."""
         raise NotImplementedError
 
     def collapse_operators(self) -> list[np.ndarray]:
+        """Lindblad operators in sqrt(rate) form; empty means closed system."""
         return []
 
     def eigenbasis(self) -> tuple[np.ndarray, np.ndarray]:
@@ -123,10 +127,12 @@ class Device:
 
     # -- derived quantities ------------------------------------------------
     def eigenvalues_2pi_ghz(self) -> np.ndarray:
+        """Eigenvalues of the static Hamiltonian (ascending, 2*pi*GHz)."""
         return np.linalg.eigvalsh(self.hamiltonian_2pi_ghz())
 
     @property
     def f01(self) -> Frequency:
+        """|0> -> |1> transition frequency (2*pi*GHz Hartree units)."""
         levels = self.eigenvalues_2pi_ghz()
         if len(levels) < 2:
             raise TransmonError("device needs at least two levels to define f01")
@@ -134,6 +140,7 @@ class Device:
 
     @property
     def anharmonicity(self) -> Frequency:
+        """|1> -> |2> detuning from |0> -> |1> (negative for a transmon)."""
         levels = self.eigenvalues_2pi_ghz()
         if len(levels) < 3:
             raise TransmonError("device needs at least three levels for anharmonicity")
@@ -155,12 +162,15 @@ class TwoLevel(Device):
     levels: int = field(default=2, init=False)
 
     def hamiltonian_2pi_ghz(self) -> np.ndarray:
+        """Diagonal 2-level Hamiltonian with ground energy 0."""
         return np.diag([0.0, self.frequency.value_2pi_ghz]).astype(complex)
 
     def drive_operator(self) -> np.ndarray:
+        """X coupling between |0> and |1>."""
         return np.array([[0.0, 1.0], [1.0, 0.0]], dtype=complex)
 
     def collapse_operators(self) -> list[np.ndarray]:
+        """T1 lowering plus T2 dephasing channels (same normalization as Transmon)."""
         # Same conventions as Transmon: T1 is the |0>-|1> transition only, and
         # the dephasing generator needs g = 2/Tphi because the |0>-|1>
         # coherence decays at g (n1 - n0)^2 / 2 = g/2.
@@ -216,6 +226,7 @@ class Transmon(Device):
     junc_ratio: float = 1.0
 
     def __post_init__(self) -> None:
+        """Validate physical parameters before any matrix is built."""
         if self.levels < 2:
             raise TransmonError("a transmon needs at least two levels")
         if self.ec.value_2pi_ghz <= 0.0:
@@ -252,6 +263,7 @@ class Transmon(Device):
         return Frequency(self.ej.value_2pi_ghz * abs(math.cos(phi)) * factor)
 
     def _terms(self) -> tuple[float, float, float]:
+        """Return (Ec, El, flux/asymmetry-adjusted Ej) in 2*pi*GHz."""
         ec = self.ec.value_2pi_ghz
         el = 0.0 if self.el is None else self.el.value_2pi_ghz
         ej = self.ej.value_2pi_ghz
@@ -260,6 +272,7 @@ class Transmon(Device):
         return ec, el, ej
 
     def hamiltonian_2pi_ghz(self) -> np.ndarray:
+        """Transmon Hamiltonian truncated to ``levels`` (workspace levels+8)."""
         ec, el, ej = self._terms()
         dim = self.levels + DEFAULT_WORKSPACE_PADDING
         number = np.diag(np.arange(dim, dtype=float)).astype(complex)
@@ -282,6 +295,8 @@ class Transmon(Device):
         return truncate(_charge(self.levels + DEFAULT_WORKSPACE_PADDING), [self.levels])
 
     def collapse_operators(self) -> list[np.ndarray]:
+        """Lindblad operators: |1>->|0> T1, optional |2>->|1>, and pure dephasing
+        normalized so |0>-|1> coherence decays at 1/T2."""
         ops: list[np.ndarray] = []
         if self.t1_ns is not None:
             if self.t1_ns <= 0.0:

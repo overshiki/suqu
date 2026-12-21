@@ -1,3 +1,6 @@
+// IR v1 evaluator: literal, stateless execution of compiler-emitted programs.
+// See cpp/include/engine.hpp for the value/result model and docs/ir-schema.md
+// for operation semantics.
 #include "engine.hpp"
 
 #include <algorithm>
@@ -6,15 +9,21 @@
 #include <stdexcept>
 #include <unordered_set>
 
+// IR v1 evaluator.  The operation array is a straight-line dataflow: each
+// entry produces one Value, operands reference earlier indices only, and no
+// execution state is shared between operations except those values.  Helpers
+// below validate JSON shapes once and then work in Eigen types.
 namespace suqu {
 namespace {
 
+// Strict JSON number decode: rejects non-finite values and non-numbers.
 double finite_number(const Json& json) {
   double value = json.as_number();
   if (!std::isfinite(value)) throw std::runtime_error("IR scalars must be finite");
   return value;
 }
 
+// Convert a host size to Eigen::Index and reject overflow of the IR int range.
 Eigen::Index checked_size(std::size_t size, std::string_view description) {
   if (size > static_cast<std::size_t>(std::numeric_limits<Eigen::Index>::max())) {
     throw std::runtime_error(std::string(description) + " exceeds engine dimension limits");
@@ -22,6 +31,7 @@ Eigen::Index checked_size(std::size_t size, std::string_view description) {
   return static_cast<Eigen::Index>(size);
 }
 
+// Parse a non-negative integer slot/level index from JSON.
 std::size_t index_from_json(const Json& json, std::string_view field) {
   double value = finite_number(json);
   if (value < 0 || value != std::floor(value) ||
@@ -31,6 +41,8 @@ std::size_t index_from_json(const Json& json, std::string_view field) {
   return static_cast<std::size_t>(value);
 }
 
+// Parse a tensor-dimension field: a single number or array of per-mode
+// dimensions, then compute the checked total Hilbert-space size.
 Eigen::Index tensor_dimension(const Json& json, std::string_view field,
                               std::vector<Eigen::Index>* levels = nullptr) {
   const auto& dimensions = json.as_array();
@@ -51,6 +63,8 @@ Eigen::Index tensor_dimension(const Json& json, std::string_view field,
   return total;
 }
 
+// Fetch a dense matrix operand; sparse operands are rejected here because
+// this helper is used only by dense-only operations (e.g. evolve inputs).
 const Matrix& matrix_operand(const Value& value, std::string_view operation) {
   if (!std::holds_alternative<Matrix>(value)) {
     throw std::runtime_error(std::string(operation) + " requires matrix operands");
@@ -61,6 +75,8 @@ const Matrix& matrix_operand(const Value& value, std::string_view operation) {
 // is_matrix_like / as_dense / as_sparse are declared in engine.hpp (defined in
 // namespace suqu below, out of this anonymous namespace).
 
+// Resolve an operand index against already-executed values; forward or
+// out-of-range references are invalid programs.
 const Value& previous_operand(const std::vector<Value>& values, const Json& json,
                               std::string_view operation) {
   std::size_t operand = index_from_json(json, "operand");
@@ -70,6 +86,8 @@ const Value& previous_operand(const std::vector<Value>& values, const Json& json
   return values[operand];
 }
 
+// Decode an operation's operand list and enforce the dataflow invariant that
+// every operand points to an earlier slot (< current_index).
 std::vector<std::size_t> operand_indices(const Json& json, std::size_t current_index) {
   const auto& operands = json["operands"].as_array();
   if (operands.empty()) throw std::runtime_error("operation requires at least one operand");
@@ -110,6 +128,7 @@ SpMatrix sparse_local_operator(std::string_view kind, Eigen::Index dimension) {
   return result;
 }
 
+// Embedded local operator as a sparse Kronecker product across all modes.
 SpMatrix sparse_identity(Eigen::Index dimension) {
   SpMatrix result(dimension, dimension);
   result.setIdentity();
@@ -135,10 +154,13 @@ SpMatrix sparse_embedded_operator(std::string_view kind, const std::vector<Eigen
   return result;
 }
 
+// Dense local operator in one mode (same definitions as sparse counterpart).
 Matrix local_operator(std::string_view kind, Eigen::Index dimension) {
   return Matrix(sparse_local_operator(kind, dimension));
 }
 
+// Dense Kronecker embedding of a local mode operator; identity on all other
+// modes (subsystem order matches the IR: mode 0 is leftmost/slowest).
 Matrix embedded_operator(std::string_view kind, const std::vector<Eigen::Index>& levels,
                          std::size_t mode_index) {
   if (mode_index >= levels.size()) {
@@ -155,6 +177,9 @@ Matrix embedded_operator(std::string_view kind, const std::vector<Eigen::Index>&
   return result;
 }
 
+// Map the kept multi-index entries (leading rectangle new_levels <=
+// old_levels) from old row-major order to their indices in the flattened
+// old basis; used for both sparse and dense truncation.
 std::vector<Eigen::Index> truncation_indices(const std::vector<Eigen::Index>& old_levels,
                                              const std::vector<Eigen::Index>& new_levels,
                                              Eigen::Index new_dimension) {
@@ -183,6 +208,8 @@ std::vector<Eigen::Index> truncation_indices(const std::vector<Eigen::Index>& ol
   return retained;
 }
 
+// Checked product of per-mode dimensions; rejects empty, non-positive or
+// overflowed Hilbert-space sizes before allocation.
 Eigen::Index checked_level_product(const std::vector<Eigen::Index>& levels) {
   if (levels.empty()) throw std::runtime_error("nlevel must not be empty");
   Eigen::Index total = 1;
@@ -195,6 +222,8 @@ Eigen::Index checked_level_product(const std::vector<Eigen::Index>& levels) {
   return total;
 }
 
+// Truncate matrix-like values (dense/sparse) to a leading rectangular block;
+// vectors are accepted as single-column matrices and returned as vectors.
 Value truncate_value(const Value& value, const std::vector<Eigen::Index>& old_levels,
                      const std::vector<Eigen::Index>& new_levels) {
   Eigen::Index old_dimension = checked_level_product(old_levels);
@@ -241,6 +270,8 @@ bool is_matrix_like(const Value& value) {
   return std::holds_alternative<Matrix>(value) || std::holds_alternative<SpMatrix>(value);
 }
 
+// Explicit dense/sparse conversion helpers used at operation boundaries;
+// mismatches fail with an error naming the operation.
 Matrix as_dense(const Value& value, std::string_view operation) {
   if (std::holds_alternative<Matrix>(value)) return std::get<Matrix>(value);
   if (std::holds_alternative<SpMatrix>(value)) return Matrix(std::get<SpMatrix>(value));
@@ -277,6 +308,7 @@ SpMatrix sparse_build_operator(const std::string& kind, const std::vector<Eigen:
   return sparse_embedded_operator(kind, nlevel, mode_index);
 }
 
+// Sparse matrix chain product; dimension mismatches are reported.
 SpMatrix sparse_matmul(const std::vector<SpMatrix>& operands) {
   if (operands.empty()) throw std::runtime_error("matmul requires at least one operand");
   SpMatrix result = operands.front();
@@ -303,6 +335,7 @@ Matrix matmul(const std::vector<Matrix>& operands) {
   return result;
 }
 
+// Left-to-right Kronecker product (mode 0 is the leftmost/slowest factor).
 Matrix kronecker_product(const std::vector<Matrix>& operands) {
   if (operands.empty()) throw std::runtime_error("kronecker_product requires at least one operand");
   Matrix result = operands.front();
@@ -328,6 +361,8 @@ Value scale(const Value& operand, const Complex& factor) {
   throw std::runtime_error("scale requires a matrix or vector operand");
 }
 
+// Sum of matrix-like operands, preserving sparse representation when all
+// operands are sparse; shape must match exactly.
 Value add(const std::vector<Value>& operands) {
   if (operands.empty()) throw std::runtime_error("add requires at least one operand");
   const auto& first = operands.front();
@@ -377,12 +412,14 @@ Value truncate(const Value& operand, const std::vector<Eigen::Index>& old_nlevel
   return truncate_value(operand, old_nlevel, new_nlevel);
 }
 
+// Canonical scalar decode: plain real number or {"re","im"} object.
 Complex scalar_from_json(const Json& json) {
   if (json.is_number()) return Complex(finite_number(json), 0.0);
   if (!json.is_object()) throw std::runtime_error("complex scalar must be a number or re/im object");
   return Complex(finite_number(json["re"]), finite_number(json["im"]));
 }
 
+// Decode a rectangular matrix from a nested JSON array (empty array = 0x0).
 Matrix matrix_from_json(const Json& json) {
   const auto& rows = json.as_array();
   if (rows.empty()) return Matrix(0, 0);
@@ -400,6 +437,9 @@ Matrix matrix_from_json(const Json& json) {
   return matrix;
 }
 
+// Validate conjugate symmetry, then diagonalize a Hermitian matrix with
+// Eigen's SelfAdjointEigenSolver (eigenvalues ascending, eigenvectors as
+// columns).
 Value diagonalize_matrix(const Matrix& matrix) {
   if (matrix.rows() == 0 || matrix.rows() != matrix.cols()) {
     throw std::runtime_error("diagonalize requires a nonempty square matrix");
@@ -421,12 +461,16 @@ Value diagonalize_matrix(const Matrix& matrix) {
   return Spectrum{solver.eigenvalues(), solver.eigenvectors()};
 }
 
+// Diagonalize a literal or referenced Hermitian matrix; returns Spectrum.
 Value execute_diagonalize(const Json& operation) {
   return diagonalize_matrix(matrix_from_json(operation["matrix"]));
 }
 
 // Linear interpolation of a complex drive sample series at time t. Samples are
 // indexed by time_points; values outside the range are clamped to the endpoints.
+// Linear interpolation of a complex drive sample series at time t.  Sample
+// times come from the IR's time_points; values outside the range clamp to the
+// endpoint samples (zero outside a spike envelope is the compiler's job).
 static Complex interpolate_drive(const std::vector<Complex>& samples,
                                  const Eigen::VectorXd& time_points, double t) {
   std::ptrdiff_t n = static_cast<std::ptrdiff_t>(samples.size());
@@ -444,6 +488,7 @@ static Complex interpolate_drive(const std::vector<Complex>& samples,
   return samples[lo] * (1.0 - frac) + samples[hi] * frac;
 }
 
+// Build H(t) = static_hamiltonian + sum_k drive_coeff_k(t) * drive_operator_k.
 // Build H(t) = static_hamiltonian + sum_k drive_coeff_k(t) * drive_operator_k.
 static Matrix hamiltonian_at(const Matrix& static_hamiltonian,
                              const std::vector<Matrix>& drive_operators,
@@ -664,6 +709,8 @@ Value execute_evolve(const Json& operation, const std::vector<Value>& previous_v
 
 // Integrate one ket through the drive to the final time, returning the state
 // (not renormalized here; caller decides). Used by gate-fidelity projection.
+// Integrate one ket through the drive to the final time, returning the state
+// (not renormalized here; caller decides).  Used by gate-fidelity projection.
 static Vector evolve_final_state(const Matrix& static_hamiltonian,
                                  const std::vector<Matrix>& drive_operators,
                                  const std::vector<std::vector<Complex>>& drive_samples,
@@ -818,6 +865,11 @@ Value execute_gate_fidelity(const Json& operation, const std::vector<Value>& pre
   return metrics;
 }
 
+// Dispatch one non-evolution operation: literal matrices/scalars, operator
+// builders, add/scale/truncate, sparse/dense products, Kronecker products,
+// diagonalize, adjoint, band extraction, eigenvalues/eigenvectors, apply
+// matrix, density-matrix evolution and expectation values.  Result values are
+// returned as engine-local Value variants and serialized later.
 Value execute_static_operation(const Json& operation, std::size_t index,
                                const std::vector<Value>& previous_values) {
   const std::string_view type = operation["op"].as_string();
@@ -1099,6 +1151,9 @@ Value execute_static_operation(const Json& operation, std::size_t index,
   throw std::runtime_error(std::string("unsupported operation: ") + std::string(type));
 }
 
+// Execute the whole IR program in array order.  Operations that carry a
+// result (DiagonalizeOperand, Evolve, Expectation, StoreResult, ...) are kept
+// in the value array; later operands reference them by slot index.
 std::vector<Value> execute_program(const Json& program) {
   if (index_from_json(program["version"], "version") != 1) {
     throw std::runtime_error("unsupported IR version");
@@ -1138,6 +1193,8 @@ std::vector<Value> execute_program(const Json& program) {
   return values;
 }
 
+// JSON serialization helpers.  Real-valued complex scalars are emitted as
+// plain numbers to keep fixtures diffable; imaginary parts use {re,im}.
 void print_json_string(std::ostream& output, std::string_view text) {
   output << '"';
   for (unsigned char character : text) {
@@ -1166,6 +1223,7 @@ void print_number(std::ostream& output, double value) {
   output << std::setprecision(std::numeric_limits<double>::max_digits10) << value;
 }
 
+// Emit a complex scalar using the canonical JSON convention above.
 void print_scalar(std::ostream& output, const Complex& value) {
   if (value.imag() == 0.0) {
     print_number(output, value.real());
@@ -1178,6 +1236,7 @@ void print_scalar(std::ostream& output, const Complex& value) {
   }
 }
 
+// Print matrices/vectors as nested JSON arrays of canonical scalars.
 void print_matrix(std::ostream& output, const Matrix& matrix) {
   output << '[';
   for (Eigen::Index row = 0; row < matrix.rows(); ++row) {
@@ -1201,6 +1260,8 @@ void print_vector(std::ostream& output, const Vector& vector) {
   output << ']';
 }
 
+// Serialize one Value variant into its typed JSON envelope (see
+// docs/ir-schema.md for the result shapes).
 void print_value(std::ostream& output, const Value& value) {
   struct Visitor {
     std::ostream& output;
@@ -1311,6 +1372,9 @@ void print_value(std::ostream& output, const Value& value) {
   std::visit(Visitor{output}, value);
 }
 
+// Final output: a top-level object containing the stored/interesting results
+// keyed by their StoreResult labels (legacy envelope until the typed-result
+// transition described in docs/ir-schema.md).
 void emit_results(std::ostream& output, const Json& program, const std::vector<Value>& values) {
   const auto& operations = program["operations"].as_array();
   if (operations.size() != values.size()) throw std::runtime_error("result/operation count mismatch");

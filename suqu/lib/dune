@@ -1,6 +1,8 @@
+(include_subdirs unqualified)
+
 (library
  (name suqu)
  (public_name suqu)
  (libraries yojson)
- (modules ast backend_capabilities calibration circuit decoherence frontend fuse grid_compiler hamiltonian ir noise_decoherence parameterized pulse_schedule qcis qcis_compile qcis_multi qubit waveform)
+ (modules ashn ashn_b_synth ashn_calibration ashn_compile ashn_json ashn_model ashn_schedule ashn_single_qubit ashn_target ast backend_capabilities calibration calibration_common circuit compilation decoherence frontend fuse grid_compiler hamiltonian ir ir_emit json_schema kak linalg noise_decoherence parameterized pipeline pulse_schedule pulse_schedule_core qcis qcis_compile qcis_format qcis_lowering qcis_multi qcis_synth qcis_target qubit suqu_json target waveform)
  (flags (:standard -w +a-4-6-29-40-42-44-45-48-66-70 -warn-error +a)))

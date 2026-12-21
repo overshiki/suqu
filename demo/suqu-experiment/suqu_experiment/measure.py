@@ -26,6 +26,7 @@ class MeasurementError(ValueError):
 
 
 def _decode_row(cell: Any) -> complex:
+    """Decode one scalar cell from a JSON result."""
     return decode_complex(cell)
 
 
@@ -42,6 +43,7 @@ def _as_vector(values: Any) -> np.ndarray:
 
 
 def _is_matrix(values: Any) -> bool:
+    """True for a non-empty nested list (density matrix/operator, not a ket)."""
     return isinstance(values, list) and len(values) > 0 and isinstance(values[0], list)
 
 

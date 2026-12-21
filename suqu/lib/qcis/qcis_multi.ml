@@ -8,49 +8,18 @@
     with respect to the Ej entries that belong to the coupler's target mode,
     including pair-Ej terms. *)
 
-let two_pi = 2.0 *. Float.pi
+open Ir_emit
+open Qcis_lowering
+
 let flux_to_model_units = two_pi
 let rotating_default_dt = 0.05
 
-type builder = { mutable ops_rev : Ir.op list; mutable count : int }
-
-let make_builder () = { ops_rev = []; count = 0 }
-
-let add_op builder operation =
-  let index = builder.count in
-  builder.ops_rev <- operation :: builder.ops_rev;
-  builder.count <- index + 1;
-  index
-
-let append_program builder (program : Ir.program) =
-  List.iter (fun operation -> ignore (add_op builder operation)) program.Ir.ops
-
-let builder_program builder = { Ir.ops = List.rev builder.ops_rev }
-
-let scale_op builder operand factor = add_op builder (Ir.Scale { operand; factor })
-
-let real_scale builder operand factor = scale_op builder operand (Ir.real factor)
-
-let matmul builder operands = add_op builder (Ir.Matmul { operands })
-
-let add_many builder operands = add_op builder (Ir.Add { operands })
-
 let input_error fmt = Printf.ksprintf (fun message -> raise (Frontend.Input_error message)) fmt
 
-let measurement_label ~qubit bit = Printf.sprintf "measurement_%s_%d" qubit bit
+let measurement_outcome_label = Ir_emit.measurement_outcome_label
 
-let measurement_outcome_label ~qubits ~bits =
-  match qubits with
-  | [ qubit ] ->
-      let bit = if bits = "1" then 1 else 0 in
-      measurement_label ~qubit bit
-  | _ -> Printf.sprintf "measurement_%s_%s" (String.concat "_" qubits) bits
-
-let bitstring_of_int ~width value =
-  String.init width (fun position ->
-      let bit = (value lsr (width - 1 - position)) land 1 in
-      if bit = 1 then '1' else '0')
-
+(* Collect referenced qubits and couplers in source order; duplicates are
+   removed while preserving first occurrence. *)
 let used_names (program : Qcis.program) =
   let qubit_seen = Hashtbl.create 16 in
   let coupler_seen = Hashtbl.create 16 in
@@ -101,16 +70,12 @@ let cz_couplers (program : Qcis.program) =
     program.Qcis.instructions;
   List.rev !names
 
-let validate_sample_dt = function
-  | None -> ()
-  | Some dt ->
-      if not (Float.is_finite dt) || dt <= 0.0 then
-        input_error "QCIS sample_dt must be a positive finite number (got %g)" dt
-
-let envelope_for_gate (qubit : Calibration.qubit) = function
-  | Qcis.X | Qcis.Y -> qubit.pi
-  | Qcis.X2P | Qcis.X2M | Qcis.Y2P | Qcis.Y2M -> qubit.pi_half
-
+(* Multi-mode preconditions and schedule self-consistency:
+   - one qubit per mode for used/measured qubits, at least 2 levels for any
+     gated or measured qubit;
+   - couplers reference distinct modes and valid modes;
+   - every event starts at its block start, ends within the block, and the
+     block duration equals the longest event. *)
 let validate_multi_inputs ~(model : Hamiltonian.t) (calibration : Calibration.table)
     (program : Qcis.program) (schedule : Pulse_schedule.t) =
   let mode_count = List.length model.nlevel in
@@ -140,7 +105,7 @@ let validate_multi_inputs ~(model : Hamiltonian.t) (calibration : Calibration.ta
             | _ -> false)
           program.Qcis.instructions
       in
-      let is_measured = List.mem name schedule.Pulse_schedule.measurements in
+      let is_measured = List.mem name schedule.measurements in
       if (has_gate || is_measured) && dim < 2 then
         input_error
           "qubit %s is assigned to mode %d with only %d levels; at least two \
@@ -169,7 +134,7 @@ let validate_multi_inputs ~(model : Hamiltonian.t) (calibration : Calibration.ta
           "measured qubit %s is assigned to mode %d with only %d levels; at \
            least two levels are required for measurement"
           name qubit.mode dim)
-    schedule.Pulse_schedule.measurements;
+    schedule.measurements;
   (*(* Channel synchronization invariants: every event starts with its block,
      ends inside its block, and the block duration is the maximum event
     duration. *) *)
@@ -209,7 +174,7 @@ let validate_multi_inputs ~(model : Hamiltonian.t) (calibration : Calibration.ta
           "schedule block %d duration %.12g does not match the longest event \
            end %.12g"
           block.index block.duration_ns (!max_end -. block.start_ns))
-    schedule.Pulse_schedule.blocks
+    schedule.blocks
 
 (* -------------------------------------------------------------------------- *)
 (* Multi-mode IR construction                                                 *)
@@ -235,6 +200,9 @@ let embed_local builder (bases : mode_basis list) target_index local_operator =
   in
   kron builder operands
 
+(* Build per-mode rotating-frame eigenbasis V: diagonalize the truncated
+   local transmon Hamiltonian (same cosine expansion as Hamiltonian.build),
+   store V and V^dag for later conjugation and initial-state pullback. *)
 let append_mode_basis builder (model : Hamiltonian.t) (phi_scale : float array)
     mode =
   let dim = List.nth model.nlevel mode in
@@ -283,6 +251,12 @@ let append_mode_basis builder (model : Hamiltonian.t) (phi_scale : float array)
   let vdag = add_op builder (Ir.Adjoint { operand = v }) in
   { dim; v; vdag }
 
+(* Build dH/dEj for the coupler's target mode, including:
+   - on-site scaling of the harmonic/phase scales with Ej,
+   - explicit pair cosine terms with their dEj factors,
+   - cross-mode capacitive/inductive scaling terms.
+   The result is truncated back to the circuit Hilbert space so it can be
+   used as a drive operator. *)
 let append_flux_derivative builder (model : Hamiltonian.t)
     (workspace_nlevel : int list) (phi_scale : float array) target_mode =
   let mode_count = List.length model.nlevel in
@@ -457,10 +431,14 @@ let append_flux_derivative builder (model : Hamiltonian.t)
          new_nlevel = model.nlevel;
        })
 
+(* Conjugate a local operator into the rotating eigenbasis: V^dag O V. *)
 let transform_local builder (basis : mode_basis) operator =
   let right = matmul builder [ operator; basis.v ] in
   matmul builder [ basis.vdag; right ]
 
+(* Rotating-frame local drive quadratures in the eigenbasis:
+   X = Q = -i(a-a^dag)/2, Y = -(a+a^dag)/2, matching the single-mode P85/P94
+   convention. *)
 let transformed_local_ladder_quadratures builder basis =
   let annihilation =
     add_op builder
@@ -509,14 +487,6 @@ let transformed_number_shift builder basis omega =
   in
   (number, -.omega)
 
-let e0_vector ~dim =
-  Array.init dim (fun index ->
-      Ir.real (if index = 0 then 1.0 else 0.0))
-
-let vector_matrix_apply builder operator dim =
-  add_op builder
-    (Ir.ApplyMatrix { operator; vector = e0_vector ~dim })
-
 (* -------------------------------------------------------------------------- *)
 (* Multi-channel pulse timeline                                               *)
 (* -------------------------------------------------------------------------- *)
@@ -541,7 +511,7 @@ let event_local_grid ~base_dt ~duration =
         | Some dt -> dt
         | None -> min rotating_default_dt (duration /. 20.0)
       in
-      max 1 (int_of_float (ceil (duration /. dt -. 1e-12)))
+      grid_intervals ~dt ~duration_ns:duration
   in
   Array.init (intervals + 1) (fun index ->
       if intervals = 0 then 0.0
@@ -589,13 +559,18 @@ type drive_timeline = {
   rows : (string, Ir.scalar array) Hashtbl.t;
 }
 
+(* Sample one calibrated envelope on the same local grid used for the block
+   timeline; DRAG uses the qubit anharmonicity, flux envelopes pass 0. *)
 let sample_event_waveform ~base_dt ~anharmonicity_ghz (envelope : Calibration.envelope) =
   let duration = envelope.Calibration.duration_ns in
   let times = event_local_grid ~base_dt ~duration in
-  let waveform = Calibration.envelope_to_waveform ~anharmonicity_ghz envelope in
-  let samples = Waveform.samples waveform times in
-  (times, samples)
+  (times, waveform_samples ~anharmonicity_ghz envelope times)
 
+(* Merge all block/event time grids into one monotonically increasing shared
+   timeline.  Each block contributes its event sample grids plus an idle tail
+   up to the block end; rows hold samples for rotating (x,y), lab carrier, and
+   coupler flux channels.  Samples at coincident block boundaries replace the
+   earlier value so pulses start sharply. *)
 let build_multi_timeline ~(frame : Calibration.frame) ~sample_dt
     ~(calibration : Calibration.table) ~(gated : string list)
     ~(couplers : string list) (schedule : Pulse_schedule.t) =
@@ -604,11 +579,11 @@ let build_multi_timeline ~(frame : Calibration.frame) ~sample_dt
   let qubit_keys =
     if frame = Calibration.Rotating then
       List.concat_map
-        (fun name -> [ name ^ "|x"; name ^ "|y" ])
+        (fun name -> [ channel_label ~qubit:name "x"; channel_label ~qubit:name "y" ])
         active_qubits
     else List.map (fun name -> name ^ "|lab") active_qubits
   in
-  let coupler_keys = List.map (fun name -> name ^ "|flux") active_couplers in
+  let coupler_keys = List.map (fun name -> channel_label ~qubit:name "flux") active_couplers in
   let all_keys = qubit_keys @ coupler_keys in
   let rows_rev = Hashtbl.create (List.length all_keys + 4) in
   List.iter (fun key -> Hashtbl.add rows_rev key []) all_keys;
@@ -631,24 +606,12 @@ let build_multi_timeline ~(frame : Calibration.frame) ~sample_dt
             Hashtbl.replace rows_rev key (value :: Hashtbl.find rows_rev key))
           all_keys
   in
+  let active_qubit_records =
+    List.map (fun name -> Calibration.qubit calibration name) active_qubits
+  in
   let block_base_dt ~has_gate block_duration =
-    match sample_dt with
-    | Some dt -> dt
-    | None -> (
-        let base =
-          match frame with
-          | Calibration.Rotating -> rotating_default_dt
-          | Calibration.Lab ->
-              let limit =
-                List.fold_left
-                  (fun current name ->
-                    let qubit = Calibration.qubit calibration name in
-                    min current (1.0 /. (20.0 *. qubit.f01_ghz)))
-                  0.05 active_qubits
-              in
-              limit
-        in
-        if has_gate then min base (block_duration /. 20.0) else base)
+    block_dt ~sample_dt ~frame ~qubits:active_qubit_records ~has_gate
+      ~duration_ns:block_duration
   in
   List.iter
     (fun (block : Pulse_schedule.block) ->
@@ -696,11 +659,7 @@ let build_multi_timeline ~(frame : Calibration.frame) ~sample_dt
           let tail_start = !max_driven_end in
           let tail_duration = block.duration_ns -. tail_start in
           let base_dt = block_base_dt ~has_gate:false block.duration_ns in
-          let intervals =
-            max 1
-              (int_of_float
-                 (ceil (tail_duration /. base_dt -. 1e-12)))
-          in
+          let intervals = grid_intervals ~dt:base_dt ~duration_ns:tail_duration in
           for index = 0 to intervals do
             let t = tail_start +. tail_duration *. float_of_int index /. float_of_int intervals in
             time_candidates := t :: !time_candidates
@@ -749,17 +708,14 @@ let build_multi_timeline ~(frame : Calibration.frame) ~sample_dt
                   Array.iteri
                     (fun index local_time ->
                       let coefficient = coefficient_at local_time in
-                      let in_phase =
-                        (coefficient.re *. cos_phase) -. (coefficient.im *. sin_phase)
+                      let x, y =
+                        rotating_quadratures ~cos_phase ~sin_phase coefficient
                       in
-                      let quadrature =
-                        (coefficient.re *. sin_phase) +. (coefficient.im *. cos_phase)
-                      in
-                      x_row.(index) <- Ir.real (0.5 *. in_phase);
-                      y_row.(index) <- Ir.real (-0.5 *. quadrature))
+                      x_row.(index) <- Ir.real x;
+                      y_row.(index) <- Ir.real y)
                     local_times;
-                  set_row (name ^ "|x") x_row;
-                  set_row (name ^ "|y") y_row
+                  set_row (channel_label ~qubit:name "x") x_row;
+                  set_row (channel_label ~qubit:name "y") y_row
                 end
                 else begin
                   let row = Array.make n_local (Ir.real 0.0) in
@@ -767,15 +723,14 @@ let build_multi_timeline ~(frame : Calibration.frame) ~sample_dt
                   Array.iteri
                     (fun index local_time ->
                       let coefficient = coefficient_at local_time in
-                      let theta =
-                        omega *. (block.start_ns +. local_time) +. gate_event.phase
-                      in
                       let value =
-                        (coefficient.re *. cos theta) -. (coefficient.im *. sin theta)
+                        lab_drive_value ~omega
+                          ~time:(block.start_ns +. local_time)
+                          ~phase:gate_event.phase coefficient
                       in
                       row.(index) <- Ir.real value)
                     local_times;
-                  set_row (name ^ "|lab") row
+                  set_row (channel_label ~qubit:name "lab") row
                 end)
           active_qubits;
         (* coupler flux rows *)
@@ -800,7 +755,7 @@ let build_multi_timeline ~(frame : Calibration.frame) ~sample_dt
                         Ir.real (flux_to_model_units *. coefficient.re)
                     end)
                   local_times;
-                set_row (name ^ "|flux") row)
+                set_row (channel_label ~qubit:name "flux") row)
           active_couplers;
         let value_lists =
           List.map
@@ -818,7 +773,7 @@ let build_multi_timeline ~(frame : Calibration.frame) ~sample_dt
             append_or_replace time values)
           local_times
       end)
-    schedule.Pulse_schedule.blocks;
+    schedule.blocks;
   let rev_times = List.rev !times_rev in
   let times = Array.of_list rev_times in
   let rows =
@@ -836,21 +791,16 @@ let build_multi_timeline ~(frame : Calibration.frame) ~sample_dt
 (* -------------------------------------------------------------------------- *)
 
 let local_basis_projector builder ~dim ~bit =
-  add_op builder
-    (Ir.LiteralMatrix
-       {
-         matrix =
-           Array.init dim (fun row ->
-               Array.init dim (fun column ->
-                   if row = bit && column = bit then Ir.real 1.0
-                   else Ir.real 0.0));
-       })
+  literal_matrix builder (projector_matrix ~dim ~level:bit)
 
+(* Emit one Expectation+StoreResult per measurement outcome pattern.
+   Measured modes are projected onto |bit> in the local eigenbasis (rotating)
+   or computational basis (lab); unmeasured modes get identity factors. *)
 let append_measurement_projectors builder ~(frame : Calibration.frame)
     ~(model : Hamiltonian.t) (calibration : Calibration.table)
     ~(bases : mode_basis list) ~(vdag : int option) ~(state_index : int)
     (schedule : Pulse_schedule.t) =
-  let measurements = schedule.Pulse_schedule.measurements in
+  let measurements = schedule.measurements in
   match measurements with
   | [] -> ()
   | _ ->
@@ -866,9 +816,7 @@ let append_measurement_projectors builder ~(frame : Calibration.frame)
           (fun acc (name, mode) -> Hashtbl.replace acc mode name; acc)
           (Hashtbl.create 8) measured_modes
       in
-      let outcome_count = 1 lsl List.length measurements in
-      for outcome = 0 to outcome_count - 1 do
-        let bits = bitstring_of_int ~width:(List.length measurements) outcome in
+      iter_measurement_outcomes ~qubits:measurements (fun bits ->
         let operands =
           List.mapi
             (fun mode dim ->
@@ -905,24 +853,25 @@ let append_measurement_projectors builder ~(frame : Calibration.frame)
           | Calibration.Lab, _ -> bare_projector
           | Calibration.Rotating, None -> bare_projector
         in
-        let expectation =
-          add_op builder
-            (Ir.Expectation
-               { state = state_index; operator = measurement_operator })
-        in
         ignore
-          (add_op builder
-             (Ir.StoreResult
-                {
-                  label = measurement_outcome_label ~qubits:measurements ~bits;
-                  operand = expectation;
-                }))
-      done
+          (store_expectation builder ~state:state_index
+             ~operator:measurement_operator
+             ~label:(measurement_outcome_label ~qubits:measurements ~bits)))
 
 (* -------------------------------------------------------------------------- *)
 (* Main multi-mode compile                                                   *)
 (* -------------------------------------------------------------------------- *)
 
+(* Build one multi-mode IR program from a coupled Hamiltonian + QCIS program.
+   Key invariants:
+   - static Hamiltonian and workspace come from [Hamiltonian.build];
+   - rotating frame conjugates the full static Hamiltonian by the embedded
+     per-mode eigenbasis and subtracts each qubit's 2*pi*f01 on diagonal
+     dressed-number operators;
+   - drive operators are Kronecker-embedded local quadratures/charges, with
+     coupler flux drives using dH/dEj;
+   - rotating-frame initial state is V^dag|0...0>, lab frame uses the engine
+     default; terminal measurement projectors are appended last. *)
 let compile ?frame ?sample_dt ?virtual_z_ops (model : Hamiltonian.t)
     (calibration : Calibration.table) (program : Qcis.program) =
   validate_sample_dt sample_dt;
@@ -937,24 +886,12 @@ let compile ?frame ?sample_dt ?virtual_z_ops (model : Hamiltonian.t)
     in
     validate_multi_inputs ~model calibration program schedule;
     (* Lab-frame sample density against the fastest driven carrier. *)
-    (match sample_dt with
-    | Some dt when frame = Calibration.Lab ->
-        List.iter
-          (fun name ->
-            let qubit = Calibration.qubit calibration name in
-            let limit = 1.0 /. (20.0 *. qubit.f01_ghz) in
-            if dt > limit then
-              input_error
-                "QCIS lab-frame sample_dt %g needs at least 20 samples per \
-                 carrier period for %s (got %.1f); use sample_dt <= %g or \
-                 frame rotating"
-                dt name (1.0 /. (dt *. qubit.f01_ghz)) limit)
-          gated
-    | _ -> ());
-    let builder = make_builder () in
-    let base = Hamiltonian.build ~store_intermediates:false model in
-    append_program builder base.program;
-    let bare_hamiltonian = builder.count - 1 in
+    validate_lab_sampling ~sample_dt ~frame
+      ~qubits:
+        (List.map
+           (fun name -> (Some name, Calibration.qubit calibration name))
+           gated);
+    let builder, base, bare_hamiltonian = start_program model in
     let mode_count = List.length model.nlevel in
     let (bases : mode_basis list), (static_index : int), (vdag : int option),
         (global_v : int option) =
@@ -1002,7 +939,7 @@ let compile ?frame ?sample_dt ?virtual_z_ops (model : Hamiltonian.t)
     let drive_samples = ref [] in
     let add_drive ~operator ~samples =
       drive_operands := operator :: !drive_operands;
-      drive_samples := Array.to_list samples :: !drive_samples
+      drive_samples := scalar_samples samples :: !drive_samples
     in
     let basis_of_mode mode = List.nth bases mode in
     List.iter
@@ -1014,8 +951,8 @@ let compile ?frame ?sample_dt ?virtual_z_ops (model : Hamiltonian.t)
             let x_local, y_local = transformed_local_ladder_quadratures builder basis in
             let x_global = embed_local builder bases qubit.mode x_local in
             let y_global = embed_local builder bases qubit.mode y_local in
-            let x_row = Hashtbl.find timeline.rows (name ^ "|x") in
-            let y_row = Hashtbl.find timeline.rows (name ^ "|y") in
+            let x_row = Hashtbl.find timeline.rows (channel_label ~qubit:name "x") in
+            let y_row = Hashtbl.find timeline.rows (channel_label ~qubit:name "y") in
             add_drive ~operator:x_global ~samples:x_row;
             add_drive ~operator:y_global ~samples:y_row
         | Calibration.Lab ->
@@ -1055,7 +992,7 @@ let compile ?frame ?sample_dt ?virtual_z_ops (model : Hamiltonian.t)
               matmul builder [ vdag_index; right ]
           | _ -> derivative
         in
-        let row = Hashtbl.find timeline.rows (name ^ "|flux") in
+        let row = Hashtbl.find timeline.rows (channel_label ~qubit:name "flux") in
         add_drive ~operator:drive_operator ~samples:row)
       couplers;
     let drive_operands = List.rev !drive_operands in
@@ -1064,34 +1001,22 @@ let compile ?frame ?sample_dt ?virtual_z_ops (model : Hamiltonian.t)
       List.fold_left (fun product dim -> product * dim) 1 model.nlevel
     in
     let evolution_label = "qcis_evolution" in
-    let measurements = schedule.Pulse_schedule.measurements in
+    let measurements = schedule.measurements in
     let has_positive_duration = schedule.total_duration_ns > 0.0 in
     if has_positive_duration then begin
       let initial_state_operand =
         match (frame, vdag) with
         | Calibration.Rotating, Some vdag_index ->
-            Some (vector_matrix_apply builder vdag_index full_dim)
+            Some (apply_e0 builder ~operator:vdag_index ~dim:full_dim)
         | _ -> None
       in
       let evolve =
         add_op builder
-          (Ir.Evolve
-             {
-               static_hamiltonian = None;
-               static_hamiltonian_operand = Some static_index;
-               drive_operators = [];
-               drive_operands;
-               drive_samples;
-               time_points = timeline.times;
-               initial_state = None;
-               initial_state_operand;
-               collapse_operators = [];
-               collapse_operands = [];
-             })
+          (evolve_op ~static_hamiltonian_operand:static_index ~drive_operands
+             ~drive_samples ~time_points:timeline.times ?initial_state_operand ()
+          )
       in
-      ignore
-        (add_op builder
-           (Ir.StoreResult { label = evolution_label; operand = evolve }));
+      ignore (store_result builder ~label:evolution_label ~operand:evolve);
       append_measurement_projectors builder ~frame ~model calibration ~bases ~vdag
         ~state_index:evolve schedule
     end
@@ -1102,22 +1027,25 @@ let compile ?frame ?sample_dt ?virtual_z_ops (model : Hamiltonian.t)
       let state_index =
         match (frame, vdag) with
         | Calibration.Rotating, Some vdag_index ->
-            vector_matrix_apply builder vdag_index full_dim
-        | _ -> vector_matrix_apply builder identity full_dim
+            apply_e0 builder ~operator:vdag_index ~dim:full_dim
+        | _ -> apply_e0 builder ~operator:identity ~dim:full_dim
       in
-      ignore
-        (add_op builder
-           (Ir.StoreResult { label = evolution_label; operand = state_index }));
+      ignore (store_result builder ~label:evolution_label ~operand:state_index);
       append_measurement_projectors builder ~frame ~model calibration ~bases ~vdag
         ~state_index schedule
     end;
-    Ir.validate_program (builder_program builder)
+    Ir.validate_program (program_of_builder builder)
   end
 
 (* -------------------------------------------------------------------------- *)
 (* Calibration-only model synthesis for independent calibrated modes         *)
 (* -------------------------------------------------------------------------- *)
 
+(* Synthesize a multi-mode Hamiltonian from calibration data alone.  Modes
+   must be densely assigned starting at 0; each qubit contributes a local
+   transmon (Ej from f01 and anharmonicity) with no static coupling.  CZ
+   programs are rejected because the calibration table has no circuit-level
+   inductance/capacitance coupling. *)
 let synthesize_model_multi (calibration : Calibration.table) (program : Qcis.program) =
   let used_qubits, used_couplers = used_names program in
   if used_couplers <> [] then

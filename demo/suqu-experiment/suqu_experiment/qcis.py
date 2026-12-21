@@ -63,6 +63,7 @@ class QcisFormatError(QcisError, ValueError):
 
 
 def _is_qubit(name: str) -> bool:
+    """True for a QCIS qubit token (Q followed by digits)."""
     return (
         isinstance(name, str)
         and len(name) >= 2
@@ -72,6 +73,7 @@ def _is_qubit(name: str) -> bool:
 
 
 def _is_coupler(name: str) -> bool:
+    """True for a QCIS coupler token (G followed by digits)."""
     return (
         isinstance(name, str)
         and len(name) >= 2
@@ -81,6 +83,7 @@ def _is_coupler(name: str) -> bool:
 
 
 def _is_readout(name: str) -> bool:
+    """True for a QCIS readout-line token (R followed by digits)."""
     return (
         isinstance(name, str)
         and len(name) >= 2
@@ -90,6 +93,7 @@ def _is_readout(name: str) -> bool:
 
 
 def _validate_qcis_line(line: str, number: int) -> str:
+    """Validate one QCIS v1 line and return its stripped form (empty for comments)."""
     stripped = line.strip()
     if not stripped or stripped.startswith("#"):
         return stripped
@@ -181,6 +185,7 @@ class QcisProgram:
     instructions: list[str] = field(default_factory=list)
 
     def gate(self, name: str, qubit: str) -> "QcisProgram":
+        """Append one supported single-qubit native gate on a Qubit token."""
         opcode = name.upper()
         if opcode not in QCIS_GATES:
             raise QcisFormatError(f"unsupported single-qubit gate {name!r}")
@@ -190,12 +195,14 @@ class QcisProgram:
         return self
 
     def cz(self, coupler: str) -> "QcisProgram":
+        """Append CZ on a calibrated G coupler."""
         if not _is_coupler(coupler):
             raise QcisFormatError(f"invalid coupler {coupler!r}")
         self.instructions.append(f"CZ {coupler}")
         return self
 
     def barrier(self, *targets: str) -> "QcisProgram":
+        """Append a B barrier separating parallel timing blocks."""
         if not targets:
             raise QcisFormatError("barrier needs at least one target")
         for target in targets:
@@ -207,6 +214,7 @@ class QcisProgram:
         return self
 
     def idle(self, qubit: str, duration_ns: float) -> "QcisProgram":
+        """Append an idle I of positive duration on a qubit."""
         if not _is_qubit(qubit):
             raise QcisFormatError(f"invalid qubit {qubit!r}")
         duration = float(duration_ns)
@@ -216,19 +224,23 @@ class QcisProgram:
         return self
 
     def measure(self, *qubits: str) -> "QcisProgram":
+        """Append the terminal measurement M over one or more qubits."""
         if not qubits:
             raise QcisFormatError("measurement needs at least one qubit")
         self.instructions.append("M " + " ".join(qubits))
         return self
 
     def comment(self, text: str) -> "QcisProgram":
+        """Append a "#" comment line (ignored by the compiler)."""
         self.instructions.append(f"# {text}".rstrip())
         return self
 
     def text(self) -> str:
+        """Render and validate the program as QCIS v1 text."""
         return format_qcis(self)
 
     def __str__(self) -> str:  # pragma: no cover - convenience
+        """Return the validated QCIS text."""
         return self.text()
 
 
@@ -342,6 +354,7 @@ def _coupling(device: Device) -> float:
 def _resolve_devices(
     devices: Device | Mapping[str, Device],
 ) -> list[tuple[str, Device, int]]:
+    """Normalize devices to (qubit_name, device, mode_index) entries."""
     if isinstance(devices, Mapping):
         entries = []
         for index, (name, device) in enumerate(devices.items()):
@@ -359,6 +372,7 @@ def _resolve_devices(
 
 
 def _device_anharmonicity(device: Device, override: float | None) -> float:
+    """Use the device's anharmonicity, or a finite default for a 2-level model."""
     if override is not None:
         value = float(override)
         if not math.isfinite(value):
@@ -382,6 +396,7 @@ def _calibrated_envelope(
     drag_coeff: float,
     peak_amp: float | None,
 ) -> dict[str, Any]:
+    """Build an envelope and scale its peak so the pulse area gives ``angle``."""
     envelope = make_envelope(
         shape,
         duration_ns,
@@ -552,16 +567,19 @@ def build_calibration(
 
 
 def _decode_scalar(value: Any) -> complex:
+    """Decode one engine scalar as a complex number."""
     return decode_complex(value)
 
 
 def _decode_trace(value: Any) -> np.ndarray:
+    """Decode a scalar or list of scalars into a complex numpy array."""
     if isinstance(value, list):
         return np.asarray([_decode_scalar(item) for item in value], dtype=complex)
     return np.asarray([_decode_scalar(value)], dtype=complex)
 
 
 def _measurement_float(value: Any) -> float:
+    """Decode a real measurement probability, discarding tiny imaginary noise."""
     decoded = _decode_scalar(value)
     # Expectation values are real (projector probabilities); discard roundoff
     # imaginary noise but reject something that is genuinely complex.
@@ -588,10 +606,17 @@ class QcisResult:
     final_state: np.ndarray | None
     populations: np.ndarray | None
     evolution_key: str | None = None
+    format: str = "qcis"
+    target: str = "qcis"
 
     def measurement(self, label: str) -> float:
         """Final probability stored under a measurement label."""
         return float(self.measurements[label])
+
+    @property
+    def source(self) -> str:
+        """Submitted source program text (the ``qcis`` field kept for compatibility)."""
+        return self.qcis
 
 
 def run_qcis(

@@ -208,6 +208,13 @@ if(BUILD_TESTING)
       )
       set_tests_properties(qcis_validation PROPERTIES TIMEOUT 300)
       add_test(
+        NAME ashn_lowering_validation
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_ashn_validation.py
+                ${SUQU_COMPILER_EXECUTABLE} $<TARGET_FILE:suqu_engine>
+                ${CMAKE_CURRENT_SOURCE_DIR}/../tests/fixtures/p110_ashn_lowering.json
+      )
+      set_tests_properties(ashn_lowering_validation PROPERTIES TIMEOUT 300)
+      add_test(
         NAME multi_qubit_coupler_flux_sweep
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_multi_flux_sweep.py
                 ${SUQU_COMPILER_EXECUTABLE} $<TARGET_FILE:suqu_engine>
