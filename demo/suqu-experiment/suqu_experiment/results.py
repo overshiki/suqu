@@ -43,6 +43,7 @@ def fit_sinusoid(x: np.ndarray, y: np.ndarray, *, period_guess: float | None = N
         period_guess = float(2.0 * np.median(spacing)) if spacing.size else (x[-1] - x[0]) or 1.0
 
     def model(xx: np.ndarray, offset: float, amplitude: float, period: float, phase: float) -> np.ndarray:
+        """Sinusoid model evaluated for curve_fit and later plotting."""
         return offset + amplitude * np.sin(2.0 * np.pi * xx / period + phase)
 
     with warnings.catch_warnings():
@@ -146,6 +147,7 @@ def fit_t2_envelope(
     t2_0 = float(t2_guess if t2_guess is not None else (x[-1] - x[0]) / 3.0) or 1.0
 
     def model(xx: np.ndarray, offset: float, amplitude: float, t2: float, phase: float) -> np.ndarray:
+        """Damped-cosine model for the Ramsey T2 envelope fit."""
         return offset + amplitude * np.exp(-xx / t2) * np.cos(
             2.0 * np.pi * xx / fringe_period + phase
         )
@@ -212,21 +214,26 @@ class ExperimentResult:
 
     # -- access ----------------------------------------------------------
     def population(self, level: int) -> np.ndarray:
+        """Population of ``level`` at the end of every sweep case."""
         return self.populations[:, level]
 
     def trace(self, level: int) -> np.ndarray:
+        """Per-time population of ``level`` for every sweep case."""
         if self.traces is None:
             raise ValueError("per-time traces were not requested (pass keep_traces=True)")
         return self.traces[:, :, level]
 
     def final(self, level: int = 1) -> float:
+        """Final-sweep-point population of ``level``."""
         return float(self.populations[-1, level])
 
     def fit(self, level: int = 1, **kwargs: Any) -> dict[str, Any]:
+        """Fit a sinusoid to the sweep using the population of ``level``."""
         return fit_sinusoid(self.sweep, self.population(level), **kwargs)
 
     # -- persistence -----------------------------------------------------
     def to_dict(self) -> dict[str, Any]:
+        """JSON-serializable summary (arrays converted to lists)."""
         return {
             "name": self.name,
             "sweep_name": self.sweep_name,
@@ -237,12 +244,14 @@ class ExperimentResult:
         }
 
     def save(self, path: str | Path) -> Path:
+        """Write the JSON summary to ``path`` and return the resolved Path."""
         path = Path(path)
         path.write_text(json.dumps(self.to_dict(), indent=2) + "\n")
         return path
 
     # -- plotting --------------------------------------------------------
     def plot(self, *, level: int = 1, ax: Any = None, label: str | None = None, fit: bool = False) -> Any:
+        """Plot populations against the sweep, optionally overlaying a fit."""
         import matplotlib.pyplot as plt
 
         if ax is None:
@@ -282,6 +291,7 @@ def fit_exponential(
         decay_guess = float(x.max() - x.min()) / 3.0 or 1.0
 
     def model(xx: np.ndarray, offset: float, amplitude: float, decay: float) -> np.ndarray:
+        """Single-exponential decay model."""
         return offset + amplitude * np.exp(-xx / decay)
 
     with warnings.catch_warnings():
@@ -334,6 +344,7 @@ def fit_gaussian_decay(
         decay_guess = max(span / 2.0, 1e-9)
 
     def model(xx: np.ndarray, offset: float, amplitude: float, decay: float) -> np.ndarray:
+        """Gaussian-envelope decay model (quasi-static noise)."""
         return offset + amplitude * np.exp(-((xx / decay) ** 2))
 
     with warnings.catch_warnings():

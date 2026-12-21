@@ -31,9 +31,13 @@ type t = {
   rebuild_count : int ref;
 }
 
+(* A patch with no fields leaves the current specification unchanged. *)
 let empty_patch =
   { capac = None; induc = None; resis = None; flux = None; junc_ratio = None; charges = None }
 
+(* Deep copies are what make the "no caching" guarantee real: callers can
+   mutate their JSON-derived arrays without changing workflow state, and
+   snapshots returned to callers never alias internal snapshots. *)
 let copy_matrix = Array.map Array.copy
 let copy_spec (spec : Ast.circuit_spec) =
   {
@@ -46,6 +50,8 @@ let copy_spec (spec : Ast.circuit_spec) =
     junc_ratio = copy_matrix spec.junc_ratio;
   }
 
+(* Patches carry Circuit.transformed_input; materialise it back to the
+   circuit_spec matrix form (scalar -> 1x1, vector -> single row). *)
 let matrix_of_transformed = function
   | Circuit.Matrix matrix -> matrix
   | Circuit.Scalar value -> [| [| value |] |]
@@ -64,6 +70,8 @@ let apply_patch_to_spec (spec : Ast.circuit_spec) patch =
        | None -> copy_matrix spec.junc_ratio);
   }
 
+(* Rebuild-time validation, complementing front-end JSON validation for
+   patches that originate from programmatic callers rather than JSON. *)
 let validate_dimensions (spec : Ast.circuit_spec) =
   let node_count = List.fold_left ( + ) 0 spec.structure_index in
   let check name matrix =
@@ -90,6 +98,8 @@ let validate_dimensions (spec : Ast.circuit_spec) =
   check_transformed "flux" (Circuit.transformed_input_of_spec ~structure spec.flux);
   check_transformed "junc_ratio" (Circuit.transformed_input_of_spec ~structure spec.junc_ratio)
 
+(* Compute Ec/El/Ej0/Ej and materialise the flux-adjusted Ej into a full
+   diagonal matrix so snapshots expose a uniform matrix interface. *)
 let energy_matrices spec =
   let qubit = Qubit.make spec in
   let maxwell, ec, el, ej0 = Qubit.energy_matrices qubit in
@@ -104,6 +114,9 @@ let energy_matrices spec =
   in
   (maxwell, ec, el, ej0, ej)
 
+(* Fresh snapshot = validation + copies + energy matrices + full Hamiltonian
+   program.  Rejecting invalid input here (before replacing [workflow.current])
+   is what keeps failed patches transactional. *)
 let make_snapshot spec charges =
   validate_dimensions spec;
   let spec = copy_spec spec in
@@ -112,6 +125,7 @@ let make_snapshot spec charges =
   let hamiltonian = Hamiltonian.build ~store_intermediates:true model in
   { spec; charges = Array.copy charges; maxwell; ec; el; ej0; ej; hamiltonian }
 
+(* Create a workflow; omitted charges default to zero for every mode. *)
 let make ?(charges = [||]) spec =
   let charges =
     if Array.length charges = 0 then Array.make (List.length spec.Ast.structure_index) 0.0
@@ -122,6 +136,8 @@ let make ?(charges = [||]) spec =
   let current = make_snapshot spec charges in
   { current; charges; rebuild_count = ref 0 }
 
+(* Public snapshot getter: copy every mutable array and matrix so callers
+   cannot observe later rebuilds or corrupt workflow state. *)
 let snapshot (workflow : t) =
   let current = workflow.current in
   {
@@ -138,11 +154,15 @@ let snapshot (workflow : t) =
     ej = copy_matrix current.ej;
   }
 
+(* Build the new snapshot first, then swap it in; an exception leaves the
+   workflow exactly as it was. *)
 let rebuild_with_charges (workflow : t) spec charges =
   let next = make_snapshot spec charges in
   workflow.current <- next;
   incr workflow.rebuild_count
 
+(* Apply a patch transactionally and return the fresh snapshot.  Charges are
+   inherited from the workflow unless the patch supplies new ones. *)
 let rebuild (workflow : t) (patch : patch) =
   let charges = Option.value ~default:workflow.charges patch.charges in
   if Array.length charges <> List.length workflow.current.spec.Ast.structure_index then
@@ -153,6 +173,9 @@ let rebuild (workflow : t) (patch : patch) =
 
 let rebuild_flux workflow flux = rebuild workflow { empty_patch with flux = Some flux }
 
+(* Prefix a program with literal energy matrices: shift every operand index
+   in the appended Hamiltonian program so it still points at the right earlier
+   slot after the prefix. *)
 let shift_operand offset operand = operand + offset
 
 let shift_operation offset = function
@@ -209,6 +232,9 @@ let shift_operation offset = function
   | Ir.StoreResult { label; operand } ->
       Ir.StoreResult { label; operand = shift_operand offset operand }
 
+(* Emit the stored Ec/El/Ej0/Ej literal matrices followed by the Hamiltonian
+   program.  With [coupling] the Hamiltonian is rebuilt with coupling metrics
+   enabled rather than reusing the cached snapshot program. *)
 let rebuild_program ?(coupling = false) (snapshot : snapshot) =
   let hamiltonian_program =
     if coupling then
@@ -243,8 +269,11 @@ let rebuild_program ?(coupling = false) (snapshot : snapshot) =
   in
   { Ir.ops = prefix @ List.map (shift_operation (List.length prefix)) hamiltonian_program.Ir.ops }
 
+(* Number of successful rebuilds; useful for tests proving uncached rebuilds. *)
 let rebuild_count workflow = !(workflow.rebuild_count)
 let current_spec workflow = copy_spec workflow.current.spec
+(* Return either the cached Hamiltonian program or a fresh program with a
+   spectrum request appended; single-mode and level-count rules match the CLI. *)
 let spectrum_program ?(spectrum = false) workflow =
   if spectrum && List.length workflow.current.spec.structure_index <> 1 then
     invalid_arg "spectrum metrics require exactly one circuit mode";

@@ -30,25 +30,30 @@ class GlueError(Exception):
     """A controlled input/output failure with an associated exit status."""
 
     def __init__(self, message: str, status: int = 1):
+        """Store the user-facing message and process exit status."""
         super().__init__(message)
         self.status = status
 
 
 def project_root() -> Path:
+    """Repository root (parent of the glue directory)."""
     return Path(__file__).resolve().parents[1]
 
 
 def default_compiler() -> str:
+    """Prefer the local dune build of suquc, falling back to PATH."""
     executable = project_root() / "_build" / "default" / "suqu" / "bin" / "suquc.exe"
     return str(executable) if executable.is_file() else "suquc"
 
 
 def default_engine() -> str:
+    """Prefer the local C++ build of suqu_engine, falling back to PATH."""
     executable = project_root() / "_build_cpp" / "suqu_engine"
     return str(executable) if executable.is_file() else "suqu_engine"
 
 
 def make_parser() -> argparse.ArgumentParser:
+    """Build the CLI parser for the two-stage compile-and-run wrapper."""
     parser = argparse.ArgumentParser(
         prog="suqu",
         description="Run suquc followed by suqu_engine and emit JSON results.",
@@ -92,6 +97,7 @@ def make_parser() -> argparse.ArgumentParser:
 
 
 def write_json(path: str | None, result: dict, pretty: bool) -> None:
+    """Emit result JSON to stdout, or atomically replace a destination file."""
     try:
         text = json.dumps(result, ensure_ascii=False, allow_nan=False, indent=2 if pretty else None)
     except (TypeError, ValueError) as exc:
@@ -127,6 +133,7 @@ def write_json(path: str | None, result: dict, pretty: bool) -> None:
 
 
 def launch(stage: str, command: Sequence[str]) -> subprocess.CompletedProcess[str]:
+    """Run one stage without a shell, converting spawn failures to GlueError."""
     try:
         return subprocess.run(command, text=True, capture_output=True, check=False)
     except OSError as exc:
@@ -134,6 +141,7 @@ def launch(stage: str, command: Sequence[str]) -> subprocess.CompletedProcess[st
 
 
 def check_stage(stage: str, result: subprocess.CompletedProcess[str]) -> None:
+    """Forward diagnostics and raise GlueError when a stage exits nonzero."""
     if result.stdout:
         # Compiler output should be empty with --output.  Preserve unexpected
         # stdout on stderr rather than contaminating the JSON results stream.
@@ -152,6 +160,7 @@ def check_stage(stage: str, result: subprocess.CompletedProcess[str]) -> None:
 
 
 def copy_atomic(source: Path, destination: Path) -> None:
+    """Copy via a temporary file + os.replace so partial files never survive."""
     destination.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(
         mode="w", encoding="utf-8", dir=destination.parent,
@@ -209,6 +218,7 @@ def merge_envelope_results(result: dict) -> dict:
 
 
 def run_pipeline(args: argparse.Namespace) -> dict:
+    """Compile to a temporary IR, execute it, and return the parsed engine JSON."""
     has_grid = any(
         arg == "--grid" or arg.startswith("--grid=") for arg in args.compiler_arg
     )
@@ -270,6 +280,7 @@ def run_pipeline(args: argparse.Namespace) -> dict:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    """CLI entry point: parse, compile+run, write JSON, map errors to statuses."""
     args = make_parser().parse_args(argv)
     try:
         result = run_pipeline(args)

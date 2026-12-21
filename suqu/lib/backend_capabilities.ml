@@ -1,3 +1,7 @@
+(* Backend capability descriptor.  The default targets describe what the CPU
+   Eigen engine and CUDA backend accept; a JSON file may override limits, but
+   never the IR version or precision (currently Fp64 only). *)
+
 type precision = Fp64
 
 type t = {
@@ -72,6 +76,7 @@ let cuda_default =
     sm_count = None;
   }
 
+(* Select the built-in capability profile for a CLI target name. *)
 let for_target = function
   | "cpu" -> cpu_default
   | "cuda" -> cuda_default
@@ -79,6 +84,8 @@ let for_target = function
 
 let supports t op = List.mem op t.supported_ops
 
+(* Read an optional positive integer capability field, accepting JSON [Int]
+   and [Intlit] forms and rejecting zero/negative/non-integer values. *)
 let positive_int_field ~default name fields =
   match List.assoc_opt name fields with
   | None | Some `Null -> default
@@ -89,6 +96,8 @@ let positive_int_field ~default name fields =
       | _ -> invalid_arg (Printf.sprintf "capability field %S must be a positive integer" name))
   | Some _ -> invalid_arg (Printf.sprintf "capability field %S must be a positive integer" name)
 
+(* Overlay a JSON capability object on the base profile.  Absent fields keep
+   their base values; present fields are strictly type- and sign-checked. *)
 let with_json base json =
   let fields =
     match json with
@@ -143,6 +152,8 @@ let with_json base json =
     sm_count;
   }
 
+(* Load and overlay a capabilities file; parse failures become [Invalid_argument]
+   so the CLI can report them uniformly. *)
 let of_file base path =
   let json =
     try Yojson.Safe.from_file path with

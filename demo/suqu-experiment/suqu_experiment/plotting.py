@@ -38,6 +38,7 @@ def _axes(ax: Any = None, *, figsize: tuple[float, float] = (6.0, 4.0)) -> Any:
 
 
 def _population(result: ExperimentResult, level: int) -> np.ndarray:
+    """Population of one level as a float array aligned with the sweep."""
     return np.asarray(result.population(level), dtype=float)
 
 

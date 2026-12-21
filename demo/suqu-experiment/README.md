@@ -95,6 +95,37 @@ See [docs/qcis.md](../../docs/qcis.md) for the accepted subset,
 barrier-vs-idle timing, virtual-Z bookkeeping, calibration schema, CLI usage,
 and worked examples.
 
+## AshN and the `suqu` namespace
+
+The generic `sx.suqu` namespace selects a format and target explicitly:
+formats are `qcis`, `suqu-json` (abstract gates) and `ashn-json` (physical
+AshN instructions); targets are `qcis` and `ashn`. `sx.suqu.compile_program`
+compiles without running, and `sx.suqu.run_program` compiles through
+`suquc --format ... --target ashn`, executes `suqu_engine`, and decodes
+measurements, measurement traces, `time_points`, `states`, `populations`, and
+`final_state`:
+
+```python
+device = sx.Transmon(ec=sx.ghz(0.22), ej=sx.ghz(15.0), levels=3)
+ashn_cal = sx.build_ashn_calibration({"Q01": device, "Q02": device})
+
+# abstract suqu-json program -> AshN target (KAK + two-B + PMW-4 + IR lowering)
+abstract = sx.AbstractProgram().b("Q01", "Q02").barrier("Q01", "Q02").measure("Q01", "Q02")
+result = sx.suqu.run_program(abstract, target="ashn", calibration=ashn_cal)
+print(result.format, result.target, result.measurements)
+
+# AshN-native physical program
+native = sx.AshnProgram().pi_half("Q01", 0.0).pi("Q01", 0.0).barrier("Q01").measure("Q01")
+result = sx.suqu.run_program(native, target="ashn", calibration=ashn_cal)
+```
+
+`run_qcis` and `QcisResult` remain backward compatible; generic results add
+`format`/`target` fields and a `source` property. AshN calibration schema,
+effective Hamiltonian conventions (`2π·GHz`, B point `Ω1/g=2.238`,
+`gτ=π/2`), virtual-Z/B rules, format matrix and non-goals are documented in
+[docs/ashn.md](../../docs/ashn.md). The 9/36-qubit pair-factorised benchmark is
+in `benchmark/results/ashn-compilation-2026-12-21/ashn_compilation.md`.
+
 ## Experiments
 
 | Class | Sweep | Signal you fit |

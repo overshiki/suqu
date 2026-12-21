@@ -1,14 +1,17 @@
 (** QCIS v1 single-qubit compiler: calibration + schedule -> IR v1. *)
 
 open Frontend
+open Ir_emit
+open Qcis_lowering
 
 let evolution_label = "qcis_evolution"
 
-let measurement_label ~qubit bit =
-  Printf.sprintf "measurement_%s_%d" qubit bit
+let measurement_label ~qubit bit = Ir_emit.measurement_label ~qubit ~bit
 
-let two_pi = 2.0 *. Float.pi
-
+(* Calibration-only transmon model for a single qubit.  Negative
+   anharmonicity determines Ec = -2*pi*alpha; f01 gives the harmonic scale and
+   Ej = harmonic^2 / (8 Ec).  No circuit JSON is needed, so the model keeps
+   three levels and zero inductive energy. *)
 let synthesize_model (qubit : Calibration.qubit) =
   let ec = -.two_pi *. qubit.anharmonicity_ghz in
   if not (Float.is_finite ec) || ec <= 0.0 then
@@ -98,6 +101,9 @@ type segment =
     }
   | Idle_segment of { start_ns : float; duration_ns : float }
 
+(* Collapse each scheduled block into one gate or idle segment, rejecting
+   multiple active single-qubit gates in one block (the single-mode lowering
+   models one driven qubit per mode). *)
 let segments_of_schedule (schedule : Pulse_schedule.t) =
   List.filter_map
     (fun (block : Pulse_schedule.block) ->
@@ -139,37 +145,17 @@ let segments_of_schedule (schedule : Pulse_schedule.t) =
               block.index)
     schedule.blocks
 
-let envelope_for_gate (qubit : Calibration.qubit) = function
-  | Qcis.X | Qcis.Y -> qubit.pi
-  | Qcis.X2P | Qcis.X2M | Qcis.Y2P | Qcis.Y2M -> qubit.pi_half
-
-let validate_sample_dt = function
-  | None -> ()
-  | Some dt ->
-      if not (Float.is_finite dt) || dt <= 0.0 then
-        input_error "QCIS sample_dt must be a positive finite number (got %g)" dt
-
+(* Sample the whole schedule onto a shared time grid.
+   Each gate block is sampled from its calibrated envelope and rotated into
+   either the rotating-frame quadratures (0.5*I, -0.5*Q) or the lab-frame
+   carrier oscillation.  Shared block boundaries replace the earlier sample
+   (sharp pulse start, no smeared tail); idles contribute zero samples. *)
 let timeline ~frame ~qubit ~sample_dt segments =
   let carrier_ghz = qubit.Calibration.f01_ghz in
-  let lab_period_limit = 1.0 /. (20.0 *. carrier_ghz) in
-  (match sample_dt with
-  | Some dt when frame = Calibration.Lab && dt > lab_period_limit ->
-      input_error
-        "QCIS lab-frame sample_dt %g needs at least 20 samples per carrier \
-         period (got %.1f); use sample_dt <= %g or frame rotating"
-        dt (1.0 /. (dt *. carrier_ghz)) lab_period_limit
-  | _ -> ());
-  let default_base =
-    match frame with
-    | Calibration.Rotating -> 0.05
-    | Calibration.Lab -> min 0.05 lab_period_limit
-  in
+  validate_lab_sampling ~sample_dt ~frame ~qubits:[ (None, qubit) ];
+  let qubits = [ qubit ] in
   let target_for ~has_gate duration_ns =
-    match sample_dt with
-    | Some dt -> dt
-    | None ->
-        let base = default_base in
-        if has_gate then min base (duration_ns /. 20.0) else base
+    block_dt ~sample_dt ~frame ~qubits ~has_gate ~duration_ns
   in
   let omega = two_pi *. carrier_ghz in
   let times = ref [] in
@@ -200,9 +186,7 @@ let timeline ~frame ~qubit ~sample_dt segments =
       match segment with
       | Idle_segment { start_ns; duration_ns } ->
           let dt = target_for ~has_gate:false duration_ns in
-          let intervals =
-            max 1 (int_of_float (Float.ceil (duration_ns /. dt -. 1.0e-12)))
-          in
+          let intervals = grid_intervals ~dt ~duration_ns in
           let step = duration_ns /. float_of_int intervals in
           for k = 0 to intervals do
             let t =
@@ -214,21 +198,19 @@ let timeline ~frame ~qubit ~sample_dt segments =
           done
       | Gate_segment { start_ns; duration_ns; gate; phase_rad } ->
           let envelope = envelope_for_gate qubit gate in
-          let waveform =
-            Calibration.envelope_to_waveform
-              ~anharmonicity_ghz:qubit.Calibration.anharmonicity_ghz envelope
-          in
           let dt = target_for ~has_gate:true duration_ns in
-          let intervals =
-            max 1 (int_of_float (Float.ceil (duration_ns /. dt -. 1.0e-12)))
-          in
+          let intervals = grid_intervals ~dt ~duration_ns in
           let step = duration_ns /. float_of_int intervals in
           let local_times =
             Array.init (intervals + 1) (fun k ->
                 if k = intervals then duration_ns
                 else float_of_int k *. step)
           in
-          let samples = Waveform.samples waveform local_times in
+          let samples =
+            waveform_samples
+              ~anharmonicity_ghz:qubit.Calibration.anharmonicity_ghz envelope
+              local_times
+          in
           let phase = phase_rad in
           let cos_phi = Float.cos phase and sin_phi = Float.sin phase in
           Array.iteri
@@ -240,20 +222,10 @@ let timeline ~frame ~qubit ~sample_dt segments =
               let value =
                 match frame with
                 | Calibration.Rotating ->
-                    let in_phase =
-                      (coefficient.re *. cos_phi) -. (coefficient.im *. sin_phi)
-                    in
-                    let quadrature =
-                      (coefficient.re *. sin_phi) +. (coefficient.im *. cos_phi)
-                    in
-                    (0.5 *. in_phase, -0.5 *. quadrature)
+                    rotating_quadratures ~cos_phase:cos_phi ~sin_phase:sin_phi
+                      coefficient
                 | Calibration.Lab ->
-                    let theta = (omega *. t) +. phase in
-                    let value =
-                      (coefficient.re *. Float.cos theta)
-                      -. (coefficient.im *. Float.sin theta)
-                    in
-                    (value, 0.0)
+                    (lab_drive_value ~omega ~time:t ~phase coefficient, 0.0)
               in
               append (t, value))
             samples)
@@ -266,14 +238,17 @@ let timeline ~frame ~qubit ~sample_dt segments =
        points";
   (time_points, samples)
 
-let projector_matrix ~dim ~level =
-  Array.init dim (fun row ->
-      Array.init dim (fun column ->
-          Ir.real (if row = level && column = level then 1.0 else 0.0)))
+(* Measurement projectors and |0> initial-state literals are emitted as
+   literal matrices so the engine needs no basis convention knowledge. *)
 
-let e0_vector ~dim =
-  Array.init dim (fun i -> Ir.real (if i = 0 then 1.0 else 0.0))
-
+(* Single-mode QCIS lowering to IR v1.
+   - Rotating frame: diagonalize the truncated transmon Hamiltonian, shift
+     eigenvalues by -2*pi*f01*N, and drive with the eigenbasis-transformed
+     charge quadrature bands (X = band+ + band-, Y = i(band- - band+)).
+   - Lab frame: evolve the bare truncated Hamiltonian with sampled charge
+     drive; the initial state is the engine default |0>.
+   - An empty/silent program emits no ops; a zero-duration measured program
+     emits an explicit identity state for the measurement projectors. *)
 let compile_single_mode ?frame ?sample_dt ?virtual_z_ops
     (model : Hamiltonian.t) (calibration : Calibration.table)
     (program : Qcis.program) =
@@ -306,67 +281,24 @@ let compile_single_mode ?frame ?sample_dt ?virtual_z_ops
             (trunc_ener_level >= 2, got %d)"
            dim);
       let has_measurement = measurements <> [] in
-      let base = Hamiltonian.build ~store_intermediates:false model in
-      let ops = ref [] in
-      let add op =
-        let index = List.length !ops in
-        ops := op :: !ops;
-        index
+      let builder, _base, truncated_index = start_program model in
+      let add = add_op builder in
+      let measured_qubits =
+        List.map
+          (fun measured_qubit ->
+            (Calibration.qubit calibration measured_qubit).name)
+          measurements
       in
-      List.iter (fun op -> ignore (add op)) base.program.Ir.ops;
-      let truncated_index = List.length !ops - 1 in
       let zero_duration = schedule.total_duration_ns <= 0.0 in
       if zero_duration then begin
         if not has_measurement then { Ir.ops = [] }
         else begin
-          let identity =
-            add
-              (Ir.LiteralMatrix
-                 {
-                   matrix =
-                     Array.init dim (fun i ->
-                         Array.init dim (fun j ->
-                             Ir.real (if i = j then 1.0 else 0.0)));
-                 })
-          in
-          let state_index =
-            add
-              (Ir.ApplyMatrix
-                 { operator = identity; vector = e0_vector ~dim })
-          in
-          ignore
-            (add
-               (Ir.StoreResult
-                  { label = evolution_label; operand = state_index }));
-          List.iter
-            (fun measured_qubit ->
-              let qubit =
-                Calibration.qubit calibration measured_qubit
-              in
-              let operator_for_level level =
-                let projector = projector_matrix ~dim ~level in
-                ignore frame;
-                add (Ir.LiteralMatrix { matrix = projector })
-              in
-              List.iter
-                (fun level ->
-                  let operator = operator_for_level level in
-                  let expectation =
-                    add
-                      (Ir.Expectation
-                         { state = state_index; operator })
-                  in
-                  ignore
-                    (add
-                       (Ir.StoreResult
-                          {
-                            label =
-                              measurement_label ~qubit:qubit.name level;
-                            operand = expectation;
-                          })))
-                [ 0; 1 ])
-            measurements;
-          { Ir.ops = List.rev !ops }
+          let identity = literal_matrix builder (identity_matrix ~dim) in
+          let state_index = apply_e0 builder ~operator:identity ~dim in
+          ignore (store_result builder ~label:evolution_label ~operand:state_index);
+          emit_single_qubit_measurements builder ~state_index ~dim
+            ~qubit_names:measured_qubits;
+          program_of_builder builder
         end
       end
       else begin
@@ -464,19 +396,10 @@ let compile_single_mode ?frame ?sample_dt ?virtual_z_ops
                 end
               in
               add
-                (Ir.Evolve
-                   {
-                     static_hamiltonian = None;
-                     static_hamiltonian_operand = Some static_rot;
-                     drive_operators = [];
-                     drive_operands;
-                     drive_samples;
-                     time_points;
-                     initial_state = Some (e0_vector ~dim);
-                     initial_state_operand = None;
-                     collapse_operators = [];
-                     collapse_operands = [];
-                   })
+                (evolve_op ~static_hamiltonian_operand:static_rot ~drive_operands
+                   ~drive_samples ~time_points ~initial_state:(e0_vector ~dim)
+                   ()
+                )
           | Calibration.Lab ->
               let drive_operands, drive_samples =
                 if not has_gates then ([], [])
@@ -497,57 +420,19 @@ let compile_single_mode ?frame ?sample_dt ?virtual_z_ops
                 end
               in
               add
-                (Ir.Evolve
-                   {
-                     static_hamiltonian = None;
-                     static_hamiltonian_operand = Some truncated_index;
-                     drive_operators = [];
-                     drive_operands;
-                     drive_samples;
-                     time_points;
-                     initial_state = None;
-                     initial_state_operand = None;
-                     collapse_operators = [];
-                     collapse_operands = [];
-                   })
+                (evolve_op ~static_hamiltonian_operand:truncated_index
+                   ~drive_operands ~drive_samples ~time_points ())
         in
-        ignore
-          (add
-             (Ir.StoreResult
-                { label = evolution_label; operand = evolve_index }));
-        if has_measurement then begin
-          List.iter
-            (fun measured_qubit ->
-              let qubit =
-                Calibration.qubit calibration measured_qubit
-              in
-              List.iter
-                (fun level ->
-                  let operator =
-                    add
-                      (Ir.LiteralMatrix
-                         { matrix = projector_matrix ~dim ~level })
-                  in
-                  let expectation =
-                    add
-                      (Ir.Expectation
-                         { state = evolve_index; operator })
-                  in
-                  ignore
-                    (add
-                       (Ir.StoreResult
-                          {
-                            label =
-                              measurement_label ~qubit:qubit.name level;
-                            operand = expectation;
-                          })))
-                [ 0; 1 ])
-            measurements
-        end;
-        { Ir.ops = List.rev !ops }
+        ignore (store_result builder ~label:evolution_label ~operand:evolve_index);
+        if has_measurement then
+          emit_single_qubit_measurements builder ~state_index:evolve_index ~dim
+            ~qubit_names:measured_qubits;
+        program_of_builder builder
       end
 
 
+(* Public dispatcher: one mode uses the single-qubit lowering, more modes use
+   [Qcis_multi.compile]. *)
 let compile ?frame ?sample_dt ?virtual_z_ops (model : Hamiltonian.t)
     (calibration : Calibration.table) (program : Qcis.program) =
   validate_sample_dt sample_dt;
@@ -555,6 +440,7 @@ let compile ?frame ?sample_dt ?virtual_z_ops (model : Hamiltonian.t)
   | 1 -> compile_single_mode ?frame ?sample_dt ?virtual_z_ops model calibration program
   | _ -> Qcis_multi.compile ?frame ?sample_dt ?virtual_z_ops model calibration program
 
+(* Unique qubit names referenced by a QCIS program, in first-use order. *)
 let program_qubit_names (program : Qcis.program) =
   let seen = Hashtbl.create 8 in
   let names = ref [] in
@@ -578,6 +464,10 @@ let program_has_coupler (program : Qcis.program) =
     (function Qcis.Cz _ -> true | _ -> false)
     program.instructions
 
+(* Compile without a circuit JSON.  A program with CZ or multiple qubits
+   synthesizes a coupled model from the calibration table (which cannot define
+   static coupling, so CZ is rejected there); a single qubit uses the
+   calibration-derived three-level transmon. *)
 let compile_from_calibration ?frame ?sample_dt ?virtual_z_ops
     (calibration : Calibration.table) (program : Qcis.program) =
   let qubits = program_qubit_names program in

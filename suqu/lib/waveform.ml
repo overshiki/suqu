@@ -33,6 +33,9 @@ let default_envelope = {
 
 let pi = 4.0 *. atan 1.0
 
+(* Baseband envelope value at time [t], before peak scaling and DRAG.  Shapes
+   are sampled rather than evaluated symbolically so the emitted IR only ever
+   carries literal sample arrays, matching the engine's linear interpolation. *)
 let baseband_shape env t =
   match env.shape with
   | Gaussian ->
@@ -45,6 +48,8 @@ let baseband_shape env t =
       let v = 1.0 -. 2.0 *. Float.abs (t -. env.duration /. 2.0) /. env.duration in
       Float.max v 0.0
 
+(* Central difference on an open time grid, with one-sided differences at the
+   endpoints.  Used for the DRAG quadrature, which is proportional to dI/dt. *)
 let derivative ~dt values =
   let n = Array.length values in
   if n < 2 then Array.make n 0.0
@@ -90,6 +95,8 @@ let sample env time_points =
 let samples env time_points =
   Array.map snd (sample env time_points)
 
+(* Parse the JSON-facing envelope shape name; invalid names are a front-end
+   input error, never a silently ignored shape. *)
 let shape_of_string = function
   | "gaussian" -> Gaussian
   | "cosine" -> Cosine

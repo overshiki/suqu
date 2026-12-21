@@ -89,6 +89,7 @@ benchmark/results/2025-11-25T13-35-14Z/
 | `05_closed_vs_open` | ket vs density matrix | open system costs ~7x (rank-2 to rank-3 object) |
 | `06_frame` | rotating vs lab frame | rotating is ~20x faster for the same physics |
 | `09_carrier_frame_cost` | compiler-carrier lab vs rotating RWA; D=3, 36, 243 | lab sampling cost and multi-qubit scaling; see `results/carrier-frame-cost-2026-12-16/carrier_frame_cost.md` |
+| `10_ashn_compilation` | calibrated AshN B/SU(4) compilation+simulation at 9- and 36-qubit pair-factorised scale vs QCIS | AshN `suqu-json` compile/run dispatch and comparison; see `results/ashn-compilation-2026-12-21/ashn_compilation.md` |
 | `07_shot_averaging` | quasi-static shots | ~56 ms/shot, one engine call per shot |
 | `08_notebooks` | the deliverable notebooks | end-to-end cost of what a user actually runs |
 

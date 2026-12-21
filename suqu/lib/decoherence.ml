@@ -21,6 +21,8 @@ let psd_one_over_f ~a ~b freq = if freq = 0.0 then Float.infinity else a /. freq
 (** White noise PSD: S(f) = b. *)
 let psd_white ~b _freq = b
 
+(* Filter-function magnitudes |F(f)| for the three standard dephasing
+   sequences; [tau] is total interrogation time in seconds, [freq] in Hz. *)
 let ramsey_transfer ~tau freq = tau *. sinc (freq *. tau)
 
 let echo_transfer ~tau freq = tau *. sin (pi *. freq *. tau /. 2.0) *. sinc (freq *. tau /. 2.0)
@@ -46,6 +48,7 @@ let cpmg_transfer ~tau ~n ~len_pi freq =
 
 type experiment = Ramsey | Spin_echo | Cpmg of int
 
+(* Dispatch to the filter function for the selected pulse sequence. *)
 let transfer ~experiment ~tau ~len_pi freq =
   match experiment with
   | Ramsey -> ramsey_transfer ~tau freq
@@ -71,6 +74,8 @@ let simpson_uniform ~y ~h =
     !total *. h /. 3.0
   end
 
+(* General non-uniform trapezoid rule, used when the frequency grid is not
+   log-uniform. *)
 let trapezoid ~x ~y =
   let n = Array.length x in
   let total = ref 0.0 in

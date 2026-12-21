@@ -1,8 +1,13 @@
+(* Strict QCIS calibration table: frame, qubit envelopes/frequencies,
+   coupler flux envelopes and optional readout metadata.  Unknown fields,
+   duplicate keys, unknown qubits, and invalid mode references are rejected
+   here; scheduling/lowering never has to guess a missing calibration value. *)
+
 exception Input_error = Frontend.Input_error
 
 let input_error fmt = Printf.ksprintf (fun message -> raise (Input_error message)) fmt
 
-let json_value json = Yojson.Safe.to_string json
+include Json_schema.Calibration
 
 type frame = Rotating | Lab
 
@@ -16,7 +21,7 @@ let frame_of_string = function
 
 let frame_to_string = function Rotating -> "rotating" | Lab -> "lab"
 
-type envelope = {
+type envelope = Calibration_common.envelope = {
   shape : Waveform.shape;
   duration_ns : float;
   peak_amp : float;
@@ -24,15 +29,7 @@ type envelope = {
   drag_coeff : float;
 }
 
-let envelope_to_waveform ~anharmonicity_ghz envelope =
-  {
-    Waveform.shape = envelope.shape;
-    duration = envelope.duration_ns;
-    peak_amp = envelope.peak_amp;
-    sigma = envelope.sigma_ns;
-    drag_coeff = envelope.drag_coeff;
-    anharmonicity = anharmonicity_ghz;
-  }
+let envelope_to_waveform = Calibration_common.envelope_to_waveform
 
 type qubit = {
   name : string;
@@ -64,140 +61,9 @@ type table = {
   readout : readout option;
 }
 
-let object_fields ~path json =
-  match json with
-  | `Assoc fields ->
-      let seen = Hashtbl.create (List.length fields) in
-      List.iter
-        (fun (key, _) ->
-          if Hashtbl.mem seen key then
-            input_error "calibration field %S appears more than once"
-              (if path = "" then key else path ^ "." ^ key);
-          Hashtbl.add seen key ())
-        fields;
-      fields
-  | _ ->
-      input_error "calibration field %S must be an object (got %s)" path
-        (json_value json)
+let parse_envelope = Calibration_common.parse_envelope
 
-let reject_unknown_fields ~path fields allowed =
-  List.iter
-    (fun (key, _) ->
-      if not (List.mem key allowed) then
-        input_error "unknown calibration field %S"
-          (if path = "" then key else path ^ "." ^ key))
-    fields
-
-let lookup fields key = List.assoc_opt key fields
-
-let field_path path key = if path = "" then key else path ^ "." ^ key
-
-let parse_float ~path json =
-  let value =
-    match json with
-    | `Float value -> value
-    | `Int value -> float_of_int value
-    | `Intlit value -> (
-        match float_of_string_opt value with
-        | Some value -> value
-        | None ->
-            input_error "calibration field %S must be finite (got %s)" path
-              (json_value json))
-    | _ ->
-        input_error "calibration field %S must be a number (got %s)" path
-          (json_value json)
-  in
-  if not (Float.is_finite value) then
-    input_error "calibration field %S must be finite (got %s)" path
-      (json_value json);
-  value
-
-let parse_positive_float ~path json =
-  let value = parse_float ~path json in
-  if value <= 0.0 then
-    input_error "calibration field %S must be positive (got %s)" path
-      (json_value json);
-  value
-
-let parse_int ~path json =
-  match json with
-  | `Int value -> value
-  | `Intlit value -> (
-      match int_of_string_opt value with
-      | Some value -> value
-      | None ->
-          input_error "calibration field %S must be an integer (got %s)" path
-            (json_value json))
-  | `Float value
-    when Float.is_finite value && Float.equal value (Float.trunc value)
-         && value >= float_of_int min_int && value <= float_of_int max_int ->
-      int_of_float value
-  | _ ->
-      input_error "calibration field %S must be an integer (got %s)" path
-        (json_value json)
-
-let parse_nonnegative_int ~path json =
-  let value = parse_int ~path json in
-  if value < 0 then
-    input_error "calibration field %S must be non-negative (got %s)" path
-      (json_value json);
-  value
-
-let parse_envelope ~path ~flux json =
-  let fields = object_fields ~path json in
-  let allowed = [ "shape"; "duration_ns"; "peak_amp"; "sigma"; "drag_coeff" ] in
-  reject_unknown_fields ~path fields allowed;
-  let required key =
-    match lookup fields key with
-    | Some value -> value
-    | None ->
-        input_error "missing required calibration field %S"
-          (field_path path key)
-  in
-  let shape_path = field_path path "shape" in
-  let shape =
-    match required "shape" with
-    | `String value -> (
-        try Waveform.shape_of_string value
-        with Invalid_argument _ ->
-          input_error
-            "calibration field %S has unknown shape %S (expected gaussian, cosine, square, or triangle)"
-            shape_path value)
-    | value ->
-        input_error "calibration field %S must be a string (got %s)" shape_path
-          (json_value value)
-  in
-  let duration_ns =
-    parse_positive_float ~path:(field_path path "duration_ns")
-      (required "duration_ns")
-  in
-  let peak_amp =
-    parse_positive_float ~path:(field_path path "peak_amp")
-      (required "peak_amp")
-  in
-  let sigma_ns =
-    match lookup fields "sigma" with
-    | None | Some `Null -> None
-    | Some value ->
-        Some (parse_positive_float ~path:(field_path path "sigma") value)
-  in
-  let drag_coeff =
-    match lookup fields "drag_coeff" with
-    | None | Some `Null -> 0.0
-    | Some value -> parse_float ~path:(field_path path "drag_coeff") value
-  in
-  if flux && drag_coeff <> 0.0 then
-    input_error
-      "calibration field %S must be 0 for a flux envelope (got %s)"
-      (field_path path "drag_coeff") (json_value (`Float drag_coeff));
-  {
-    shape;
-    duration_ns;
-    peak_amp;
-    sigma_ns;
-    drag_coeff;
-  }
-
+(* Check a calibration mode index against the optional circuit mode count. *)
 let validate_mode ~path ~num_modes value =
   match num_modes with
   | Some count when value >= count ->
@@ -205,6 +71,9 @@ let validate_mode ~path ~num_modes value =
         path count value
   | _ -> ()
 
+(* One calibrated qubit: unique mode index, positive f01, finite
+   anharmonicity, and required pi/pi_half envelopes.  DRAG requires a non-zero
+   anharmonicity because the quadrature amplitude divides by it. *)
 let parse_qubit ~num_modes name json =
   let path = "qubits." ^ name in
   if not (Qcis.is_qubit name) then
@@ -245,6 +114,8 @@ let parse_qubit ~num_modes name json =
     [ ("pi", pi); ("pi_half", pi_half) ];
   { name; mode; f01_ghz; anharmonicity_ghz; pi; pi_half }
 
+(* One calibrated coupler: two distinct configured qubits, a target mode, and
+   a flux envelope (flux envelopes may not carry DRAG). *)
 let parse_coupler ~num_modes ~qubit_names name json =
   let path = "couplers." ^ name in
   if not (Qcis.is_coupler name) then
@@ -295,6 +166,7 @@ let parse_coupler ~num_modes ~qubit_names name json =
   in
   { name; qubits; target_mode; flux }
 
+(* Optional readout metadata; qubit lists must be duplicate-free and known. *)
 let parse_readout ~qubit_names json =
   let path = "readout" in
   let fields = object_fields ~path json in
@@ -357,6 +229,8 @@ let parse_readout ~qubit_names json =
     frequency_ghz = optional_positive "frequency_ghz";
   }
 
+(* Parse the whole calibration table.  Frame defaults to rotating; qubit mode
+   indices must be unique and couplers must reference declared qubits. *)
 let of_json ?num_modes json =
   (match num_modes with
   | Some count when count <= 0 ->
@@ -430,6 +304,8 @@ let of_string ?num_modes text =
   in
   of_json ?num_modes json
 
+(* Read a calibration JSON file, converting I/O and JSON errors to
+   [Input_error]. *)
 let of_file ?num_modes path =
   let text =
     try
@@ -443,6 +319,7 @@ let of_file ?num_modes path =
   in
   of_string ?num_modes text
 
+(* Lookup helpers used by the scheduler/compiler and target resolvers. *)
 let qubit_names (table : table) =
   List.map (fun (qubit : qubit) -> qubit.name) table.qubits
 

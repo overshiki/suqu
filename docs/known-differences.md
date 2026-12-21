@@ -200,6 +200,28 @@ The following are deliberate non-goals of v1 (rather than bugs):
   operations; rotating/lab lowering, virtual-Z phases, and terminal
   measurement probabilities are realized by the existing IR v1 operations.
 
+## AshN compilation target and `suqu` namespace
+
+The AshN path is deliberately separate from QCIS and uses its own instruction
+set and calibration schema (`docs/ashn.md`); its scope boundaries are:
+
+- AshN lowers calibrated effective pair models (`H = Δ(ZI+IZ)/2 +
+  g(XX+YY)/2 + Ω1 XI/2 + Ω2 IX/2`, `[2,2]` levels) and synchronized local
+  drive/exchange/detuning channels to existing IR v1 `Evolve`/`Expectation`
+  operations; no IR schema or engine operation is added.
+- AshN does **not** model leakage levels, multi-pair entangled wavefunctions,
+  unequal-frequency pair synthesis, virtual-Z crossing a two-qubit B gate,
+  readout-pulse simulation, or automatic calibration fitting; those cases are
+  rejected or explicitly outside the effective model.
+- The Python demo package exposes a common `suqu_experiment.suqu` namespace
+  (`SUPPORTED_FORMATS`, `SUPPORTED_TARGETS`, `compile_program`, `run_program`,
+  `AshnProgram`, `AbstractProgram`), while `run_qcis`/`QcisResult` stays
+  backward compatible (new optional `format`/`target` fields and a `source`
+  property).
+- The 9- and 36-qubit AshN benchmark is pair-factorised (disjoint calibrated
+  pairs/single block) and compares compilation plus simulation wall time with
+  the QCIS path; it is not a dense `2^36` statevector benchmark.
+
 ## Known differences from `pysuqu`
 
 1. **Dephasing integral: exact PSD vs log-spline.** pysuqu fits a `log_spline`

@@ -22,7 +22,9 @@
     An envelope object has required ["shape"] (gaussian, cosine, square or
     triangle), ["duration_ns"] (positive finite), ["peak_amp"] (positive
     finite), and optional ["sigma"] (positive finite, default duration/4) and
-    ["drag_coeff"] (finite, default 0; must be 0 for flux envelopes).
+    ["drag_coeff"] (finite, default 0; must be 0 for flux envelopes). The
+    envelope representation and its parser live in [Calibration_common]; this
+    module defines the QCIS-specific table schema and validation on top.
 
     Validation rejects unknown fields, duplicate JSON keys, malformed names,
     unknown qubit references, duplicate mode assignments, mode indices outside
@@ -34,7 +36,7 @@ type frame = Rotating | Lab
 val frame_of_string : string -> frame
 val frame_to_string : frame -> string
 
-type envelope = {
+type envelope = Calibration_common.envelope = {
   shape : Waveform.shape;
   duration_ns : float;
   peak_amp : float;

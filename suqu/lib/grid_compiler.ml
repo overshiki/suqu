@@ -1,3 +1,8 @@
+(* Experiment-grid compiler: expands devices x patches x shots into branch
+   programs, chunks them to target capability limits, and fuses each chunk
+   into one IR program with prefixed result labels.  The emitted manifest maps
+   each fused program back to its branches and expected result labels. *)
+
 type output = {
   ir_json : Yojson.Safe.t;
   manifest_json : Yojson.Safe.t;
@@ -37,6 +42,8 @@ let object_fields ~context = function
   | `Assoc fields -> fields
   | _ -> Frontend.input_error "%s must be a JSON object" context
 
+(* Shallow JSON object merge used for grid base + point overrides; later
+   keys replace earlier ones. *)
 let merge_json_objects (base : Yojson.Safe.t) (overrides : Yojson.Safe.t) : Yojson.Safe.t =
   let base_fields = object_fields ~context:"experiment base" base in
   let override_fields = object_fields ~context:"experiment point" overrides in
@@ -48,6 +55,7 @@ let merge_json_objects (base : Yojson.Safe.t) (overrides : Yojson.Safe.t) : Yojs
   in
   `Assoc (List.rev merged)
 
+(* Cartesian product of named axes, preserving declaration order. *)
 let rec product_lists (axes : (string * Yojson.Safe.t) list) : (string * Yojson.Safe.t) list list =
   match axes with
   | [] -> [ [] ]
@@ -57,6 +65,8 @@ let rec product_lists (axes : (string * Yojson.Safe.t) list) : (string * Yojson.
   | (key, _) :: _ ->
       Frontend.input_error "grid axis %S must be an array of values" key
 
+(* Expand an experiment's "points" or "axes" into (merged JSON, axis fields)
+   pairs.  "points" and "axes" are mutually exclusive. *)
 let expand_points (experiment_fields : (string * Yojson.Safe.t) list) =
   let base =
     match assoc_field "base" experiment_fields with
@@ -85,6 +95,8 @@ let expand_points (experiment_fields : (string * Yojson.Safe.t) list) =
         combinations
   | None, None -> [ (base, []) ]
 
+(* Resolve a device circuit_path relative to the grid file's directory first,
+   then relative to the current directory. *)
 let resolve_circuit_path ~base_dir path =
   let candidate = Filename.concat base_dir path in
   if Sys.file_exists candidate then candidate
@@ -106,6 +118,9 @@ let patch_keys = ["capac"; "induc"; "resis"; "flux"; "junc_ratio"; "charges"]
 let extract_patch_overrides fields =
   List.filter (fun (key, _) -> List.mem key patch_keys) fields
 
+(* Dispatch one branch to the appropriate front-end compiler.  Patches are
+   applied transactionally to the parameterized workflow; "drive"/"gate" pass
+   the point's merged JSON to the mode-specific compiler. *)
 let compile_branch_program ~kind ~spec ~snapshot ~experiment_json =
   let structure = spec.Ast.structure_index in
   let model = snapshot.Parameterized.hamiltonian.Hamiltonian.model in
@@ -123,6 +138,9 @@ let compile_branch_program ~kind ~spec ~snapshot ~experiment_json =
 
 let choose first fallback = match first with Some _ -> first | None -> fallback
 
+(* Expand one device into all patch/point/shot branches.  Axis fields that
+   are patch parameters override the device patch; the workflow is rebuilt
+   fresh for every branch (no cache). *)
 let expand_device ~base_dir ~default_experiment device_json =
   let fields = object_fields ~context:"grid device" device_json in
   let name = string_field ~default:"device" "name" fields in
@@ -208,6 +226,9 @@ let expand_device ~base_dir ~default_experiment device_json =
         (List.mapi (fun i point -> (i, point)) points))
     (List.mapi (fun i patch -> (i, patch)) patches)
 
+(* Greedy chunking by batch-case count and estimated memory.  In strict mode
+   an individual branch exceeding max_ket_dim or the memory budget is a hard
+   input error instead of a chunking hint. *)
 let chunk_branches ~capabilities ~strict branches =
   let rec loop current current_cases current_bytes chunks = function
     | [] ->
@@ -248,6 +269,8 @@ let result_entry (branch : branch) label =
       ("axes", `Assoc branch.axes);
     ]
 
+(* Top-level grid compilation: expand, chunk, fuse each chunk, and build both
+   the engine IR JSON (one program or {"programs":[...]}) and the manifest. *)
 let compile ~base_dir ~capabilities ?(strict = false) ?(cse = true) json =
   let fields = object_fields ~context:"grid specification" json in
   let devices =

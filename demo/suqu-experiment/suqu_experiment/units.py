@@ -74,36 +74,45 @@ class Frequency:
 
     @classmethod
     def from_mhz(cls, value: float) -> "Frequency":
+        """Cyclic frequency in MHz -> angular GHz."""
         return cls(TWO_PI * value * 1e-3)
 
     @classmethod
     def from_hz(cls, value: float) -> "Frequency":
+        """Cyclic frequency in Hz -> angular GHz."""
         return cls(TWO_PI * value * 1e-9)
 
     @classmethod
     def from_angular_ghz(cls, value: float) -> "Frequency":
+        """Already in 2*pi*GHz (the internal representation)."""
         return cls(value)
 
     # -- conversions back to human units ----------------------------------
     @property
     def ghz(self) -> float:
+        """Cyclic frequency in GHz."""
         return self.value_2pi_ghz / TWO_PI
 
     @property
     def mhz(self) -> float:
+        """Cyclic frequency in MHz."""
         return self.ghz * 1e3
 
     @property
     def hz(self) -> float:
+        """Cyclic frequency in Hz."""
         return self.ghz * 1e9
 
     def __mul__(self, factor: float) -> "Frequency":
+        """Scale an angular frequency by a dimensionless factor."""
         return Frequency(self.value_2pi_ghz * factor)
 
     def __add__(self, other: "Frequency") -> "Frequency":
+        """Add two frequencies (used for detuning offsets)."""
         return Frequency(self.value_2pi_ghz + other.value_2pi_ghz)
 
     def __str__(self) -> str:  # pragma: no cover - display helper
+        """Human-readable cyclic GHz representation."""
         return f"{self.ghz:g} GHz"
 
 
@@ -115,41 +124,51 @@ class Time:
 
     @classmethod
     def from_ns(cls, value: float) -> "Time":
+        """Build a time from nanoseconds."""
         return cls(float(value))
 
     @classmethod
     def from_us(cls, value: float) -> "Time":
+        """Build a time from microseconds."""
         return cls(float(value) * 1e3)
 
     @classmethod
     def from_s(cls, value: float) -> "Time":
+        """Build a time from seconds."""
         return cls(float(value) * 1e9)
 
     @property
     def us(self) -> float:
+        """Duration in microseconds."""
         return self.ns * 1e-3
 
     @property
     def seconds(self) -> float:
+        """Duration in seconds."""
         return self.ns * 1e-9
 
     def __str__(self) -> str:  # pragma: no cover - display helper
+        """Human-readable nanosecond representation."""
         return f"{self.ns:g} ns"
 
 
 def ghz(value: float) -> Frequency:
+    """Construct a cyclic frequency from GHz."""
     return Frequency.from_ghz(value)
 
 
 def mhz(value: float) -> Frequency:
+    """Construct a cyclic frequency from MHz."""
     return Frequency.from_mhz(value)
 
 
 def hz(value: float) -> Frequency:
+    """Construct a cyclic frequency from Hz."""
     return Frequency.from_hz(value)
 
 
 def ns(value: float) -> Time:
+    """Construct a duration from nanoseconds."""
     return Time.from_ns(value)
 
 
@@ -250,10 +269,12 @@ def check_seconds_used_by_mistake(value: float, *, duration_ns: float) -> None:
 
 
 def us(value: float) -> Time:
+    """Construct a duration from microseconds."""
     return Time.from_us(value)
 
 
 def s(value: float) -> Time:
+    """Construct a duration from seconds."""
     return Time.from_s(value)
 
 

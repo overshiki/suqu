@@ -14,12 +14,40 @@ QCIS front end::
     cal = sx.build_qcis_calibration(device)
     result = sx.run_qcis("X Q01\nB Q01\nM Q01\n", calibration=cal)
     result.measurements["measurement_Q01_1"]
+
+Generic ``suqu`` namespace and AshN path::
+
+    import suqu_experiment as sx
+
+    cal = sx.build_ashn_calibration({"Q01": device, "Q02": device})
+    program = sx.AshnProgram().b("Q01", "Q02").barrier("Q01", "Q02").measure("Q01", "Q02")
+    result = sx.suqu.run_program(
+        program, target="ashn", calibration=cal
+    )
+    result.measurements["measurement_Q01_Q02_00"]
 """
 
 from . import results, units
 from .circuit import circuit_from_terms, compiler_hamiltonian
 from .device import Device, Transmon, TwoLevel, eigen_decomposition
 from .compiled_drive import CompiledDriveResult, build_drive_spec, run_compiled_drive
+from . import suqu
+from .ashn import AshnError, AshnFormatError, AshnProgram, build_ashn_calibration
+from .suqu import (
+    AUTO,
+    ALLOWED_FORMAT_TARGETS,
+    SUPPORTED_FORMATS,
+    SUPPORTED_TARGETS,
+    AbstractProgram,
+    CompiledProgram,
+    ProgramResult,
+    SuquCompileError,
+    UnsupportedSelection,
+    allowed_targets,
+    compile_program,
+    run_program,
+    validate_selection,
+)
 from .qcis import (
     QcisCoupler,
     QcisError,
@@ -116,6 +144,24 @@ __all__ = [
     "eigen_decomposition",
     "build_drive_spec",
     "build_qcis_calibration",
+    "build_ashn_calibration",
+    "AshnError",
+    "AshnFormatError",
+    "AshnProgram",
+    "AbstractProgram",
+    "CompiledProgram",
+    "ProgramResult",
+    "SuquCompileError",
+    "UnsupportedSelection",
+    "AUTO",
+    "ALLOWED_FORMAT_TARGETS",
+    "SUPPORTED_FORMATS",
+    "SUPPORTED_TARGETS",
+    "allowed_targets",
+    "compile_program",
+    "run_program",
+    "suqu",
+    "validate_selection",
     "format_qcis",
     "make_envelope",
     "run_qcis",

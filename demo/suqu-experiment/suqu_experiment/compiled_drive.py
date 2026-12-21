@@ -81,6 +81,8 @@ def _carrier_ghz_for(
     carrier_ghz: float | Frequency | None,
     detuning_ghz: float,
 ) -> float:
+    """Resolve the drive carrier in cyclic GHz: an explicit Frequency/float
+    (plus detuning) or the device's f01 transition."""
     if carrier_ghz is not None:
         if isinstance(carrier_ghz, Frequency):
             return carrier_ghz.ghz
@@ -97,6 +99,7 @@ def _carrier_ghz_for(
 def _circuit_for(
     source: Device | Mapping[str, Any], levels: int | None
 ) -> dict[str, Any]:
+    """Convert a device or circuit mapping to the circuit JSON suquc expects."""
     if isinstance(source, Mapping):
         circuit = copy.deepcopy(dict(source))
         if levels is not None:
@@ -124,6 +127,8 @@ def _circuit_for(
 
 
 def _default_sample_dt(duration: float, carrier_ghz: float, frame: str) -> float:
+    """Pick a grid spacing that evenly lands on ``duration`` and, for a lab
+    carrier, satisfies the compiler's 20-samples-per-period requirement."""
     target = 0.1
     if frame == "lab" and carrier_ghz > 0.0:
         target = min(target, 1.0 / (MIN_SAMPLES_PER_PERIOD * carrier_ghz))
@@ -132,6 +137,7 @@ def _default_sample_dt(duration: float, carrier_ghz: float, frame: str) -> float
 
 
 def _decode_evolution(payload: Any) -> tuple[np.ndarray, np.ndarray]:
+    """Decode the engine's evolution envelope into (time_points, states)."""
     if not isinstance(payload, Mapping):
         raise CircuitError("compiled drive result has no driven_evolution envelope")
     kind = payload.get("kind")
@@ -149,6 +155,7 @@ def _decode_evolution(payload: Any) -> tuple[np.ndarray, np.ndarray]:
 
 
 def _decode_observable(payload: Any) -> np.ndarray:
+    """Decode a scalar/time-series observable result into a complex array."""
     if isinstance(payload, Mapping):
         raise CircuitError("unexpected object-valued observable result")
     values = payload if isinstance(payload, list) else [payload]
@@ -175,14 +182,17 @@ class CompiledDriveResult:
 
     @property
     def final_state(self) -> np.ndarray:
+        """State vector at the last time point (in the program's basis)."""
         return self.states[-1]
 
     @property
     def final_populations(self) -> np.ndarray:
+        """Level populations at the final time point."""
         return self.populations[-1]
 
     @property
     def final_observable(self) -> complex:
+        """Final expectation value of the requested observable."""
         return complex(self.observable[-1])
 
 

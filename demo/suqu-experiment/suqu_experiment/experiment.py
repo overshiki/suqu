@@ -70,6 +70,7 @@ def _default_dt(duration_ns: float, *, max_rate: float = 0.0) -> float:
 
 
 def _decode_matrix(rows: Any) -> np.ndarray:
+    """Decode an engine JSON matrix (rows of canonical scalars) to complex."""
     return np.array([[decode_complex(value) for value in row] for row in rows], dtype=complex)
 
 
@@ -92,6 +93,7 @@ class Experiment(ABC):
         quasi_static_ghz: float = 0.0,
         seed: int = 0,
     ) -> None:
+        """Configure device, frame, basis, time step, engine and noise options."""
         if shots < 1:
             raise ValueError("shots must be at least 1")
         if quasi_static_ghz < 0.0:
@@ -119,6 +121,7 @@ class Experiment(ABC):
     @property
     @abstractmethod
     def sweep_name(self) -> str:
+        """Human-readable axis label for the sweep coordinate."""
         ...
 
     @abstractmethod
@@ -184,6 +187,7 @@ class Experiment(ABC):
         return rate
 
     def _time_grid(self, sequence: PulseSequence) -> np.ndarray:
+        """Uniform output grid over the sequence using the resolved step size."""
         duration = sequence.duration
         dt = (
             self.dt
@@ -216,6 +220,7 @@ class Experiment(ABC):
     def _build_program(
         self, cases: Sequence[tuple[float, PulseSequence]]
     ) -> tuple[Program, list[int], list[np.ndarray]]:
+        """Assemble one IR program: one Evolve per sweep case, each stored as case_i."""
         program = Program()
         evolve_indices: list[int] = []
         grids: list[np.ndarray] = []
@@ -262,6 +267,7 @@ class Experiment(ABC):
 
     # -- execution -------------------------------------------------------
     def _run_once(self) -> ExperimentResult:
+        """Execute the sweep once and decode populations/coherence/traces."""
         cases = self._cases()
         program, evolve_indices, grids = self._build_program(cases)
         result = self._engine.run(program)
@@ -385,6 +391,7 @@ class Rabi(Experiment):
         transition: str = "f01",
         **kwargs: Any,
     ) -> None:
+        """Validate sweep/transition options and expose the amplitude grid."""
         self.amplitudes = np.asarray(amplitudes, dtype=float)
         if self.amplitudes.ndim != 1 or self.amplitudes.size == 0:
             raise ValueError("amplitudes must be a non-empty 1-D sequence")
@@ -403,6 +410,7 @@ class Rabi(Experiment):
 
     @property
     def sweep_name(self) -> str:
+        """Axis label for the drive-amplitude sweep."""
         return "drive amplitude (2\u03c0\u00b7GHz)"
 
     def _transition_levels(self) -> tuple[int, int]:
@@ -416,6 +424,7 @@ class Rabi(Experiment):
         return float(values[upper] - values[lower]) + self.detuning
 
     def _initial_state(self, sequence: PulseSequence) -> list[complex]:
+        """Start in the lower level of the addressed transition."""
         if sequence.initial_state is not None:
             return super()._initial_state(sequence)
         state = [0.0] * self.device.levels
@@ -423,6 +432,7 @@ class Rabi(Experiment):
         return state
 
     def _cases(self) -> list[tuple[float, PulseSequence]]:
+        """One constant pulse case per drive amplitude."""
         return [
             (
                 float(amplitude),
@@ -465,6 +475,7 @@ class Ramsey(Experiment):
         second_phase: float = 0.0,
         **kwargs: Any,
     ) -> None:
+        """Validate the delay sweep and the two-pulse Ramsey sequence options."""
         if transition not in ("f01", "f12"):
             raise ValueError(f"unknown transition {transition!r}; expected 'f01' or 'f12'")
         self.transition = transition
@@ -485,6 +496,7 @@ class Ramsey(Experiment):
 
     @property
     def sweep_name(self) -> str:
+        """Axis label for the Ramsey delay sweep."""
         return "delay \u03c4 (ns)"
 
     def _rotation_frequency_2pi_ghz(self, _sweep_value: float) -> float:
@@ -494,10 +506,12 @@ class Ramsey(Experiment):
 
     @property
     def _lower(self) -> int:
+        """Lower level index of the addressed transition."""
         return 0 if self.transition == "f01" else 1
 
     @property
     def _upper(self) -> int:
+        """Upper level index of the addressed transition."""
         return 1 if self.transition == "f01" else 2
 
     def half_pi_amplitude(self) -> float:
@@ -514,6 +528,7 @@ class Ramsey(Experiment):
         return float(np.pi / (2.0 * coupling * self.pulse_duration))
 
     def _cases(self) -> list[tuple[float, PulseSequence]]:
+        """Two half-pi pulses separated by each swept delay."""
         amplitude = self.half_pi_amplitude()
         start = [0.0] * self.device.levels
         start[self._lower] = 1.0
@@ -588,6 +603,7 @@ class Spectroscopy(Experiment):
         monitored_level: int = 1,
         **kwargs: Any,
     ) -> None:
+        """Validate frequency sweep, pulse settings and monitored levels."""
         self.frequencies = np.asarray(frequencies, dtype=float)
         if self.frequencies.ndim != 1 or self.frequencies.size == 0:
             raise ValueError("frequencies must be a non-empty 1-D sequence")
@@ -622,9 +638,11 @@ class Spectroscopy(Experiment):
 
     @property
     def sweep_name(self) -> str:
+        """Axis label for the drive-frequency sweep."""
         return "drive frequency (GHz)"
 
     def _rate_probe_value(self) -> float:
+        """Use the farthest sweep point, where residual precession is largest."""
         # The extreme of the sweep has the largest residual precession.
         return float(self.frequencies[-1] if abs(self.frequencies[-1]) > abs(self.frequencies[0]) else self.frequencies[0])
 
@@ -639,6 +657,7 @@ class Spectroscopy(Experiment):
         )
 
     def _cases(self) -> list[tuple[float, PulseSequence]]:
+        """One fixed weak pulse per drive frequency, starting in start_level."""
         return [
             (
                 float(frequency),
@@ -696,6 +715,7 @@ class T1(Experiment):
         envelope: str = "constant",
         **kwargs: Any,
     ) -> None:
+        """Require a relaxing device and a non-negative delay grid."""
         self.delays = np.asarray(delays, dtype=float)
         if self.delays.ndim != 1 or self.delays.size == 0:
             raise ValueError("delays must be a non-empty 1-D sequence")
@@ -710,9 +730,11 @@ class T1(Experiment):
 
     @property
     def sweep_name(self) -> str:
+        """Axis label for the relaxation delay sweep."""
         return "delay (ns)"
 
     def _cases(self) -> list[tuple[float, PulseSequence]]:
+        """Prepare |1> and idle for each delay (floored to avoid empty sequences)."""
         excited = [0.0, 1.0] + [0.0] * (self.device.levels - 2)
         cases = []
         for delay in self.delays:
@@ -759,6 +781,7 @@ class Echo(Experiment):
         envelope: str = "constant",
         **kwargs: Any,
     ) -> None:
+        """Validate delay grid, pulse duration and refocusing-pulse count."""
         self.delays = np.asarray(delays, dtype=float)
         if self.delays.ndim != 1 or self.delays.size == 0:
             raise ValueError("delays must be a non-empty 1-D sequence")
@@ -775,15 +798,18 @@ class Echo(Experiment):
 
     @property
     def sweep_name(self) -> str:
+        """Axis label for the echo delay sweep."""
         return "delay (ns)"
 
     def half_pi_amplitude(self) -> float:
+        """Calibrated peak amplitude for a pi/2 rotation on |0>-|1>."""
         coupling = abs(self.device.drive_operator_eigenbasis()[0, 1])
         if coupling == 0.0:
             raise ValueError("device has no |0>-|1> coupling")
         return float(np.pi / (2.0 * coupling * self.pulse_duration))
 
     def _cases(self) -> list[tuple[float, PulseSequence]]:
+        """pi/2 -- (tau/(n+1)) -- [pi -- gap]^n -- pi/2 for each delay."""
         amplitude = self.half_pi_amplitude()
         pi_amplitude = 2.0 * amplitude
         cases = []

@@ -1,3 +1,8 @@
+(* Hash-consing / program fusion: concatenate several IR programs while
+   remapping every operand to the fused slot array.  Identical non-store
+   operations may share one slot (CSE), and results are namespaced by program
+   prefix so labels from different programs never collide. *)
+
 module OpTable = Hashtbl.Make (struct
   type t = Ir.op
 
@@ -5,6 +10,7 @@ module OpTable = Hashtbl.Make (struct
   let hash (op : Ir.op) = Hashtbl.hash op
 end)
 
+(* Canonicalise -0.0 to +0.0 so structurally equal IR operations hash alike. *)
 let norm_float value =
   if not (Float.is_finite value) then invalid_arg "Fuse: IR scalars must be finite";
   if value = 0.0 then 0.0 else value
@@ -16,6 +22,8 @@ let norm_matrix matrix = Array.map (Array.map norm_scalar) matrix
 let norm_vector vector = Array.map norm_scalar vector
 let norm_operands remap operands = List.map (Array.get remap) operands
 
+(* Copy one operation with every operand index translated through [remap] (the
+   old-index -> fused-index table) and literals normalised. *)
 let rewrite remap op =
   let operand index = Array.get remap index in
   match op with
@@ -76,6 +84,9 @@ let rewrite remap op =
   | Ir.StoreResult { label; operand = index } ->
       Ir.StoreResult { label; operand = operand index }
 
+(* Emit each program's operations in order; [StoreResult] is never CSE'd and
+   gets the "<prefix>/<label>" name.  The result is validated so bad operand
+   references fail at compile time rather than in the engine. *)
 let fuse_programs ?(cse = true) named_programs =
   let table = OpTable.create 256 in
   let rev_ops = ref [] in

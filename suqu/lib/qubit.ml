@@ -7,6 +7,8 @@ type t = { spec : circuit_spec }
 
 let make spec = { spec }
 
+(* Convert the circuit element matrices to Maxwell, Ec, El and Ej0 matrices.
+   The conversion happens at compile time; only literal operands reach the IR. *)
 let energy_matrices q =
   let s_matrix = assemble_s_matrix q.spec.structure_index in
   let retain_nodes = build_retain_nodes q.spec.structure_index in
@@ -33,6 +35,8 @@ let ej_phi_scalar ej0 flux ratio =
 
 type array_shape = { rows : int; columns : int }
 
+(* Shape bookkeeping for NumPy-style broadcasting of the three Ej(phi, r)
+   inputs.  A Scalar is 1x1, a Vector is 1xn and a Matrix must be rectangular. *)
 let input_shape = function
   | Scalar _ -> { rows = 1; columns = 1 }
   | Vector values -> { rows = 1; columns = Array.length values }
@@ -45,12 +49,14 @@ let input_shape = function
         values;
       { rows = Array.length values; columns }
 
+(* Broadcast lookup: size-1 axes repeat across the common result shape. *)
 let input_value input row column =
   match input with
   | Scalar value -> value
   | Vector values -> values.(if Array.length values = 1 then 0 else column)
   | Matrix values -> values.(row).(column)
 
+(* Common broadcast shape, or [Invalid_argument] when two axes disagree. *)
 let broadcast_shape inputs =
   let shapes = List.map input_shape inputs in
   let result =
@@ -71,6 +77,8 @@ let broadcast_shape inputs =
     shapes;
   result
 
+(* Elementwise Ej(phi, r) preserving the Python result kind (Scalar/Vector/
+   Matrix) so callers can tell a scalar flux broadcast from an explicit vector. *)
 let ej_phi ej0 flux ratio =
   let open Circuit in
   let inputs = [ej0; flux; ratio] in
@@ -94,6 +102,8 @@ let ej_phi ej0 flux ratio =
                  (input_value flux row column)
                  (input_value ratio row column))))
 
+(* Project flux and junction ratio onto retained nodes before broadcasting
+   against the full Ej0 matrix, matching the Python helper's projection order. *)
 let ej_from_spec q =
   let structure = Array.of_list q.spec.structure_index in
   let retain_nodes = build_retain_nodes q.spec.structure_index in

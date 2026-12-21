@@ -1,3 +1,4 @@
+// suqu_engine executable: reads one IR JSON document and writes result JSON.
 #include <fstream>
 #include <iostream>
 #include <sstream>
@@ -6,8 +7,12 @@
 #include "engine.hpp"
 #include "json.hpp"
 
+// suqu_engine CLI: read one IR JSON file, execute it, write results to stdout.
+// Exit codes: 0 success, 1 runtime/input error, 2 usage error.  The engine is
+// stateless and has no configuration flags beyond --version.
 namespace {
 
+// Read the whole file into a string; I/O failure is a runtime error.
 std::string read_file(const char* path) {
   std::ifstream input(path);
   if (!input) throw std::runtime_error(std::string("cannot open ") + path);
@@ -19,6 +24,7 @@ std::string read_file(const char* path) {
 
 } // namespace
 
+// Entry point: parse JSON, execute IR, emit JSON, report errors on stderr.
 int main(int argc, char** argv) {
   if (argc != 2) {
     std::cerr << "Usage: suqu_engine <ir.json>\n       suqu_engine --version\n";

@@ -1,0 +1,149 @@
+{
+  "generated_utc": "2026-12-21T09:00:09+00:00",
+  "repeats": 2,
+  "budget_s": 300.0,
+  "total_elapsed_s": 94.35868360102177,
+  "quick": false,
+  "machine": {
+    "machine": "x86_64",
+    "platform": "Linux-7.0.0-44-generic-x86_64-with-glibc2.43",
+    "processor": "unknown",
+    "nproc": 16,
+    "python": "3.14.10",
+    "numpy": "2.5.5",
+    "engine_sha256_16": "8223c06e5063eefa",
+    "peak_rss_kb": 78028
+  },
+  "benches": {
+    "10_ashn_compilation": [
+      {
+        "label": "ashn 9q B (5 blocks)",
+        "context": {
+          "n_cases": 5,
+          "n_qubits": 9,
+          "n_blocks": 5,
+          "gate": "B",
+          "target": "ashn"
+        },
+        "wall_s": 0.9163578469888307,
+        "engine_s": 0.7662411760538816,
+        "stdev_s": 0.006188312860056563,
+        "repeats": 2,
+        "per_case_s": 0.18327156939776615,
+        "per_1000_points_s": null
+      },
+      {
+        "label": "qcis 9q B (5 blocks)",
+        "context": {
+          "n_cases": 5,
+          "n_qubits": 9,
+          "n_blocks": 5,
+          "gate": "B",
+          "target": "qcis"
+        },
+        "wall_s": 1.9585970009793527,
+        "engine_s": 1.6777107719681226,
+        "stdev_s": 0.0006702452798463657,
+        "repeats": 2,
+        "per_case_s": 0.39171940019587054,
+        "per_1000_points_s": null
+      },
+      {
+        "label": "ashn 9q SU4 (5 blocks)",
+        "context": {
+          "n_cases": 5,
+          "n_qubits": 9,
+          "n_blocks": 5,
+          "gate": "SU4",
+          "target": "ashn"
+        },
+        "wall_s": 0.9015954829519615,
+        "engine_s": 0.7722893132013269,
+        "stdev_s": 0.000726652662723435,
+        "repeats": 2,
+        "per_case_s": 0.1803190965903923,
+        "per_1000_points_s": null
+      },
+      {
+        "label": "qcis 9q SU4 (5 blocks)",
+        "context": {
+          "n_cases": 5,
+          "n_qubits": 9,
+          "n_blocks": 5,
+          "gate": "SU4",
+          "target": "qcis"
+        },
+        "wall_s": 1.9918797835125588,
+        "engine_s": 1.7037575949798338,
+        "stdev_s": 0.012264647552838317,
+        "repeats": 2,
+        "per_case_s": 0.39837595670251175,
+        "per_1000_points_s": null
+      },
+      {
+        "label": "ashn 36q B (18 blocks)",
+        "context": {
+          "n_cases": 18,
+          "n_qubits": 36,
+          "n_blocks": 18,
+          "gate": "B",
+          "target": "ashn"
+        },
+        "wall_s": 4.008473906957079,
+        "engine_s": 3.3488650661311112,
+        "stdev_s": 0.0034503317500549097,
+        "repeats": 2,
+        "per_case_s": 0.22269299483094881,
+        "per_1000_points_s": null
+      },
+      {
+        "label": "qcis 36q B (18 blocks)",
+        "context": {
+          "n_cases": 18,
+          "n_qubits": 36,
+          "n_blocks": 18,
+          "gate": "B",
+          "target": "qcis"
+        },
+        "wall_s": 8.84011740545975,
+        "engine_s": 7.6018959524226375,
+        "stdev_s": 0.03677505461420924,
+        "repeats": 2,
+        "per_case_s": 0.4911176336366528,
+        "per_1000_points_s": null
+      },
+      {
+        "label": "ashn 36q SU4 (18 blocks)",
+        "context": {
+          "n_cases": 18,
+          "n_qubits": 36,
+          "n_blocks": 18,
+          "gate": "SU4",
+          "target": "ashn"
+        },
+        "wall_s": 3.9282550659845583,
+        "engine_s": 3.3610753290122375,
+        "stdev_s": 0.004799859186758434,
+        "repeats": 2,
+        "per_case_s": 0.21823639255469768,
+        "per_1000_points_s": null
+      },
+      {
+        "label": "qcis 36q SU4 (18 blocks)",
+        "context": {
+          "n_cases": 18,
+          "n_qubits": 36,
+          "n_blocks": 18,
+          "gate": "SU4",
+          "target": "qcis"
+        },
+        "wall_s": 8.924846070993226,
+        "engine_s": 7.6543940579285845,
+        "stdev_s": 0.016955384021308553,
+        "repeats": 2,
+        "per_case_s": 0.4958247817218459,
+        "per_1000_points_s": null
+      }
+    ]
+  }
+}
