@@ -102,7 +102,7 @@ M Q01 Q02
   (match first with
   | Qcis.Gate { line; gate; qubit } ->
       assert_equal 1 line;
-      assert_equal Qcis.X gate;
+      assert_equal Qcis.Gate.X gate;
       assert_equal "Q01" qubit
   | _ -> assert_failure "expected first instruction to be X Q01")
 
@@ -118,33 +118,33 @@ let test_resolved_ast_preserves_unknown_until_isa_layer _ =
 let test_gate_metadata_phases_and_virtual_z_conventions _ =
   let names =
     [
-      (Qcis.X, "X");
-      (Qcis.Y, "Y");
-      (Qcis.X2P, "X2P");
-      (Qcis.X2M, "X2M");
-      (Qcis.Y2P, "Y2P");
-      (Qcis.Y2M, "Y2M");
+      (Qcis.Gate.X, "X");
+      (Qcis.Gate.Y, "Y");
+      (Qcis.Gate.X2P, "X2P");
+      (Qcis.Gate.X2M, "X2M");
+      (Qcis.Gate.Y2P, "Y2P");
+      (Qcis.Gate.Y2M, "Y2M");
     ]
   in
   List.iter
     (fun (gate, name) ->
-      assert_equal name (Qcis.gate_name gate);
-      assert_equal (Some gate) (Qcis.gate_of_string name))
+      assert_equal name (Qcis.Gate.name gate);
+      assert_equal (Some gate) (Qcis.Gate.of_string name))
     names;
-  assert_equal None (Qcis.gate_of_string "RZ");
-  assert_equal 0.0 (Qcis.gate_phase_rad Qcis.X);
-  assert_equal 0.0 (Qcis.gate_phase_rad Qcis.X2P);
-  assert_equal (Float.pi /. 2.0) (Qcis.gate_phase_rad Qcis.Y);
-  assert_equal (Float.pi /. 2.0) (Qcis.gate_phase_rad Qcis.Y2P);
-  assert_equal Float.pi (Qcis.gate_phase_rad Qcis.X2M);
-  assert_equal (-.Float.pi /. 2.0) (Qcis.gate_phase_rad Qcis.Y2M);
-  assert_equal 1.25 (Qcis.drive_phase_rad Qcis.X ~virtual_z_rad:1.25);
+  assert_equal None (Qcis.Gate.of_string "RZ");
+  assert_equal 0.0 (Qcis.Gate.phase_rad Qcis.Gate.X);
+  assert_equal 0.0 (Qcis.Gate.phase_rad Qcis.Gate.X2P);
+  assert_equal (Float.pi /. 2.0) (Qcis.Gate.phase_rad Qcis.Gate.Y);
+  assert_equal (Float.pi /. 2.0) (Qcis.Gate.phase_rad Qcis.Gate.Y2P);
+  assert_equal Float.pi (Qcis.Gate.phase_rad Qcis.Gate.X2M);
+  assert_equal (-.Float.pi /. 2.0) (Qcis.Gate.phase_rad Qcis.Gate.Y2M);
+  assert_equal 1.25 (Qcis.Gate.drive_phase_rad Qcis.Gate.X ~virtual_z_rad:1.25);
   assert_equal (Float.pi /. 2.0 +. 1.25)
-    (Qcis.drive_phase_rad Qcis.Y ~virtual_z_rad:1.25);
+    (Qcis.Gate.drive_phase_rad Qcis.Gate.Y ~virtual_z_rad:1.25);
   assert_equal 1.25 (Qcis.measurement_basis_rad ~virtual_z_rad:1.25);
   List.iter
     (fun gate ->
-      assert_equal (Qcis.gate_phase_rad gate)
+      assert_equal (Qcis.Gate.phase_rad gate)
         (Pulse_schedule.gate_phase_rad gate))
     (List.map fst names)
 
@@ -173,7 +173,7 @@ let test_validate_program_rejects_manual_structural_errors _ =
       Qcis.instructions =
         [
           Qcis.Measure { line = 1; qubits = [ "Q01" ] };
-          Qcis.Gate { line = 2; gate = Qcis.X; qubit = "Q01" };
+          Qcis.Gate { line = 2; gate = Qcis.Gate.X; qubit = "Q01" };
         ];
       blocks = [];
     }

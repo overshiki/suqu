@@ -1,6 +1,6 @@
 (** AshN physical single-qubit pass and PMW-4 implementation. *)
 
-open Compilation
+open Linalg
 
 let pi = Float.pi
 
@@ -19,18 +19,18 @@ let pulse_matrix (gate : Ashn.single_qubit_gate) phase =
   in
   let c = cos (theta /. 2.0) in
   let s = sin (theta /. 2.0) in
-  let e_minus = Compilation.complex (cos phase) (-.sin phase) in
-  let e_plus = Compilation.complex (cos phase) (sin phase) in
+  let e_minus = Linalg.complex (cos phase) (-.sin phase) in
+  let e_plus = Linalg.complex (cos phase) (sin phase) in
   [|
-    [| Compilation.complex c 0.0;
-       complex_mul (Compilation.complex 0.0 (-.s)) e_minus |];
-    [| complex_mul (Compilation.complex 0.0 (-.s)) e_plus;
-       Compilation.complex c 0.0 |];
+    [| Linalg.complex c 0.0;
+       complex_mul (Linalg.complex 0.0 (-.s)) e_minus |];
+    [| complex_mul (Linalg.complex 0.0 (-.s)) e_plus;
+       Linalg.complex c 0.0 |];
   |]
 
-let phase_error (candidate : Compilation.matrix) (target : Compilation.matrix) =
+let phase_error (candidate : Linalg.matrix) (target : Linalg.matrix) =
   (* Minimize ||candidate - phase * target|| over a global phase. *)
-  let overlap = ref Compilation.complex_zero in
+  let overlap = ref Linalg.complex_zero in
   for row = 0 to 1 do
     for col = 0 to 1 do
       let term =
@@ -152,15 +152,15 @@ let solve_sign (w : float) (vx : float) (vy : float) (vz : float) =
     (fun (d, x) -> candidate_from_dx d x vx vy)
     !roots
 
-let pmw4_phases (matrix : Compilation.matrix) =
+let pmw4_phases (matrix : Linalg.matrix) =
   let normalized = su2_of_unitary ~tolerance:1e-8 matrix in
   let w, vx, vy, vz = quaternion_of_su2 normalized in
   let candidates = ref [] in
   let consider phases =
-    let m = ref (Compilation.matrix_identity 2) in
+    let m = ref (Linalg.matrix_identity 2) in
     Array.iter
       (fun phase ->
-        m := Compilation.matrix_mul (pulse_matrix Ashn.PiHalf phase) !m)
+        m := Linalg.matrix_mul (pulse_matrix Ashn.PiHalf phase) !m)
       phases;
     let error = phase_error !m matrix in
     candidates := (error, phases) :: !candidates
@@ -181,19 +181,19 @@ let pmw4_phases (matrix : Compilation.matrix) =
   with
   | [] ->
       raise
-        (Compilation.Invalid_unitary
+        (Linalg.Invalid_unitary
            "AshN PMW-4 synthesis: no four-pulse solution found")
   | (best_error, phases) :: _ ->
       if best_error > 1e-8 then
         raise
-          (Compilation.Invalid_unitary
+          (Linalg.Invalid_unitary
              (Printf.sprintf
                 "AshN PMW-4 synthesis: best reconstruction error %.3e exceeds tolerance"
                 best_error));
       phases
 
-let synthesize_single_qubit (gate : Compilation.single_qubit) =
-  let matrix = Compilation.single_qubit_matrix gate in
+let synthesize_single_qubit (gate : Linalg.single_qubit) =
+  let matrix = Linalg.single_qubit_matrix gate in
   let phases = pmw4_phases matrix in
   Array.to_list
     (Array.map (fun phase -> { gate = Ashn.PiHalf; phase_rad = phase }) phases)
@@ -202,35 +202,35 @@ let synthesize_single_qubit (gate : Compilation.single_qubit) =
 
 let physical_single ?location ~gate ~qubit ~phase_rad () =
   Compilation.located_physical ?location
-    (Compilation.make_physical_op ~isa:"ashn"
+    (Compilation.Physical_op.make ~isa:"ashn"
        ~name:(Ashn.single_gate_name gate) ~targets:[ qubit ]
-       ~parameters:[ ("phase_rad", Compilation.Float phase_rad) ]
+       ~parameters:[ ("phase_rad", Compilation.Physical_op.Parameter.Float phase_rad) ]
        ())
 
 let physical_measure ?location qubits =
   Compilation.located_physical ?location
-    (Compilation.make_physical_op ~isa:"ashn" ~name:"M" ~targets:qubits ())
+    (Compilation.Physical_op.make ~isa:"ashn" ~name:"M" ~targets:qubits ())
 
 let physical_barrier ?location targets =
   Compilation.located_physical ?location
-    (Compilation.make_physical_op ~isa:"ashn" ~name:"Barrier"
+    (Compilation.Physical_op.make ~isa:"ashn" ~name:"Barrier"
        ~targets ())
 
 let physical_idle ?location qubit duration_ns =
   Compilation.located_physical ?location
-    (Compilation.make_physical_op ~isa:"ashn" ~name:"I"
+    (Compilation.Physical_op.make ~isa:"ashn" ~name:"I"
        ~targets:[ qubit ]
-       ~parameters:[ ("duration_ns", Compilation.Float duration_ns) ]
+       ~parameters:[ ("duration_ns", Compilation.Physical_op.Parameter.Float duration_ns) ]
        ())
 
 type pending = {
-  matrix : Compilation.matrix; (** accumulated chronological product *)
+  matrix : Linalg.matrix; (** accumulated chronological product *)
   location : Compilation.location option;
 }
 
 let compose_pending old pending_gate =
   (* old = earlier accumulated product, pending_gate = newly appended gate. *)
-  { matrix = Compilation.matrix_mul pending_gate.matrix old.matrix;
+  { matrix = Linalg.matrix_mul pending_gate.matrix old.matrix;
     location =
       (match old.location with Some _ as loc -> loc | None -> pending_gate.location) }
 
@@ -278,8 +278,8 @@ let synthesize_program (program : Compilation.program) =
   List.iter
     (fun (located : Compilation.located_operation) ->
       match located.operation with
-      | Compilation.Abstract (Compilation.Single_qubit { qubit; gate }) ->
-          let matrix = Compilation.single_qubit_matrix gate in
+      | Compilation.Abstract (Compilation.Abstract_op.Single_qubit { qubit; gate }) ->
+          let matrix = Linalg.single_qubit_matrix gate in
           let next = { matrix; location = located.location } in
           let updated =
             match List.assoc_opt qubit !pending with
@@ -293,7 +293,7 @@ let synthesize_program (program : Compilation.program) =
           in
           pending := updated;
           incr rewritten
-      | Compilation.Abstract (Compilation.Two_qubit { qubits; _ }) ->
+      | Compilation.Abstract (Compilation.Abstract_op.Two_qubit { qubits; _ }) ->
           let target =
             Printf.sprintf "%s,%s" (fst qubits) (snd qubits)
           in
@@ -302,15 +302,15 @@ let synthesize_program (program : Compilation.program) =
                (Printf.sprintf
                   "AshN single-qubit pass: abstract two-qubit gate on %s remains; run the AshN B-gate pass first"
                   target))
-      | Compilation.Abstract (Compilation.Measure { qubits }) ->
+      | Compilation.Abstract (Compilation.Abstract_op.Measure { qubits }) ->
           flush_all ();
           emit (physical_measure ?location:located.location qubits);
           incr rewritten
-      | Compilation.Abstract (Compilation.Barrier { qubits }) ->
+      | Compilation.Abstract (Compilation.Abstract_op.Barrier { qubits }) ->
           flush_all ();
           emit (physical_barrier ?location:located.location qubits);
           incr rewritten
-      | Compilation.Abstract (Compilation.Idle { qubit; duration_ns }) ->
+      | Compilation.Abstract (Compilation.Abstract_op.Idle { qubit; duration_ns }) ->
           flush_qubit qubit;
           emit
             (physical_idle ?location:located.location qubit duration_ns);
@@ -322,10 +322,10 @@ let synthesize_program (program : Compilation.program) =
              is what prevents phase/virtual-Z information from being moved
              across a B gate. *)
           if
-            operation.Compilation.name = "M"
-            || operation.Compilation.name = "Barrier"
+            operation.Compilation.Physical_op.name = "M"
+            || operation.Compilation.Physical_op.name = "Barrier"
           then flush_all ()
-          else flush_targets operation.Compilation.targets;
+          else flush_targets operation.Compilation.Physical_op.targets;
           emit located)
     program.operations;
   flush_all ();

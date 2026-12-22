@@ -4,7 +4,7 @@ open Frontend
 
 (* Target-independent abstract JSON format parser.  Errors are indexed by
    document path ([operations[3].qubits[0]], [qubits[2]], ...).  This module
-   only builds [Compilation.abstract_op] values: it never knows about QCIS,
+   only builds [Compilation.Abstract_op.t] values: it never knows about QCIS,
    calibration tables or any other instruction set. *)
 
 let fail path format = Printf.ksprintf (fun message -> input_error "%s: %s" path message) format
@@ -76,7 +76,7 @@ let qubits_of_operation path fields =
    {"re": number, "im": number} (im optional, unknown keys rejected). *)
 let complex_of_json path value =
   match value with
-  | `Int _ | `Intlit _ | `Float _ -> Compilation.complex (as_finite_float path value) 0.0
+  | `Int _ | `Intlit _ | `Float _ -> Linalg.complex (as_finite_float path value) 0.0
   | `Assoc fields ->
       reject_unknown_fields path [ "re"; "im" ] fields;
       let re = as_finite_float (qualify path "re") (require_field path fields "re") in
@@ -85,7 +85,7 @@ let complex_of_json path value =
         | Some value -> as_finite_float (qualify path "im") value
         | None -> 0.0
       in
-      Compilation.complex re im
+      Linalg.complex re im
   | _ -> fail path "expected a real number or an object with re and im"
 
 let matrix_of_json path value =
@@ -175,37 +175,37 @@ let complex_matrix rows = Array.of_list (List.map Array.of_list rows)
 
 let matrix4_cz () =
   complex_matrix
-    [ [ Compilation.complex_one; Compilation.complex_zero; Compilation.complex_zero; Compilation.complex_zero ];
-      [ Compilation.complex_zero; Compilation.complex_one; Compilation.complex_zero; Compilation.complex_zero ];
-      [ Compilation.complex_zero; Compilation.complex_zero; Compilation.complex_one; Compilation.complex_zero ];
-      [ Compilation.complex_zero; Compilation.complex_zero; Compilation.complex_zero;
-        Compilation.complex (-1.0) 0.0 ] ]
+    [ [ Linalg.complex_one; Linalg.complex_zero; Linalg.complex_zero; Linalg.complex_zero ];
+      [ Linalg.complex_zero; Linalg.complex_one; Linalg.complex_zero; Linalg.complex_zero ];
+      [ Linalg.complex_zero; Linalg.complex_zero; Linalg.complex_one; Linalg.complex_zero ];
+      [ Linalg.complex_zero; Linalg.complex_zero; Linalg.complex_zero;
+        Linalg.complex (-1.0) 0.0 ] ]
 
 let matrix4_cnot () =
   complex_matrix
-    [ [ Compilation.complex_one; Compilation.complex_zero; Compilation.complex_zero; Compilation.complex_zero ];
-      [ Compilation.complex_zero; Compilation.complex_one; Compilation.complex_zero; Compilation.complex_zero ];
-      [ Compilation.complex_zero; Compilation.complex_zero; Compilation.complex_zero; Compilation.complex_one ];
-      [ Compilation.complex_zero; Compilation.complex_zero; Compilation.complex_one; Compilation.complex_zero ] ]
+    [ [ Linalg.complex_one; Linalg.complex_zero; Linalg.complex_zero; Linalg.complex_zero ];
+      [ Linalg.complex_zero; Linalg.complex_one; Linalg.complex_zero; Linalg.complex_zero ];
+      [ Linalg.complex_zero; Linalg.complex_zero; Linalg.complex_zero; Linalg.complex_one ];
+      [ Linalg.complex_zero; Linalg.complex_zero; Linalg.complex_one; Linalg.complex_zero ] ]
 
 let matrix4_iswap () =
-  let i = Compilation.complex 0.0 1.0 in
+  let i = Linalg.complex 0.0 1.0 in
   complex_matrix
-    [ [ Compilation.complex_one; Compilation.complex_zero; Compilation.complex_zero; Compilation.complex_zero ];
-      [ Compilation.complex_zero; Compilation.complex_zero; i; Compilation.complex_zero ];
-      [ Compilation.complex_zero; i; Compilation.complex_zero; Compilation.complex_zero ];
-      [ Compilation.complex_zero; Compilation.complex_zero; Compilation.complex_zero; Compilation.complex_one ] ]
+    [ [ Linalg.complex_one; Linalg.complex_zero; Linalg.complex_zero; Linalg.complex_zero ];
+      [ Linalg.complex_zero; Linalg.complex_zero; i; Linalg.complex_zero ];
+      [ Linalg.complex_zero; i; Linalg.complex_zero; Linalg.complex_zero ];
+      [ Linalg.complex_zero; Linalg.complex_zero; Linalg.complex_zero; Linalg.complex_one ] ]
 
 let matrix4_swap () =
   complex_matrix
-    [ [ Compilation.complex_one; Compilation.complex_zero; Compilation.complex_zero; Compilation.complex_zero ];
-      [ Compilation.complex_zero; Compilation.complex_zero; Compilation.complex_one; Compilation.complex_zero ];
-      [ Compilation.complex_zero; Compilation.complex_one; Compilation.complex_zero; Compilation.complex_zero ];
-      [ Compilation.complex_zero; Compilation.complex_zero; Compilation.complex_zero; Compilation.complex_one ] ]
+    [ [ Linalg.complex_one; Linalg.complex_zero; Linalg.complex_zero; Linalg.complex_zero ];
+      [ Linalg.complex_zero; Linalg.complex_zero; Linalg.complex_one; Linalg.complex_zero ];
+      [ Linalg.complex_zero; Linalg.complex_one; Linalg.complex_zero; Linalg.complex_zero ];
+      [ Linalg.complex_zero; Linalg.complex_zero; Linalg.complex_zero; Linalg.complex_one ] ]
 
 let guard path f =
   try f () with
-  | Compilation.Invalid_unitary message -> fail path "%s" message
+  | Linalg.Invalid_unitary message -> fail path "%s" message
   | Compilation.Invalid_operation message -> fail path "%s" message
   | Compilation.Invalid_name message -> fail path "%s" message
 
@@ -235,15 +235,15 @@ let parse_two_qubit path declaration qubits fields base =
                 let a = as_finite_float (qualify path "a") a in
                 let b = as_finite_float (qualify path "b") b in
                 let c = as_finite_float (qualify path "c") c in
-                Compilation.Weil (Compilation.make_weyl a b c)
+                Linalg.Weil (Linalg.make_weyl a b c)
             | _ -> fail (qualify path "values") "expected three numbers a, b, c")
         | "B" ->
-            Compilation.Weil
-              (Compilation.make_weyl (Float.pi /. 4.0) (Float.pi /. 8.0) 0.0)
-        | "CZ" -> Compilation.make_two_qubit_matrix (matrix4_cz ())
-        | "CNOT" | "CX" -> Compilation.make_two_qubit_matrix (matrix4_cnot ())
-        | "iSWAP" | "ISWAP" -> Compilation.make_two_qubit_matrix (matrix4_iswap ())
-        | "SWAP" -> Compilation.make_two_qubit_matrix (matrix4_swap ())
+            Linalg.Weil
+              (Linalg.make_weyl (Float.pi /. 4.0) (Float.pi /. 8.0) 0.0)
+        | "CZ" -> Linalg.make_two_qubit_matrix (matrix4_cz ())
+        | "CNOT" | "CX" -> Linalg.make_two_qubit_matrix (matrix4_cnot ())
+        | "iSWAP" | "ISWAP" -> Linalg.make_two_qubit_matrix (matrix4_iswap ())
+        | "SWAP" -> Linalg.make_two_qubit_matrix (matrix4_swap ())
         | "Matrix4" | "SU4" ->
             let params = parse_parameters path fields in
             let matrix_value =
@@ -253,10 +253,10 @@ let parse_two_qubit path declaration qubits fields base =
             in
             let matrix = matrix_of_json (qualify path "matrix") matrix_value in
             require_matrix_shape (qualify path "matrix") 4 4 matrix;
-            Compilation.make_two_qubit_matrix matrix
+            Linalg.make_two_qubit_matrix matrix
         | _ -> fail (qualify path "op") "unknown abstract two-qubit operation %S" base)
   in
-  Compilation.abstract_two_qubit pair two_qubit
+  Compilation.Abstract_op.two_qubit pair two_qubit
 
 (* Parse one operations[i] object.  Operation names must be qualified with
    the "Abstract." namespace; per-kind allowed fields are strict. *)
@@ -304,8 +304,8 @@ let parse_operation index declaration = function
                 let phi = as_finite_float (qualify path "phi") phi in
                 let lambda = as_finite_float (qualify path "lambda") lambda in
                 guard path (fun () ->
-                    Compilation.abstract_single_qubit (List.hd qubits)
-                      (Compilation.make_u3 theta phi lambda))
+                    Compilation.Abstract_op.single_qubit (List.hd qubits)
+                      (Linalg.make_u3 theta phi lambda))
             | _ -> fail (qualify path "angles") "expected three angles theta, phi, lambda")
         | "SU2" ->
             reject_unknown_fields path
@@ -319,11 +319,11 @@ let parse_operation index declaration = function
             let matrix = matrix_of_json (qualify path "matrix") matrix_value in
             require_matrix_shape (qualify path "matrix") 2 2 matrix;
             let su2 =
-              guard (qualify path "matrix") (fun () -> Compilation.su2_of_matrix matrix)
+              guard (qualify path "matrix") (fun () -> Linalg.su2_of_matrix matrix)
             in
             guard path (fun () ->
-                Compilation.abstract_single_qubit (List.hd qubits)
-                  (Compilation.single_qubit_of_su2 su2))
+                Compilation.Abstract_op.single_qubit (List.hd qubits)
+                  (Linalg.single_qubit_of_su2 su2))
         | "Weil" | "CZ" | "CNOT" | "CX" | "iSWAP" | "ISWAP" | "SWAP" | "B"
         | "Matrix4" | "SU4" ->
             let allowed =
@@ -337,12 +337,12 @@ let parse_operation index declaration = function
               [ "op"; "name"; "qubits"; "qubit"; "parameters" ] fields;
             if qubits = [] then fail (qualify path "qubits") "expected at least one qubit";
             check_qubit_references path declaration qubits;
-            guard path (fun () -> Compilation.abstract_measure qubits)
+            guard path (fun () -> Compilation.Abstract_op.measure qubits)
         | "Barrier" ->
             reject_unknown_fields path
               [ "op"; "name"; "qubits"; "qubit"; "parameters" ] fields;
             check_qubit_references path declaration qubits;
-            guard path (fun () -> Compilation.abstract_barrier qubits)
+            guard path (fun () -> Compilation.Abstract_op.barrier qubits)
         | "Idle" ->
             reject_unknown_fields path
               [ "op"; "name"; "qubits"; "qubit"; "parameters"; "duration_ns";
@@ -357,7 +357,7 @@ let parse_operation index declaration = function
                   | None -> fail (qualify path "duration_ns") "required field is missing")
             in
             let duration = as_positive_float (qualify path "duration_ns") duration_value in
-            guard path (fun () -> Compilation.abstract_idle (List.hd qubits) duration)
+            guard path (fun () -> Compilation.Abstract_op.idle (List.hd qubits) duration)
         | _ -> fail (qualify path name_key) "unknown abstract operation %S" name
       in
       Compilation.located_abstract abstract)

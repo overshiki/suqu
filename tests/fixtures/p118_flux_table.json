@@ -1,0 +1,581 @@
+{
+  "base_calibration": {
+    "couplers": {
+      "G0102": {
+        "flux": {
+          "drag_coeff": 0.0,
+          "duration_ns": 20.0,
+          "peak_amp": 0.05,
+          "shape": "cosine",
+          "sigma": 5.0
+        },
+        "qubits": [
+          "Q01",
+          "Q02"
+        ],
+        "target_mode": 0
+      }
+    },
+    "frame": "rotating",
+    "qubits": {
+      "Q01": {
+        "anharmonicity_ghz": -0.20748881623945667,
+        "f01_ghz": 4.627178457166741,
+        "mode": 0,
+        "pi": {
+          "drag_coeff": 0.0,
+          "duration_ns": 20.0,
+          "peak_amp": 0.6438973531283141,
+          "shape": "cosine",
+          "sigma": 5.0
+        },
+        "pi_half": {
+          "drag_coeff": 0.0,
+          "duration_ns": 12.0,
+          "peak_amp": 0.4485384135185064,
+          "shape": "gaussian",
+          "sigma": 3.0
+        }
+      },
+      "Q02": {
+        "anharmonicity_ghz": -0.1861797696751113,
+        "f01_ghz": 4.277311156152743,
+        "mode": 1,
+        "pi": {
+          "drag_coeff": 0.0,
+          "duration_ns": 20.0,
+          "peak_amp": 0.6438973531283141,
+          "shape": "cosine",
+          "sigma": 5.0
+        },
+        "pi_half": {
+          "drag_coeff": 0.0,
+          "duration_ns": 12.0,
+          "peak_amp": 0.44818766499541235,
+          "shape": "gaussian",
+          "sigma": 3.0
+        }
+      }
+    }
+  },
+  "compiled_cases": [
+    {
+      "expected_total_duration_ns": 12.0,
+      "flux": {
+        "drag_coeff": 0.0,
+        "duration_ns": 12.0,
+        "peak_amp": 0.4,
+        "points": [
+          [
+            0.0,
+            0.0
+          ],
+          [
+            2.0,
+            0.25
+          ],
+          [
+            6.0,
+            1.0
+          ],
+          [
+            10.0,
+            0.4
+          ],
+          [
+            12.0,
+            0.0
+          ]
+        ],
+        "shape": "table"
+      },
+      "frame": "rotating",
+      "name": "cz_table_flux",
+      "program": "CZ G0102\n"
+    },
+    {
+      "expected_total_duration_ns": 15.0,
+      "flux": {
+        "drag_coeff": 0.0,
+        "duration_ns": 15.0,
+        "peak_amp": 0.2,
+        "shape": "slepian",
+        "terms": 16,
+        "time_bandwidth": 3.0
+      },
+      "frame": "rotating",
+      "name": "cz_slepian_flux",
+      "program": "CZ G0102\n"
+    }
+  ],
+  "coupled_circuit": {
+    "capacitance": [
+      [
+        8.5e-14,
+        -2e-17
+      ],
+      [
+        -2e-17,
+        9.5e-14
+      ]
+    ],
+    "flux": [
+      [
+        0.125,
+        0.0
+      ],
+      [
+        0.0,
+        -0.08
+      ]
+    ],
+    "inductance": [
+      [
+        1e+20,
+        1e+20
+      ],
+      [
+        1e+20,
+        1e+20
+      ]
+    ],
+    "junc_ratio": [
+      [
+        1.2,
+        1.0
+      ],
+      [
+        1.0,
+        1.1
+      ]
+    ],
+    "resistance": [
+      [
+        10000.0,
+        10500.0
+      ],
+      [
+        10500.0,
+        11000.0
+      ]
+    ],
+    "structure_index": [
+      1,
+      1
+    ],
+    "trunc_ener_level": [
+      3,
+      3
+    ]
+  },
+  "envelope_cases": [
+    {
+      "envelope": {
+        "drag_coeff": 0.0,
+        "duration_ns": 12.0,
+        "peak_amp": 0.4,
+        "points": [
+          [
+            0.0,
+            0.0
+          ],
+          [
+            2.0,
+            0.25
+          ],
+          [
+            6.0,
+            1.0
+          ],
+          [
+            10.0,
+            0.4
+          ],
+          [
+            12.0,
+            0.0
+          ]
+        ],
+        "shape": "table"
+      },
+      "expected_values": [
+        0.0,
+        0.05,
+        0.1,
+        0.25,
+        0.4,
+        0.27999999999999997,
+        0.16000000000000003,
+        0.08000000000000002,
+        0.0
+      ],
+      "name": "table_piecewise",
+      "sample_times_ns": [
+        0.0,
+        1.0,
+        2.0,
+        4.0,
+        6.0,
+        8.0,
+        10.0,
+        11.0,
+        12.0
+      ]
+    },
+    {
+      "envelope": {
+        "drag_coeff": 0.0,
+        "duration_ns": 15.0,
+        "peak_amp": 0.2,
+        "shape": "slepian",
+        "terms": 16,
+        "time_bandwidth": 3.0
+      },
+      "expected_values": [
+        0.0014383736179997583,
+        0.004382330769792426,
+        0.020186663421465408,
+        0.08849238593749303,
+        0.19999999999999998,
+        0.08849238593749292,
+        0.0014383736179997561
+      ],
+      "name": "slepian_dpss",
+      "points": [
+        [
+          0.0,
+          0.007191868089998791
+        ],
+        [
+          1.0,
+          0.03663143960792547
+        ],
+        [
+          2.0,
+          0.11011929960724152
+        ],
+        [
+          3.0,
+          0.24561421829028404
+        ],
+        [
+          4.0,
+          0.4424619296874651
+        ],
+        [
+          5.0,
+          0.6711965757436249
+        ],
+        [
+          6.0,
+          0.8771799084142807
+        ],
+        [
+          7.0,
+          1.0
+        ],
+        [
+          8.0,
+          0.9999999999999998
+        ],
+        [
+          9.0,
+          0.8771799084142802
+        ],
+        [
+          10.0,
+          0.6711965757436242
+        ],
+        [
+          11.0,
+          0.4424619296874646
+        ],
+        [
+          12.0,
+          0.24561421829028368
+        ],
+        [
+          13.0,
+          0.11011929960724134
+        ],
+        [
+          14.0,
+          0.036631439607925406
+        ],
+        [
+          15.0,
+          0.00719186808999878
+        ]
+      ],
+      "sample_times_ns": [
+        0.0,
+        0.5,
+        1.875,
+        4.0,
+        7.5,
+        11.0,
+        15.0
+      ]
+    }
+  ],
+  "invalid_envelopes": [
+    {
+      "envelope": {
+        "drag_coeff": 0.0,
+        "duration_ns": 10.0,
+        "peak_amp": 0.1,
+        "points": [
+          [
+            0.0,
+            0.0
+          ],
+          [
+            5.0,
+            1.0
+          ],
+          [
+            4.0,
+            0.2
+          ],
+          [
+            10.0,
+            0.0
+          ]
+        ],
+        "shape": "table"
+      },
+      "error_contains": "strictly increasing",
+      "name": "table_not_strictly_increasing"
+    },
+    {
+      "envelope": {
+        "drag_coeff": 0.0,
+        "duration_ns": 10.0,
+        "peak_amp": 0.1,
+        "points": [
+          [
+            0.5,
+            0.0
+          ],
+          [
+            5.0,
+            1.0
+          ],
+          [
+            10.0,
+            0.0
+          ]
+        ],
+        "shape": "table"
+      },
+      "error_contains": "start at 0",
+      "name": "table_bad_start"
+    },
+    {
+      "envelope": {
+        "drag_coeff": 0.0,
+        "duration_ns": 10.0,
+        "peak_amp": 0.1,
+        "points": [
+          [
+            0.0,
+            0.0
+          ],
+          [
+            5.0,
+            1.0
+          ],
+          [
+            9.5,
+            0.0
+          ]
+        ],
+        "shape": "table"
+      },
+      "error_contains": "end at duration_ns",
+      "name": "table_bad_end"
+    },
+    {
+      "envelope": {
+        "drag_coeff": 0.0,
+        "duration_ns": 10.0,
+        "peak_amp": 0.1,
+        "points": [
+          [
+            0.0,
+            0.0
+          ]
+        ],
+        "shape": "table"
+      },
+      "error_contains": "at least two",
+      "name": "table_too_short"
+    },
+    {
+      "envelope": {
+        "drag_coeff": 0.01,
+        "duration_ns": 10.0,
+        "peak_amp": 0.1,
+        "points": [
+          [
+            0.0,
+            0.0
+          ],
+          [
+            5.0,
+            1.0
+          ],
+          [
+            10.0,
+            0.0
+          ]
+        ],
+        "shape": "table"
+      },
+      "error_contains": "drag_coeff",
+      "name": "table_nonzero_drag"
+    },
+    {
+      "envelope": {
+        "drag_coeff": 0.0,
+        "duration_ns": 10.0,
+        "peak_amp": 0.1,
+        "points": [
+          [
+            0.0,
+            0.0
+          ],
+          [
+            5.0,
+            1.0
+          ],
+          [
+            10.0,
+            0.0
+          ]
+        ],
+        "shape": "table",
+        "sigma": 1.0
+      },
+      "error_contains": "sigma",
+      "name": "table_sigma"
+    },
+    {
+      "envelope": {
+        "drag_coeff": 0.0,
+        "duration_ns": 10.0,
+        "peak_amp": 0.1,
+        "points": [
+          [
+            0.0,
+            0.0
+          ],
+          [
+            10.0,
+            0.0
+          ]
+        ],
+        "shape": "cosine"
+      },
+      "error_contains": "only valid for shape",
+      "name": "table_wrong_shape_field"
+    },
+    {
+      "envelope": {
+        "drag_coeff": 0.0,
+        "duration_ns": 10.0,
+        "peak_amp": 0.1,
+        "shape": "slepian",
+        "terms": 8,
+        "time_bandwidth": 4.0
+      },
+      "error_contains": "time_bandwidth",
+      "name": "slepian_bad_bandwidth"
+    },
+    {
+      "envelope": {
+        "drag_coeff": 0.0,
+        "duration_ns": 10.0,
+        "peak_amp": 0.1,
+        "shape": "slepian",
+        "terms": 1,
+        "time_bandwidth": 0.25
+      },
+      "error_contains": "terms",
+      "name": "slepian_bad_terms"
+    },
+    {
+      "envelope": {
+        "drag_coeff": 0.0,
+        "duration_ns": 10.0,
+        "peak_amp": 0.1,
+        "points": [
+          [
+            0.0,
+            0.0
+          ],
+          [
+            10.0,
+            0.0
+          ]
+        ],
+        "shape": "table",
+        "terms": 8,
+        "time_bandwidth": 2.0
+      },
+      "error_contains": "only valid for shape",
+      "name": "slepian_wrong_shape_field"
+    },
+    {
+      "envelope": {
+        "drag_coeff": 0.0,
+        "duration_ns": 10.0,
+        "peak_amp": 0.1,
+        "points": [
+          [
+            0.0,
+            0.0
+          ],
+          [
+            5.0,
+            1.0
+          ],
+          [
+            10.0,
+            0.0
+          ]
+        ],
+        "shape": "table"
+      },
+      "error_contains": "only valid for a flux envelope",
+      "name": "table_qubit_only_flux",
+      "target": "qubit"
+    },
+    {
+      "envelope": {
+        "drag_coeff": 0.0,
+        "duration_ns": 10.0,
+        "peak_amp": 0.1,
+        "shape": "slepian",
+        "terms": 8,
+        "time_bandwidth": 2.0
+      },
+      "error_contains": "only valid for a flux envelope",
+      "name": "slepian_qubit_only_flux",
+      "target": "qubit"
+    }
+  ],
+  "provenance": {
+    "imports_pysuqu": false,
+    "imports_qutip": false,
+    "imports_qutip_test_stub": false,
+    "method": "independent NumPy piecewise-linear interpolation and SciPy DPSS slepian sequence samples",
+    "reference_class": "independent_numpy_scipy",
+    "uses_engine_output_as_reference": false
+  },
+  "schema": "suqu.p118.flux_table.v1",
+  "tolerance": {
+    "absolute": 1e-12,
+    "relative": 1e-12
+  }
+}

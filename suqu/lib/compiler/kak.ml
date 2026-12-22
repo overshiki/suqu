@@ -8,24 +8,24 @@
    local factors.  Exact synthesis of named gates is covered by fixtures in
    tests/fixtures/p104_kak.json. *)
 
-open Compilation
+open Linalg
 
 type named_gate = {
   name : string;
-  matrix : Compilation.matrix;
-  weyl : Compilation.weyl;
+  matrix : Linalg.matrix;
+  weyl : Linalg.weyl;
 }
 
-let cadd = Compilation.complex_add
-let csub = Compilation.complex_sub
-let cmul = Compilation.complex_mul
-let cscale = Compilation.complex_scale
-let cconj = Compilation.complex_conj
-let cabs = Compilation.complex_abs
-let c = Compilation.complex
-let czero = Compilation.complex_zero
-let cone = Compilation.complex_one
-let ci = Compilation.complex_i
+let cadd = Linalg.complex_add
+let csub = Linalg.complex_sub
+let cmul = Linalg.complex_mul
+let cscale = Linalg.complex_scale
+let cconj = Linalg.complex_conj
+let cabs = Linalg.complex_abs
+let c = Linalg.complex
+let czero = Linalg.complex_zero
+let cone = Linalg.complex_one
+let ci = Linalg.complex_i
 let cdiv = complex_div
 let csqrt = complex_sqrt
 let cexp_i = complex_exp_i
@@ -52,14 +52,14 @@ let magic_basis = magic_basis_matrix ()
 let validate_unit_size matrix =
   if Array.length matrix <> 4 then
     raise
-      (Compilation.Invalid_unitary
+      (Linalg.Invalid_unitary
          (Printf.sprintf "Kak: expected a 4x4 matrix, got %d row(s)"
             (Array.length matrix)));
   Array.iteri
     (fun row values ->
       if Array.length values <> 4 then
         raise
-          (Compilation.Invalid_unitary
+          (Linalg.Invalid_unitary
              (Printf.sprintf "Kak: row %d has %d column(s), expected 4" row
                 (Array.length values))))
     matrix
@@ -68,17 +68,17 @@ let validate_unit_size matrix =
    SU(4) representative. *)
 let cancel_global_phase matrix =
   validate_unit_size matrix;
-  let validated = Compilation.su4_of_matrix matrix in
+  let validated = Linalg.su4_of_matrix matrix in
   require_finite_matrix "Kak.cancel_global_phase" validated;
   let determinant = matrix_determinant validated in
   let modulus = cabs determinant in
   if modulus < 1e-12 then
-    raise (Compilation.Invalid_unitary "Kak: matrix determinant is zero");
+    raise (Linalg.Invalid_unitary "Kak: matrix determinant is zero");
   let phase = atan2 determinant.im determinant.re in
   let scale = cexp_i (-.phase /. 4.0) in
-  Compilation.matrix_scale scale validated
+  Linalg.matrix_scale scale validated
 
-let in_weyl_chamber ?(tolerance = 1e-9) (weyl : Compilation.weyl) =
+let in_weyl_chamber ?(tolerance = 1e-9) (weyl : Linalg.weyl) =
   let a = weyl.a and b = weyl.b and c = weyl.c in
   let tol = tolerance in
   Float.is_finite a && Float.is_finite b && Float.is_finite c
@@ -189,7 +189,7 @@ let select_candidate_record ~tolerance ~d =
   match !best with
   | None ->
       raise
-        (Compilation.Invalid_unitary
+        (Linalg.Invalid_unitary
            "Kak: no Weyl chamber representative found for the matrix")
   | Some (a, b, cval, permutation, global_phase, sign_mask) ->
       let a, b, cval = clamp_weyl a b cval in
@@ -216,13 +216,13 @@ let complex_matrix_of_real m = complex_of_real_matrix m
 (* Factor a real orthogonal 4x4 matrix into K1 kron K2 with K1,K2 in SU(2),
    using the magic basis blocks.  Returns SU(2) factors after determinant
    normalization and residual check. *)
-let extract_local (o : real_matrix) : Compilation.su2 * Compilation.su2 =
+let extract_local (o : real_matrix) : Linalg.su2 * Linalg.su2 =
   let m = magic_basis_matrix () in
   let left = complex_matrix_of_real o in
   let l =
-    Compilation.matrix_mul
-      (Compilation.matrix_mul m left)
-      (Compilation.matrix_conj_transpose m)
+    Linalg.matrix_mul
+      (Linalg.matrix_mul m left)
+      (Linalg.matrix_conj_transpose m)
   in
   let best_norm = ref (-1.0) in
   let best_block = ref (Array.make_matrix 2 2 czero) in
@@ -247,7 +247,7 @@ let extract_local (o : real_matrix) : Compilation.su2 * Compilation.su2 =
   let scale = sqrt (!best_norm /. 2.0) in
   if not (scale > 1e-14) then
     raise
-      (Compilation.Invalid_unitary
+      (Linalg.Invalid_unitary
          "Kak: local factor extraction encountered a zero block");
   let b_factor =
     Array.map (Array.map (fun z -> cscale (1.0 /. scale) z)) !best_block
@@ -272,13 +272,13 @@ let extract_local (o : real_matrix) : Compilation.su2 * Compilation.su2 =
     let root = csqrt determinant in
     if cabs root < 1e-14 then
       raise
-        (Compilation.Invalid_unitary
+        (Linalg.Invalid_unitary
            "Kak: local factor has zero determinant during extraction");
     Array.map (Array.map (fun z -> cdiv z root)) m
   in
   let k1 = normalize a_factor in
   let k2 = normalize b_factor in
-  let tensor = Compilation.matrix_kron k1 k2 in
+  let tensor = Linalg.matrix_kron k1 k2 in
   let ratio =
     let pivot_row = ref 0 in
     let pivot_col = ref 0 in
@@ -303,25 +303,25 @@ let extract_local (o : real_matrix) : Compilation.su2 * Compilation.su2 =
     end
     else k1
   in
-  let check = Compilation.matrix_kron k1 k2 in
-  let residual = matrix_max_abs (matrix_sub (Compilation.matrix_scale !global_factor check) l) in
+  let check = Linalg.matrix_kron k1 k2 in
+  let residual = matrix_max_abs (matrix_sub (Linalg.matrix_scale !global_factor check) l) in
   if residual > 1e-7 then
     raise
-      (Compilation.Invalid_unitary
+      (Linalg.Invalid_unitary
          (Printf.sprintf
             "Kak: local factor extraction residual %.3e exceeds tolerance" residual));
-  (Compilation.su2_of_matrix ~tolerance:1e-7 k1, Compilation.su2_of_matrix ~tolerance:1e-7 k2)
+  (Linalg.su2_of_matrix ~tolerance:1e-7 k1, Linalg.su2_of_matrix ~tolerance:1e-7 k2)
 
-let local_factors_of_magic (matrix : Compilation.matrix) =
+let local_factors_of_magic (matrix : Linalg.matrix) =
   if Array.length matrix <> 4 || Array.length matrix.(0) <> 4 then
-    raise (Compilation.Invalid_unitary "Kak.local_factors_of_magic: expected 4x4");
+    raise (Linalg.Invalid_unitary "Kak.local_factors_of_magic: expected 4x4");
   let o =
     Array.init 4 (fun r ->
         Array.init 4 (fun col ->
             let z = matrix.(r).(col) in
             if Float.abs z.im > 1e-7 then
               raise
-                (Compilation.Invalid_unitary
+                (Linalg.Invalid_unitary
                    "Kak.local_factors_of_magic: matrix is not real");
             z.re))
   in
@@ -338,13 +338,13 @@ let decompose ?(tolerance = 1e-10) matrix =
     invalid_arg "Kak.decompose: tolerance must be finite and positive";
   let normalized = cancel_global_phase matrix in
   let m = magic_basis_matrix () in
-  let m_dag = Compilation.matrix_conj_transpose m in
+  let m_dag = Linalg.matrix_conj_transpose m in
   let um =
-    Compilation.matrix_mul (Compilation.matrix_mul m_dag normalized) m
+    Linalg.matrix_mul (Linalg.matrix_mul m_dag normalized) m
   in
   (* A = U_m^T U_m is symmetric unitary. *)
   let a_matrix =
-    Compilation.matrix_mul (matrix_transpose um) um
+    Linalg.matrix_mul (matrix_transpose um) um
   in
   let b_real =
     Array.init 4 (fun r -> Array.init 4 (fun col -> a_matrix.(r).(col).re))
@@ -358,7 +358,7 @@ let decompose ?(tolerance = 1e-10) matrix =
   let rec find_q = function
     | [] ->
         raise
-          (Compilation.Invalid_unitary
+          (Linalg.Invalid_unitary
              "Kak: failed to diagonalize symmetric unitary magic-basis matrix")
     | alpha :: rest ->
         let r_matrix =
@@ -369,8 +369,8 @@ let decompose ?(tolerance = 1e-10) matrix =
         let _, q = jacobi_symmetric r_matrix in
         let q_complex = complex_of_real_matrix q in
         let a_rotated =
-          Compilation.matrix_mul
-            (Compilation.matrix_mul (matrix_transpose q_complex) a_matrix)
+          Linalg.matrix_mul
+            (Linalg.matrix_mul (matrix_transpose q_complex) a_matrix)
             q_complex
         in
         let off_diag = ref 0.0 in
@@ -392,7 +392,7 @@ let decompose ?(tolerance = 1e-10) matrix =
   in
   let o2 = real_transpose q in
   let q_complex = complex_of_real_matrix q in
-  let v = Compilation.matrix_mul um q_complex in
+  let v = Linalg.matrix_mul um q_complex in
   let d = Array.make 4 czero in
   let o1 = Array.make_matrix 4 4 0.0 in
   for col = 0 to 3 do
@@ -407,7 +407,7 @@ let decompose ?(tolerance = 1e-10) matrix =
     done;
     if not (!pivot_abs > 1e-14) then
       raise
-        (Compilation.Invalid_unitary
+        (Linalg.Invalid_unitary
            "Kak: magic-basis decomposition found a zero column phase");
     let pivot = v.(!pivot_row).(col) in
     let phase = cscale (1.0 /. !pivot_abs) pivot in
@@ -451,37 +451,37 @@ let decompose ?(tolerance = 1e-10) matrix =
   in
   if real_det4 o1p < 0.0 || real_det4 o2p < 0.0 then
     raise
-      (Compilation.Invalid_unitary
+      (Linalg.Invalid_unitary
          "Kak: local factors do not have determinant +1 after canonicalization");
   let phase, o1p =
     if cabs (csub global_phase ci) < 1e-12 then
-      (Compilation.Phase_i, real_scale_matrix o1p (-1.0))
-    else (Compilation.Phase_one, o1p)
+      (Linalg.Phase_i, real_scale_matrix o1p (-1.0))
+    else (Linalg.Phase_one, o1p)
   in
   let k1, k2 = extract_local o1p in
   let k3, k4 = extract_local o2p in
-  Compilation.make_kak ~phase ~k1 ~k2
-    ~weyl:(Compilation.make_weyl a b cval) ~k3 ~k4 ()
+  Linalg.make_kak ~phase ~k1 ~k2
+    ~weyl:(Linalg.make_weyl a b cval) ~k3 ~k4 ()
 
 (* Canonical Weyl coordinates of a Weyl/Kak/Matrix4 gate, plus named-gate
    accessors used by fixtures and tests. *)
-let canonical_weyl ?(tolerance = 1e-10) (weyl : Compilation.weyl) =
-  let kak = decompose ~tolerance (Compilation.weyl_matrix weyl) in
-  Compilation.make_weyl kak.weyl.a kak.weyl.b kak.weyl.c
+let canonical_weyl ?(tolerance = 1e-10) (weyl : Linalg.weyl) =
+  let kak = decompose ~tolerance (Linalg.weyl_matrix weyl) in
+  Linalg.make_weyl kak.weyl.a kak.weyl.b kak.weyl.c
 
-let reconstruct = Compilation.kak_matrix
+let reconstruct = Linalg.kak_matrix
 
 (* Re-canonicalize any two-qubit gate representation. *)
-let canonicalize ?(tolerance = 1e-10) (gate : Compilation.two_qubit) =
+let canonicalize ?(tolerance = 1e-10) (gate : Linalg.two_qubit) =
   match gate with
-  | Compilation.Weil weyl -> decompose ~tolerance (Compilation.weyl_matrix weyl)
-  | Compilation.Kak kak -> decompose ~tolerance (Compilation.kak_matrix kak)
-  | Compilation.Matrix4 matrix -> decompose ~tolerance matrix
+  | Linalg.Weil weyl -> decompose ~tolerance (Linalg.weyl_matrix weyl)
+  | Linalg.Kak kak -> decompose ~tolerance (Linalg.kak_matrix kak)
+  | Linalg.Matrix4 matrix -> decompose ~tolerance matrix
 
 (* Named-gate table with the Weyl coordinates from the AshN/KAK literature:
    B = (pi/4, pi/8, 0), CZ/CNOT = (pi/4, 0, 0), iSWAP = (pi/4, pi/4, 0),
    SWAP = (pi/4, pi/4, pi/4). *)
-let named_identity = Compilation.matrix_identity 4
+let named_identity = Linalg.matrix_identity 4
 
 let named_cz =
   [|
@@ -516,19 +516,19 @@ let named_swap =
   |]
 
 let named_b =
-  Compilation.weyl_matrix
-    (Compilation.make_weyl (pi /. 4.0) (pi /. 8.0) 0.0)
+  Linalg.weyl_matrix
+    (Linalg.make_weyl (pi /. 4.0) (pi /. 8.0) 0.0)
 
 let named_gate_entries =
   [
-    ("I", named_identity, Compilation.make_weyl 0.0 0.0 0.0);
-    ("CZ", named_cz, Compilation.make_weyl pi4 0.0 0.0);
-    ("CNOT", named_cnot, Compilation.make_weyl pi4 0.0 0.0);
-    ("CX", named_cnot, Compilation.make_weyl pi4 0.0 0.0);
-    ("iSWAP", named_iswap, Compilation.make_weyl pi4 pi4 0.0);
-    ("ISWAP", named_iswap, Compilation.make_weyl pi4 pi4 0.0);
-    ("SWAP", named_swap, Compilation.make_weyl pi4 pi4 pi4);
-    ("B", named_b, Compilation.make_weyl pi4 (pi /. 8.0) 0.0);
+    ("I", named_identity, Linalg.make_weyl 0.0 0.0 0.0);
+    ("CZ", named_cz, Linalg.make_weyl pi4 0.0 0.0);
+    ("CNOT", named_cnot, Linalg.make_weyl pi4 0.0 0.0);
+    ("CX", named_cnot, Linalg.make_weyl pi4 0.0 0.0);
+    ("iSWAP", named_iswap, Linalg.make_weyl pi4 pi4 0.0);
+    ("ISWAP", named_iswap, Linalg.make_weyl pi4 pi4 0.0);
+    ("SWAP", named_swap, Linalg.make_weyl pi4 pi4 pi4);
+    ("B", named_b, Linalg.make_weyl pi4 (pi /. 8.0) 0.0);
   ]
 
 let named_gates : named_gate list =
@@ -554,4 +554,4 @@ let named_kak name =
   Option.map (fun gate -> decompose gate.matrix) (find_named_gate name)
 
 let named_two_qubit name =
-  Option.map (fun kak -> Compilation.Kak kak) (named_kak name)
+  Option.map (fun kak -> Linalg.Kak kak) (named_kak name)

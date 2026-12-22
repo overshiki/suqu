@@ -8,7 +8,12 @@ let input_error = Frontend.input_error
 
 type channel = Qubit of string | Coupler of string | Readout of string
 
-type event_kind = Gate of Qcis.gate | Flux | Idle | Measure
+type event_kind =
+  | Gate of Qcis.Gate.t
+  | Virtual_z of Qcis.Phase_gate.t
+  | Flux
+  | Idle
+  | Measure
 
 type event = (channel, event_kind) Pulse_schedule_core.event
 
@@ -44,16 +49,16 @@ let channel_name = function
 
 (* Gate phase convention: X/X2P have 0 drive phase, Y/Y2P pi/2, X2M pi,
    Y2M -pi/2.  Virtual-Z adds to the drive phase and to the measurement basis. *)
-let gate_phase_rad = Qcis.gate_phase_rad
+let gate_phase_rad = Qcis.Gate.phase_rad
 
 let require_qubit_line table ~line name =
-  match Calibration.find_qubit table name with
+  match Calibration.Table.find_qubit table name with
   | Some qubit -> qubit
   | None ->
       input_error "line %d: qubit %S is not in the calibration table" line name
 
 let require_coupler_line table ~line name =
-  match Calibration.find_coupler table name with
+  match Calibration.Table.find_coupler table name with
   | Some coupler -> coupler
   | None ->
       input_error "line %d: coupler %S is not in the calibration table" line name
@@ -67,7 +72,7 @@ let validate_coupler_pair table ~line (coupler : Calibration.coupler) =
       line coupler.name first;
   List.iter
     (fun endpoint ->
-      match Calibration.find_qubit table endpoint with
+      match Calibration.Table.find_qubit table endpoint with
       | Some _ -> ()
       | None ->
           input_error
@@ -81,12 +86,13 @@ let checked_positive ~line ~what value =
       what value
 
 let qubit_envelope (qubit : Calibration.qubit) = function
-  | Qcis.X | Qcis.Y -> qubit.pi
-  | Qcis.X2P | Qcis.X2M | Qcis.Y2P | Qcis.Y2M -> qubit.pi_half
+  | Qcis.Gate.X | Qcis.Gate.Y | Qcis.Gate.XY _ -> qubit.pi
+  | Qcis.Gate.X2P | Qcis.Gate.X2M | Qcis.Gate.Y2P | Qcis.Gate.Y2M | Qcis.Gate.XY2P _ | Qcis.Gate.XY2M _ ->
+      qubit.pi_half
 
 let gate_envelope_duration_ns table ~qubit gate =
-  let entry = Calibration.qubit table qubit in
-  (qubit_envelope entry gate).Calibration.duration_ns
+  let entry = Calibration.Table.qubit table qubit in
+  (qubit_envelope entry gate).Calibration_common.Envelope.duration_ns
 
 let validate_measurement table ~line qubits =
   let rec check seen = function
@@ -112,7 +118,12 @@ let check_terminal_structure table instructions =
           seen_measure := true;
           validate_measurement table ~line qubits
       | Qcis.Barrier _ -> ()
-      | Qcis.Gate { line; _ } | Qcis.Cz { line; _ } | Qcis.Idle { line; _ } ->
+      | Qcis.Gate { line; _ }
+      | Qcis.Virtual_z { line; _ }
+      | Qcis.Rotation { line; _ }
+      | Qcis.Cz { line; _ }
+      | Qcis.Cnot { line; _ }
+      | Qcis.Idle { line; _ } ->
           if !seen_measure then
             input_error "line %d: instruction after terminal measurement M" line)
     instructions
@@ -122,9 +133,38 @@ let check_terminal_structure table instructions =
    terminal measurement record; CZ pulses occupy the coupler flux channel.
    Overlapping channels in one block are rejected, and a block containing M
    must contain nothing else. *)
-let schedule ?(virtual_z_ops = []) program (table : Calibration.table) =
+let schedule ?(virtual_z_ops = []) program (table : Calibration.Table.t) =
   let instructions =
     match (program : Qcis.program) with { instructions; _ } -> instructions
+  in
+  let textual_ops =
+    List.concat
+      (List.mapi
+         (fun index (instruction : Qcis.instruction) ->
+           match instruction with
+           | Qcis.Virtual_z { line; qubit; phase } ->
+               let radians = Qcis.Phase_gate.radians phase in
+               if not (Float.is_finite radians) then
+                 input_error
+                   "line %d: virtual-Z angle on %S must be finite" line qubit;
+               [
+                 {
+                   at_instruction_index = index;
+                   qubit;
+                   radians;
+                 };
+               ]
+           | _ -> [])
+         instructions)
+  in
+  let all_virtual_z_ops =
+    match (virtual_z_ops, textual_ops) with
+    | [], ops | ops, [] -> ops
+    | provided, textual ->
+        List.stable_sort
+          (fun left right ->
+            compare left.at_instruction_index right.at_instruction_index)
+          (provided @ textual)
   in
   let qcis_target :
       (Qcis.instruction, channel, event_kind, Qcis.barrier)
@@ -134,7 +174,10 @@ let schedule ?(virtual_z_ops = []) program (table : Calibration.table) =
       line_of =
         (function
           | Qcis.Gate { line; _ }
+          | Qcis.Rotation { line; _ }
+          | Qcis.Virtual_z { line; _ }
           | Qcis.Cz { line; _ }
+          | Qcis.Cnot { line; _ }
           | Qcis.Idle { line; _ }
           | Qcis.Measure { line; _ }
           | Qcis.Barrier { line; _ } -> line);
@@ -148,10 +191,10 @@ let schedule ?(virtual_z_ops = []) program (table : Calibration.table) =
           | Qcis.Gate { line; gate; qubit } ->
               let entry = require_qubit_line table ~line qubit in
               let envelope = qubit_envelope entry gate in
-              let duration = envelope.Calibration.duration_ns in
+              let duration = envelope.Calibration_common.Envelope.duration_ns in
               checked_positive ~line ~what:"gate envelope duration" duration;
               let virtual_z = virtual_z qubit in
-              let phase = Qcis.drive_phase_rad gate ~virtual_z_rad:virtual_z in
+              let phase = Qcis.Gate.drive_phase_rad gate ~virtual_z_rad:virtual_z in
               [
                 {
                   Pulse_schedule_core.spec_channel = Qubit qubit;
@@ -159,6 +202,17 @@ let schedule ?(virtual_z_ops = []) program (table : Calibration.table) =
                   spec_duration_ns = duration;
                   spec_phase_rad = Some phase;
                   spec_virtual_z_rad = Some virtual_z;
+                };
+              ]
+          | Qcis.Virtual_z { line; qubit; phase } ->
+              ignore (require_qubit_line table ~line qubit);
+              [
+                {
+                  Pulse_schedule_core.spec_channel = Qubit qubit;
+                  spec_kind = Virtual_z phase;
+                  spec_duration_ns = 0.0;
+                  spec_phase_rad = None;
+                  spec_virtual_z_rad = Some (virtual_z qubit);
                 };
               ]
           | Qcis.Idle { line; qubit; duration_ns } ->
@@ -176,7 +230,7 @@ let schedule ?(virtual_z_ops = []) program (table : Calibration.table) =
           | Qcis.Cz { line; coupler } ->
               let entry = require_coupler_line table ~line coupler in
               validate_coupler_pair table ~line entry;
-              let duration = entry.Calibration.flux.Calibration.duration_ns in
+              let duration = entry.Calibration.flux.Calibration_common.Envelope.duration_ns in
               checked_positive ~line ~what:"CZ flux envelope duration" duration;
               [
                 {
@@ -199,6 +253,13 @@ let schedule ?(virtual_z_ops = []) program (table : Calibration.table) =
                     spec_virtual_z_rad = Some (virtual_z qubit);
                   })
                 qubits
+          | Qcis.Rotation { line; _ } ->
+              input_error
+                "line %d: textual rotation must be lowered before scheduling"
+                line
+          | Qcis.Cnot { line; _ } ->
+              input_error
+                "line %d: CNOT must be lowered before scheduling" line
           | Qcis.Barrier _ -> assert false);
       validate_block =
         (fun ~items ->
@@ -246,10 +307,10 @@ let schedule ?(virtual_z_ops = []) program (table : Calibration.table) =
               in
               Some (measure_item.item_line, qubits)
           | None -> None);
-      virtual_z_targets = Calibration.qubit_names table;
+      virtual_z_targets = Calibration.Table.qubit_names table;
       validate_virtual_z_target =
         (fun name ->
-          match Calibration.find_qubit table name with
+          match Calibration.Table.find_qubit table name with
           | Some _ -> ()
           | None ->
               input_error
@@ -261,7 +322,8 @@ let schedule ?(virtual_z_ops = []) program (table : Calibration.table) =
           Qcis.measurement_basis_rad ~virtual_z_rad:accumulated_rad);
     }
   in
-  Pulse_schedule_core.schedule ~virtual_z_ops ~target:qcis_target ()
+  Pulse_schedule_core.schedule ~virtual_z_ops:all_virtual_z_ops
+    ~target:qcis_target ()
 
 (* Query helpers used by lowering and tests. *)
 let virtual_z_of (schedule : t) qubit =

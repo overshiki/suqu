@@ -1,5 +1,6 @@
 open OUnit2
 open Suqu.Compilation
+open Suqu.Linalg
 
 let pi = Float.pi
 
@@ -127,8 +128,8 @@ let test_weyl_and_kak _ =
         |])
 
 let test_abstract_operations _ =
-  let gate = abstract_single_qubit "Q01" (make_u3 0.5 0.2 0.1) in
-  assert_equal "Abstract.U3" (qualified_name_to_string (abstract_op_name gate));
+  let gate = Abstract_op.single_qubit "Q01" (make_u3 0.5 0.2 0.1) in
+  assert_equal "Abstract.U3" (qualified_name_to_string (operation_name (Abstract gate)));
   let loc = make_location 4 in
   let located = located_abstract ~location:loc gate in
   assert_bool "location retained" (located.location = Some loc);
@@ -136,56 +137,56 @@ let test_abstract_operations _ =
     (qualified_name_to_string (operation_name located.operation));
   assert_bool "abstract has no isa" (operation_isa located.operation = None);
   assert_invalid_operation (fun () ->
-      abstract_two_qubit ("Q01", "Q01") (Weil (make_weyl 0.0 0.0 0.0)) |> ignore);
-  assert_invalid_operation (fun () -> abstract_idle "Q01" 0.0 |> ignore);
-  assert_invalid_operation (fun () -> abstract_measure [] |> ignore);
-  assert_invalid_operation (fun () -> abstract_barrier [ "Q01"; "Q01" ] |> ignore);
-  let empty_barrier = abstract_barrier [] in
+      Abstract_op.two_qubit ("Q01", "Q01") (Weil (make_weyl 0.0 0.0 0.0)) |> ignore);
+  assert_invalid_operation (fun () -> Abstract_op.idle "Q01" 0.0 |> ignore);
+  assert_invalid_operation (fun () -> Abstract_op.measure [] |> ignore);
+  assert_invalid_operation (fun () -> Abstract_op.barrier [ "Q01"; "Q01" ] |> ignore);
+  let empty_barrier = Abstract_op.barrier [] in
   assert_equal "Abstract.Barrier"
-    (qualified_name_to_string (abstract_op_name empty_barrier));
+    (qualified_name_to_string (operation_name (Abstract empty_barrier)));
   assert_invalid_unitary (fun () ->
       make_program
         [
           located_abstract
-            (abstract_single_qubit "Q01"
+            (Abstract_op.single_qubit "Q01"
                (U3 { theta = Float.nan; phi = 0.0; lambda = 0.0 }));
         ]
       |> ignore)
 
 let test_physical_and_program _ =
   let physical =
-    make_physical_op ~isa:"Qcis" ~name:"X2P" ~targets:[ "Q01" ]
-      ~parameters:[ ("phase", Float 0.0) ] ()
+    Physical_op.make ~isa:"Qcis" ~name:"X2P" ~targets:[ "Q01" ]
+      ~parameters:[ ("phase", Physical_op.Parameter.Float 0.0) ] ()
   in
   assert_equal "qcis" physical.isa;
-  assert_equal "Qcis.X2P" (qualified_name_to_string (physical_op_name physical));
+  assert_equal "Qcis.X2P" (qualified_name_to_string (Physical_op.name physical));
   assert_equal (Some "qcis") (operation_isa (Physical physical));
   let located_phys = located_physical ~location:(make_location 2) physical in
-  let located_abs = located_abstract ~location:(make_location 1) (abstract_measure [ "Q01" ]) in
+  let located_abs = located_abstract ~location:(make_location 1) (Abstract_op.measure [ "Q01" ]) in
   let program = make_program [ located_phys; located_abs ] in
   assert_equal 2 (List.length program.operations);
   assert_invalid_operation (fun () ->
-      make_physical_op ~isa:"qcis" ~name:"X2P" ~targets:[ "Q01"; "Q01" ] () |> ignore);
+      Physical_op.make ~isa:"qcis" ~name:"X2P" ~targets:[ "Q01"; "Q01" ] () |> ignore);
   assert_invalid_operation (fun () ->
-      make_physical_op ~isa:"qcis" ~name:"X2P" ~targets:[] () |> ignore);
+      Physical_op.make ~isa:"qcis" ~name:"X2P" ~targets:[] () |> ignore);
   assert_invalid_operation (fun () ->
-      make_physical_op ~isa:"qcis" ~name:"" ~targets:[ "Q01" ] () |> ignore);
+      Physical_op.make ~isa:"qcis" ~name:"" ~targets:[ "Q01" ] () |> ignore);
   assert_invalid_operation (fun () ->
-      make_physical_op ~isa:"qcis" ~name:"X2P" ~targets:[ "Q01" ]
-        ~parameters:[ ("a", Float Float.nan) ] ()
+      Physical_op.make ~isa:"qcis" ~name:"X2P" ~targets:[ "Q01" ]
+        ~parameters:[ ("a", Physical_op.Parameter.Float Float.nan) ] ()
       |> ignore);
   assert_invalid_operation (fun () ->
-      make_physical_op ~isa:"qcis" ~name:"X2P" ~targets:[ "Q01" ]
-        ~parameters:[ ("a", Float 1.0); ("a", Float 2.0) ] ()
+      Physical_op.make ~isa:"qcis" ~name:"X2P" ~targets:[ "Q01" ]
+        ~parameters:[ ("a", Physical_op.Parameter.Float 1.0); ("a", Physical_op.Parameter.Float 2.0) ] ()
       |> ignore)
 
 let test_passes_and_completion _ =
   let loc = make_location 3 in
   let abstract_u3 =
-    located_abstract ~location:loc (abstract_single_qubit "Q01" (make_u3 0.5 0.2 0.1))
+    located_abstract ~location:loc (Abstract_op.single_qubit "Q01" (make_u3 0.5 0.2 0.1))
   in
   let physical_measure =
-    located_physical (make_physical_op ~isa:"qcis" ~name:"Measure" ~targets:[ "Q01" ] ())
+    located_physical (Physical_op.make ~isa:"qcis" ~name:"Measure" ~targets:[ "Q01" ] ())
   in
   let program = make_program [ abstract_u3; physical_measure ] in
   (match check_complete ~target:"qcis" program with
@@ -204,7 +205,7 @@ let test_passes_and_completion _ =
     make_program
       [
         located_physical
-          (make_physical_op ~isa:"ashn" ~name:"B" ~targets:[ "Q01"; "Q02" ] ());
+          (Physical_op.make ~isa:"ashn" ~name:"B" ~targets:[ "Q01"; "Q02" ] ());
       ]
   in
   (match check_complete ~target:"qcis" foreign_program with
@@ -224,12 +225,12 @@ let test_passes_and_completion _ =
             List.map
               (fun (located : located_operation) ->
                 match located.operation with
-                | Abstract (Single_qubit { qubit; gate = U3 _ }) ->
+                | Abstract (Abstract_op.Single_qubit { qubit; gate = U3 _ }) ->
                     {
                       located with
                       operation =
                         Physical
-                          (make_physical_op ~isa:"qcis" ~name:"X2P" ~targets:[ qubit ] ());
+                          (Physical_op.make ~isa:"qcis" ~name:"X2P" ~targets:[ qubit ] ());
                     }
                 | _ -> located)
               program.operations
@@ -254,7 +255,7 @@ let test_passes_and_completion _ =
             List.fold_left
               (fun acc (located : located_operation) ->
                 match located.operation with
-                | Abstract (Measure { qubits }) ->
+                | Abstract (Abstract_op.Measure { qubits }) ->
                     acc
                     @ List.map
                         (fun qubit ->
@@ -262,7 +263,7 @@ let test_passes_and_completion _ =
                             location = located.location;
                             operation =
                               Physical
-                                (make_physical_op ~isa:"qcis" ~name:"Measure" ~targets:[ qubit ]
+                                (Physical_op.make ~isa:"qcis" ~name:"Measure" ~targets:[ qubit ]
                                    ());
                           })
                         qubits

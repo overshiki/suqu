@@ -216,10 +216,10 @@ let line_of_instruction = function
 
 let controls_parameters (controls : controls) =
   [
-    ("omega1_over_2pi_ghz", Compilation.Float controls.omega1_over_2pi_ghz);
-    ("omega2_over_2pi_ghz", Compilation.Float controls.omega2_over_2pi_ghz);
-    ("detuning_over_2pi_ghz", Compilation.Float controls.detuning_over_2pi_ghz);
-    ("duration_ns", Compilation.Float controls.duration_ns);
+    ("omega1_over_2pi_ghz", Compilation.Physical_op.Parameter.Float controls.omega1_over_2pi_ghz);
+    ("omega2_over_2pi_ghz", Compilation.Physical_op.Parameter.Float controls.omega2_over_2pi_ghz);
+    ("detuning_over_2pi_ghz", Compilation.Physical_op.Parameter.Float controls.detuning_over_2pi_ghz);
+    ("duration_ns", Compilation.Physical_op.Parameter.Float controls.duration_ns);
   ]
 
 (* Encode one typed AshN instruction as a physical [ashn] operation.  Native
@@ -230,12 +230,12 @@ let physical_of_instruction (instruction : instruction) =
   let physical =
     match instruction with
     | Single { gate; qubit; phase_rad; _ } ->
-        Compilation.make_physical_op ~isa:"ashn"
+        Compilation.Physical_op.make ~isa:"ashn"
           ~name:(single_gate_name gate) ~targets:[ qubit ]
-          ~parameters:[ ("phase_rad", Compilation.Float phase_rad) ]
+          ~parameters:[ ("phase_rad", Compilation.Physical_op.Parameter.Float phase_rad) ]
           ()
     | B { qubits = q0, q1; _ } ->
-        Compilation.make_physical_op ~isa:"ashn" ~name:"B"
+        Compilation.Physical_op.make ~isa:"ashn" ~name:"B"
           ~targets:[ q0; q1 ] ()
     | AshN { qubits = q0, q1; controls; _ } ->
         let parameters =
@@ -243,17 +243,17 @@ let physical_of_instruction (instruction : instruction) =
           | None -> []
           | Some controls -> controls_parameters controls
         in
-        Compilation.make_physical_op ~isa:"ashn" ~name:"AshN"
+        Compilation.Physical_op.make ~isa:"ashn" ~name:"AshN"
           ~targets:[ q0; q1 ] ~parameters ()
     | Idle { qubit; duration_ns; _ } ->
-        Compilation.make_physical_op ~isa:"ashn" ~name:"I"
+        Compilation.Physical_op.make ~isa:"ashn" ~name:"I"
           ~targets:[ qubit ]
-          ~parameters:[ ("duration_ns", Compilation.Float duration_ns) ]
+          ~parameters:[ ("duration_ns", Compilation.Physical_op.Parameter.Float duration_ns) ]
           ()
     | Measure { qubits; _ } ->
-        Compilation.make_physical_op ~isa:"ashn" ~name:"M" ~targets:qubits ()
+        Compilation.Physical_op.make ~isa:"ashn" ~name:"M" ~targets:qubits ()
     | Barrier { targets; _ } ->
-        Compilation.make_physical_op ~isa:"ashn" ~name:"Barrier"
+        Compilation.Physical_op.make ~isa:"ashn" ~name:"Barrier"
           ~targets ()
   in
   Compilation.located_physical ?location physical
@@ -264,8 +264,8 @@ let to_compilation_program (program : program) =
 
 let float_parameter line parameters key =
   match List.assoc_opt key parameters with
-  | Some (Compilation.Float value) when Float.is_finite value -> value
-  | Some (Compilation.Float value) ->
+  | Some (Compilation.Physical_op.Parameter.Float value) when Float.is_finite value -> value
+  | Some (Compilation.Physical_op.Parameter.Float value) ->
       error line "physical parameter %S must be finite (got %g)" key value
   | Some _ -> error line "physical parameter %S must be a float" key
   | None -> error line "missing physical parameter %S" key

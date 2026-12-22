@@ -21,20 +21,20 @@ type pulse = {
   phase_rad : float;
 }
 
-val pulse_matrix : Ashn.single_qubit_gate -> float -> Compilation.matrix
+val pulse_matrix : Ashn.single_qubit_gate -> float -> Linalg.matrix
 (** Matrix of one physical AshN single-qubit pulse in the convention above.
 
     The pulse angle is [pi/2] for [Ashn.PiHalf] and [pi] for [Ashn.Pi]. *)
 
-val pmw4_phases : Compilation.matrix -> float array
+val pmw4_phases : Linalg.matrix -> float array
 (** Return the four phases of PMW-4 [PiHalf] pulses whose chronological
     product equals the given 2x2 unitary up to global phase.  The four phases
-    are wrapped into [(-pi, pi]].  Raises [Compilation.Invalid_unitary] when
+    are wrapped into [(-pi, pi]].  Raises [Linalg.Invalid_unitary] when
     the matrix is not a finite unitary or the decomposition cannot be
     validated. *)
 
 val synthesize_single_qubit :
-  Compilation.single_qubit -> pulse list
+  Linalg.single_qubit -> pulse list
 (** Decompose an abstract single-qubit gate to four [Ashn.PiHalf] pulses. *)
 
 val synthesize_program : Compilation.program -> Compilation.pass_result

@@ -3,7 +3,7 @@
    (q0 left tensor q1 right) and one IR Evolve operation over a shared time
    grid.  No IR schema or engine change is needed. *)
 
-open Compilation
+open Linalg
 open Ir_emit
 
 let evolution_label = "ashn_evolution"
@@ -163,7 +163,7 @@ type lowered_event =
       end_ns : float;
       side : int;
       phase_rad : float;
-      waveform : Waveform.envelope;
+      waveform : Waveform.Envelope.t;
     }
   | Exchange of {
       start_ns : float;
@@ -196,7 +196,7 @@ let lowered_events table (pair : Ashn_calibration.pair) (schedule : Ashn_schedul
             | Ashn.Pi -> calibration_qubit.pi
           in
           let waveform =
-            Calibration_common.envelope_to_waveform ~anharmonicity_ghz:0.0 envelope
+            Calibration_common.Envelope.to_waveform ~anharmonicity_ghz:0.0 envelope
           in
           let phase_rad = Option.value event.drive_phase_rad ~default:0.0 in
           Some
@@ -244,7 +244,7 @@ let sample_drive_vectors ~(frame : Ashn_calibration.frame) ~carrier_angular
           | Single { start_ns; end_ns; side; phase_rad; waveform } ->
               if active t ~start_ns ~end_ns then begin
                 let local = t -. start_ns in
-                let sampled = Waveform.samples waveform [| local |] in
+                let sampled = Waveform.Envelope.samples waveform [| local |] in
                 let sample : Ir.scalar = sampled.(0) in
                 let cyclic = sample.re in
                 let angular = two_pi *. cyclic in

@@ -41,10 +41,17 @@ let validate_single_qubit (program : Qcis.program) =
       match instruction with
       | Qcis.Cz { line; coupler } ->
           input_error
-            "QCIS line %d: CZ on coupler %S is not supported until multi-qubit \
-             QCIS compilation"
+            "QCIS line %d: CZ on coupler %S requires a multi-mode coupled \
+             circuit"
             line coupler
-      | Qcis.Gate { line; gate = _; qubit } ->
+      | Qcis.Cnot { line; control; target } ->
+          input_error
+            "QCIS line %d: CNOT on qubits %S and %S requires a multi-mode \
+             coupled circuit"
+            line control target
+      | Qcis.Gate { line; gate = _; qubit }
+      | Qcis.Rotation { line; qubit; rotation = _ }
+      | Qcis.Virtual_z { line; qubit; phase = _ } ->
           if not (Hashtbl.mem seen qubit) then begin
             Hashtbl.add seen qubit ();
             match !first_qubit with
@@ -96,7 +103,7 @@ type segment =
   | Gate_segment of {
       start_ns : float;
       duration_ns : float;
-      gate : Qcis.gate;
+      gate : Qcis.Gate.t;
       phase_rad : float;
     }
   | Idle_segment of { start_ns : float; duration_ns : float }
@@ -250,7 +257,7 @@ let timeline ~frame ~qubit ~sample_dt segments =
    - An empty/silent program emits no ops; a zero-duration measured program
      emits an explicit identity state for the measurement projectors. *)
 let compile_single_mode ?frame ?sample_dt ?virtual_z_ops
-    (model : Hamiltonian.t) (calibration : Calibration.table)
+    (model : Hamiltonian.t) (calibration : Calibration.Table.t)
     (program : Qcis.program) =
   validate_sample_dt sample_dt;
   if List.length model.nlevel <> 1 then
@@ -262,7 +269,7 @@ let compile_single_mode ?frame ?sample_dt ?virtual_z_ops
   match used_qubit_name with
   | None -> { Ir.ops = [] }
   | Some qubit_name ->
-      let qubit = Calibration.qubit calibration qubit_name in
+      let qubit = Calibration.Table.qubit calibration qubit_name in
       if qubit.mode <> 0 then
         input_error
           "calibration qubit %S uses mode %d but the single-mode circuit has \
@@ -286,7 +293,7 @@ let compile_single_mode ?frame ?sample_dt ?virtual_z_ops
       let measured_qubits =
         List.map
           (fun measured_qubit ->
-            (Calibration.qubit calibration measured_qubit).name)
+            (Calibration.Table.qubit calibration measured_qubit).name)
           measurements
       in
       let zero_duration = schedule.total_duration_ns <= 0.0 in
@@ -431,14 +438,90 @@ let compile_single_mode ?frame ?sample_dt ?virtual_z_ops
       end
 
 
-(* Public dispatcher: one mode uses the single-qubit lowering, more modes use
-   [Qcis_multi.compile]. *)
+(* Calibrated residual local Z rotations: after each CZ using coupler [G],
+   insert one virtual-Z op per nonzero phase on the coupler's qubit pair,
+   ordered like [coupler.qubits]. Unknown couplers are skipped here so the
+   scheduler keeps reporting the existing calibration error. *)
+let residual_virtual_z_ops (calibration : Calibration.Table.t)
+    (program : Qcis.program) =
+  List.concat
+    (List.mapi
+       (fun index (instruction : Qcis.instruction) ->
+         match instruction with
+         | Qcis.Cz { coupler; _ } -> (
+             match Calibration.Table.find_coupler calibration coupler with
+             | None -> []
+             | Some
+                 {
+                   qubits = left, right;
+                   qubit_phases_rad = p_left, p_right;
+                   _;
+                 } ->
+                 let op qubit radians =
+                   if radians = 0.0 then []
+                   else
+                     [
+                       {
+                         Pulse_schedule.at_instruction_index = index + 1;
+                         qubit;
+                         radians;
+                       };
+                     ]
+                 in
+                 op left p_left @ op right p_right)
+         | _ -> [])
+       program.instructions)
+
+let merge_residual_virtual_z_ops ?virtual_z_ops calibration program =
+  let residual = residual_virtual_z_ops calibration program in
+  match (virtual_z_ops, residual) with
+  | None, [] -> None
+  | Some ops, [] -> Some ops
+  | None, residual -> Some residual
+  | Some ops, residual ->
+      Some
+        (List.stable_sort
+           (fun (left : Pulse_schedule.virtual_z_op)
+                (right : Pulse_schedule.virtual_z_op) ->
+             compare left.at_instruction_index right.at_instruction_index)
+           (ops @ residual))
+
+(* Public dispatcher: a single-mode program without CZ uses the single-qubit
+   lowering; multi-mode or CZ programs use [Qcis_multi.compile]. Calibrated
+   coupler residual Z phases are merged with caller/Qcis_synth virtual-Z ops. *)
+let remap_virtual_z_ops (boundary_map : int array) ops =
+  let count_original = Array.length boundary_map - 1 in
+  let map_index index =
+    if index <= count_original then boundary_map.(index)
+    else boundary_map.(count_original) + (index - count_original)
+  in
+  List.map
+    (fun (op : Pulse_schedule.virtual_z_op) ->
+      { op with at_instruction_index = map_index op.at_instruction_index })
+    ops
+
 let compile ?frame ?sample_dt ?virtual_z_ops (model : Hamiltonian.t)
-    (calibration : Calibration.table) (program : Qcis.program) =
+    (calibration : Calibration.Table.t) (program : Qcis.program) =
   validate_sample_dt sample_dt;
+  let program, boundary_map = Qcis_synth.expand_program calibration program in
+  let virtual_z_ops =
+    Option.map (remap_virtual_z_ops boundary_map) virtual_z_ops
+  in
+  let has_cz =
+    List.exists
+      (function Qcis.Cz _ -> true | _ -> false)
+      program.instructions
+  in
+  let virtual_z_ops =
+    merge_residual_virtual_z_ops ?virtual_z_ops calibration program
+  in
   match List.length model.nlevel with
-  | 1 -> compile_single_mode ?frame ?sample_dt ?virtual_z_ops model calibration program
-  | _ -> Qcis_multi.compile ?frame ?sample_dt ?virtual_z_ops model calibration program
+  | 1 when not has_cz ->
+      compile_single_mode ?frame ?sample_dt ?virtual_z_ops model calibration
+        program
+  | _ ->
+      Qcis_multi.compile ?frame ?sample_dt ?virtual_z_ops model calibration
+        program
 
 (* Unique qubit names referenced by a QCIS program, in first-use order. *)
 let program_qubit_names (program : Qcis.program) =
@@ -453,15 +536,21 @@ let program_qubit_names (program : Qcis.program) =
   List.iter
     (fun (instruction : Qcis.instruction) ->
       match instruction with
-      | Qcis.Gate { qubit; _ } | Qcis.Idle { qubit; _ } -> add qubit
+      | Qcis.Gate { qubit; _ }
+      | Qcis.Rotation { qubit; _ }
+      | Qcis.Virtual_z { qubit; _ }
+      | Qcis.Idle { qubit; _ } -> add qubit
       | Qcis.Measure { qubits; _ } -> List.iter add qubits
+      | Qcis.Cnot { control; target; _ } ->
+          add control;
+          add target
       | Qcis.Cz _ | Qcis.Barrier _ -> ())
     program.instructions;
   List.rev !names
 
 let program_has_coupler (program : Qcis.program) =
   List.exists
-    (function Qcis.Cz _ -> true | _ -> false)
+    (function Qcis.Cz _ | Qcis.Cnot _ -> true | _ -> false)
     program.instructions
 
 (* Compile without a circuit JSON.  A program with CZ or multiple qubits
@@ -469,7 +558,7 @@ let program_has_coupler (program : Qcis.program) =
    static coupling, so CZ is rejected there); a single qubit uses the
    calibration-derived three-level transmon. *)
 let compile_from_calibration ?frame ?sample_dt ?virtual_z_ops
-    (calibration : Calibration.table) (program : Qcis.program) =
+    (calibration : Calibration.Table.t) (program : Qcis.program) =
   let qubits = program_qubit_names program in
   let needs_multi =
     program_has_coupler program
@@ -485,7 +574,7 @@ let compile_from_calibration ?frame ?sample_dt ?virtual_z_ops
     match validate_single_qubit program with
     | None -> { Ir.ops = [] }
     | Some qubit_name ->
-        let qubit = Calibration.qubit calibration qubit_name in
+        let qubit = Calibration.Table.qubit calibration qubit_name in
         let model = synthesize_model qubit in
         compile ?frame ?sample_dt ?virtual_z_ops model calibration program
 

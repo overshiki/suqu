@@ -1,0 +1,522 @@
+{
+  "aliases": [
+    {
+      "angle": 3.141592653589793,
+      "azimuth": 0.0,
+      "envelope": "pi",
+      "legacy": "X",
+      "legacy_phase": 0.0,
+      "opcode": "XY",
+      "xy_phase": 0.0
+    },
+    {
+      "angle": 3.141592653589793,
+      "azimuth": 1.5707963267948966,
+      "envelope": "pi",
+      "legacy": "Y",
+      "legacy_phase": 1.5707963267948966,
+      "opcode": "XY",
+      "xy_phase": 1.5707963267948966
+    },
+    {
+      "angle": 1.5707963267948966,
+      "azimuth": 0.0,
+      "envelope": "pi_half",
+      "legacy": "X2P",
+      "legacy_phase": 0.0,
+      "opcode": "XY2P",
+      "xy_phase": 0.0
+    },
+    {
+      "angle": 1.5707963267948966,
+      "azimuth": 1.5707963267948966,
+      "envelope": "pi_half",
+      "legacy": "Y2P",
+      "legacy_phase": 1.5707963267948966,
+      "opcode": "XY2P",
+      "xy_phase": 1.5707963267948966
+    },
+    {
+      "angle": 1.5707963267948966,
+      "azimuth": 0.0,
+      "envelope": "pi_half",
+      "legacy": "X2M",
+      "legacy_phase": 3.141592653589793,
+      "opcode": "XY2M",
+      "xy_phase": -3.141592653589793
+    },
+    {
+      "angle": 1.5707963267948966,
+      "azimuth": 1.5707963267948966,
+      "envelope": "pi_half",
+      "legacy": "Y2M",
+      "legacy_phase": -1.5707963267948966,
+      "opcode": "XY2M",
+      "xy_phase": -1.5707963267948966
+    }
+  ],
+  "calibration": {
+    "couplers": {
+      "G0102": {
+        "flux": {
+          "drag_coeff": 0.0,
+          "duration_ns": 20.0,
+          "peak_amp": 0.05,
+          "shape": "cosine",
+          "sigma": 5.0
+        },
+        "qubits": [
+          "Q01",
+          "Q02"
+        ],
+        "target_mode": 0
+      }
+    },
+    "frame": "rotating",
+    "qubits": {
+      "Q01": {
+        "anharmonicity_ghz": -0.20748881623945667,
+        "f01_ghz": 4.627178457166741,
+        "mode": 0,
+        "pi": {
+          "drag_coeff": 0.0,
+          "duration_ns": 20.0,
+          "peak_amp": 0.6438973531283141,
+          "shape": "cosine",
+          "sigma": 5.0
+        },
+        "pi_half": {
+          "drag_coeff": 0.0,
+          "duration_ns": 12.0,
+          "peak_amp": 0.4485384135185064,
+          "shape": "gaussian",
+          "sigma": 3.0
+        }
+      },
+      "Q02": {
+        "anharmonicity_ghz": -0.1861797696751113,
+        "f01_ghz": 4.277311156152743,
+        "mode": 1,
+        "pi": {
+          "drag_coeff": 0.0,
+          "duration_ns": 20.0,
+          "peak_amp": 0.6438973531283141,
+          "shape": "cosine",
+          "sigma": 5.0
+        },
+        "pi_half": {
+          "drag_coeff": 0.0,
+          "duration_ns": 12.0,
+          "peak_amp": 0.44818766499541235,
+          "shape": "gaussian",
+          "sigma": 3.0
+        }
+      }
+    }
+  },
+  "coupled_circuit": {
+    "capacitance": [
+      [
+        8.5e-14,
+        -2e-17
+      ],
+      [
+        -2e-17,
+        9.5e-14
+      ]
+    ],
+    "flux": [
+      [
+        0.125,
+        0.0
+      ],
+      [
+        0.0,
+        -0.08
+      ]
+    ],
+    "inductance": [
+      [
+        1e+20,
+        1e+20
+      ],
+      [
+        1e+20,
+        1e+20
+      ]
+    ],
+    "junc_ratio": [
+      [
+        1.2,
+        1.0
+      ],
+      [
+        1.0,
+        1.1
+      ]
+    ],
+    "resistance": [
+      [
+        10000.0,
+        10500.0
+      ],
+      [
+        10500.0,
+        11000.0
+      ]
+    ],
+    "structure_index": [
+      1,
+      1
+    ],
+    "trunc_ener_level": [
+      3,
+      3
+    ]
+  },
+  "gates": [
+    {
+      "angle": 3.141592653589793,
+      "azimuth": 0.37,
+      "logical_matrix": [
+        [
+          {
+            "im": 0.0,
+            "re": 6.123233995736766e-17
+          },
+          {
+            "im": -0.9323273456060345,
+            "re": -0.361615431964962
+          }
+        ],
+        [
+          {
+            "im": -0.9323273456060345,
+            "re": 0.361615431964962
+          },
+          {
+            "im": 0.0,
+            "re": 6.123233995736766e-17
+          }
+        ]
+      ],
+      "opcode": "XY",
+      "phase": 0.37,
+      "physical_matrix": [
+        [
+          {
+            "im": 0.0,
+            "re": 6.123233995736766e-17
+          },
+          {
+            "im": 0.361615431964962,
+            "re": 0.9323273456060345
+          }
+        ],
+        [
+          {
+            "im": 0.361615431964962,
+            "re": -0.9323273456060345
+          },
+          {
+            "im": 0.0,
+            "re": 6.123233995736766e-17
+          }
+        ]
+      ]
+    },
+    {
+      "angle": 3.141592653589793,
+      "azimuth": -2.1,
+      "logical_matrix": [
+        [
+          {
+            "im": 0.0,
+            "re": 6.123233995736766e-17
+          },
+          {
+            "im": 0.5048461045998576,
+            "re": 0.8632093666488737
+          }
+        ],
+        [
+          {
+            "im": 0.5048461045998576,
+            "re": -0.8632093666488737
+          },
+          {
+            "im": 0.0,
+            "re": 6.123233995736766e-17
+          }
+        ]
+      ],
+      "opcode": "XY",
+      "phase": -2.1,
+      "physical_matrix": [
+        [
+          {
+            "im": 0.0,
+            "re": 6.123233995736766e-17
+          },
+          {
+            "im": -0.8632093666488737,
+            "re": -0.5048461045998576
+          }
+        ],
+        [
+          {
+            "im": -0.8632093666488737,
+            "re": 0.5048461045998576
+          },
+          {
+            "im": 0.0,
+            "re": 6.123233995736766e-17
+          }
+        ]
+      ]
+    },
+    {
+      "angle": 1.5707963267948966,
+      "azimuth": -1.2,
+      "logical_matrix": [
+        [
+          {
+            "im": 0.0,
+            "re": 0.7071067811865476
+          },
+          {
+            "im": -0.2562256254059859,
+            "re": 0.6590511580183371
+          }
+        ],
+        [
+          {
+            "im": -0.2562256254059859,
+            "re": -0.6590511580183371
+          },
+          {
+            "im": 0.0,
+            "re": 0.7071067811865476
+          }
+        ]
+      ],
+      "opcode": "XY2P",
+      "phase": -1.2,
+      "physical_matrix": [
+        [
+          {
+            "im": 0.0,
+            "re": 0.7071067811865476
+          },
+          {
+            "im": -0.6590511580183371,
+            "re": 0.2562256254059859
+          }
+        ],
+        [
+          {
+            "im": -0.6590511580183371,
+            "re": -0.2562256254059859
+          },
+          {
+            "im": 0.0,
+            "re": 0.7071067811865476
+          }
+        ]
+      ]
+    },
+    {
+      "angle": 1.5707963267948966,
+      "azimuth": 2.4,
+      "logical_matrix": [
+        [
+          {
+            "im": 0.0,
+            "re": 0.7071067811865476
+          },
+          {
+            "im": 0.5214160966635587,
+            "re": -0.4776245954095521
+          }
+        ],
+        [
+          {
+            "im": 0.5214160966635587,
+            "re": 0.4776245954095521
+          },
+          {
+            "im": 0.0,
+            "re": 0.7071067811865476
+          }
+        ]
+      ],
+      "opcode": "XY2P",
+      "phase": 2.4,
+      "physical_matrix": [
+        [
+          {
+            "im": 0.0,
+            "re": 0.7071067811865476
+          },
+          {
+            "im": 0.4776245954095521,
+            "re": -0.5214160966635587
+          }
+        ],
+        [
+          {
+            "im": 0.4776245954095521,
+            "re": 0.5214160966635587
+          },
+          {
+            "im": 0.0,
+            "re": 0.7071067811865476
+          }
+        ]
+      ]
+    },
+    {
+      "angle": 1.5707963267948966,
+      "azimuth": 0.8,
+      "logical_matrix": [
+        [
+          {
+            "im": 0.0,
+            "re": 0.7071067811865476
+          },
+          {
+            "im": 0.4926460386775457,
+            "re": 0.5072473564005259
+          }
+        ],
+        [
+          {
+            "im": 0.4926460386775457,
+            "re": -0.5072473564005259
+          },
+          {
+            "im": 0.0,
+            "re": 0.7071067811865476
+          }
+        ]
+      ],
+      "opcode": "XY2M",
+      "phase": -2.3415926535897933,
+      "physical_matrix": [
+        [
+          {
+            "im": 0.0,
+            "re": 0.7071067811865476
+          },
+          {
+            "im": -0.5072473564005259,
+            "re": -0.4926460386775457
+          }
+        ],
+        [
+          {
+            "im": -0.5072473564005259,
+            "re": 0.4926460386775457
+          },
+          {
+            "im": 0.0,
+            "re": 0.7071067811865476
+          }
+        ]
+      ]
+    },
+    {
+      "angle": 1.5707963267948966,
+      "azimuth": -0.4,
+      "logical_matrix": [
+        [
+          {
+            "im": 0.0,
+            "re": 0.7071067811865476
+          },
+          {
+            "im": 0.651288474745862,
+            "re": -0.27536035056487085
+          }
+        ],
+        [
+          {
+            "im": 0.651288474745862,
+            "re": 0.27536035056487085
+          },
+          {
+            "im": 0.0,
+            "re": 0.7071067811865476
+          }
+        ]
+      ],
+      "opcode": "XY2M",
+      "phase": -3.541592653589793,
+      "physical_matrix": [
+        [
+          {
+            "im": 0.0,
+            "re": 0.7071067811865476
+          },
+          {
+            "im": 0.27536035056487085,
+            "re": -0.651288474745862
+          }
+        ],
+        [
+          {
+            "im": 0.27536035056487085,
+            "re": 0.651288474745862
+          },
+          {
+            "im": 0.0,
+            "re": 0.7071067811865476
+          }
+        ]
+      ]
+    }
+  ],
+  "invalid_programs": [
+    "XY Q01\n",
+    "XY Q01 0.5 0.2\n",
+    "XY Q01 nan\n",
+    "XY Q01 inf\n",
+    "XY2P Q01 -inf\n",
+    "XY2M Q01 abc\n",
+    "XY Q01 0.5 extra\n"
+  ],
+  "invalid_target_program": "XY2M Q99 0.5\n",
+  "provenance": {
+    "imports_pysuqu": false,
+    "imports_qutip": false,
+    "imports_qutip_test_stub": false,
+    "method": "independent complex 2x2 matrix arithmetic for exp(-i alpha/2 (cos az X + sin az Y)) and exp(+i alpha/2 (sin phase X + cos phase Y)); the latter is the documented physical drive-phase lowerer convention",
+    "reference_class": "independent_numpy_scipy",
+    "uses_engine_output_as_reference": false
+  },
+  "schedule_expected_duration_ns": 44.0,
+  "schedule_expected_measurement_basis": 0.5,
+  "schedule_expected_phases": [
+    0.37,
+    -1.2,
+    -0.7415926535897932
+  ],
+  "schedule_expected_virtual_phases": [
+    0.37,
+    -0.7,
+    -0.2415926535897932
+  ],
+  "schedule_program": "XY Q01 0.37\nB Q01\nXY2P Q01 -1.2\nB Q01\nXY2M Q01 2.4\nB Q01\nM Q01\n",
+  "schedule_virtual_z_ops": [
+    {
+      "at_instruction_index": 1,
+      "qubit": "Q01",
+      "radians": 0.5
+    }
+  ],
+  "schema": "suqu.p123.xy_azimuth.v1",
+  "tolerance": {
+    "absolute": 1e-12,
+    "relative": 1e-12
+  }
+}

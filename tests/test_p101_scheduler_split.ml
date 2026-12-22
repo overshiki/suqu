@@ -44,35 +44,35 @@ let test_shared_envelope_parser_and_qcis_schema _ =
     }
     |}
   in
-  let table = Calibration.of_string source in
+  let table = Calibration.Table.of_string source in
   let qubit =
-    match Calibration.find_qubit table "Q01" with
+    match Calibration.Table.find_qubit table "Q01" with
     | Some qubit -> qubit
     | None -> assert_failure "expected Q01 in calibration table"
   in
   let pi = qubit.pi in
-  assert_equal Waveform.Cosine pi.shape;
+  assert_equal Waveform.Shape.Cosine pi.shape;
   assert_equal 20.0 pi.duration_ns;
   assert_equal 0.25 pi.peak_amp;
   assert_equal None pi.sigma_ns;
   assert_equal 0.0 pi.drag_coeff;
-  let envelope : Calibration.envelope = pi in
+  let envelope : Calibration_common.Envelope.t = pi in
   assert_equal
-    (Calibration.envelope_to_waveform ~anharmonicity_ghz:qubit.anharmonicity_ghz
+    (Calibration_common.Envelope.to_waveform ~anharmonicity_ghz:qubit.anharmonicity_ghz
        envelope)
-    (Calibration_common.envelope_to_waveform
+    (Calibration_common.Envelope.to_waveform
        ~anharmonicity_ghz:qubit.anharmonicity_ghz envelope);
-  let parsed_common : Calibration.envelope =
-    Calibration_common.parse_envelope ~path:"calibration field flux" ~flux:true
+  let parsed_common : Calibration_common.Envelope.t =
+    Calibration_common.Envelope.of_json ~path:"calibration field flux" ~flux:true
       (Yojson.Safe.from_string
          {|{"shape":"triangle","duration_ns":8.0,"peak_amp":0.1}|})
   in
-  assert_equal Waveform.Triangle parsed_common.shape;
+  assert_equal Waveform.Shape.Triangle parsed_common.shape;
   assert_equal None parsed_common.sigma_ns;
   assert_equal 0.0 parsed_common.drag_coeff;
   expect_input_error ~needle:"drag_coeff" (fun () ->
       ignore
-        (Calibration_common.parse_envelope ~path:"calibration field flux"
+        (Calibration_common.Envelope.of_json ~path:"calibration field flux"
            ~flux:true
            (Yojson.Safe.from_string
               {|{"shape":"cosine","duration_ns":8.0,"peak_amp":0.1,"drag_coeff":0.2}|})))
@@ -81,12 +81,12 @@ let test_qcis_validator_rejects_foreign_calibration_fields _ =
   expect_input_error ~needle:"unknown calibration field"
     (fun () ->
       ignore
-        (Calibration.of_string
+        (Calibration.Table.of_string
            {|{"exchange_g_ghz":0.00625,"qubits":{}}|}));
   expect_input_error ~needle:"unknown calibration field"
     (fun () ->
       ignore
-        (Calibration.of_string
+        (Calibration.Table.of_string
            {|{"qubits":{"Q01":{"mode":0,"f01_ghz":5.0,"anharmonicity_ghz":-0.3,"pi":{"shape":"cosine","duration_ns":20.0,"peak_amp":0.25},"pi_half":{"shape":"cosine","duration_ns":10.0,"peak_amp":0.12},"exchange_g_ghz":0.1}}} |}))
 
 type fake_channel = Fake_ch of string

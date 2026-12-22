@@ -62,6 +62,13 @@ EXPORTERS = [
     "export_p104_kak_fixtures.py",
     "export_p105_qcis_synthesis_fixtures.py",
     "export_p110_ashn_fixtures.py",
+    "export_p118_flux_table_fixtures.py",
+    "export_p119_cz_residual_z_fixtures.py",
+    "export_p122_virtual_z_fixtures.py",
+    "export_p123_xy_azimuth_fixtures.py",
+    "export_p124_rotation_synthesis_fixtures.py",
+    "export_p125_cnot_fixtures.py",
+    "export_p126_qcis_aliases_fixtures.py",
 ]
 
 

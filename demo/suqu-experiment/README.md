@@ -59,7 +59,16 @@ same two frames for sweeps.
 
 `sx.run_qcis` drives the OCaml `suquc --qcis --calibration` path. Emit QCIS v1
 text with a string, a list of lines, or `sx.QcisProgram` (`gate`, `cz`,
-`barrier`, `idle`, `measure`, `text`); build the matching calibration JSON from
+`cnot`, `barrier`, `idle`, `measure`, `text`). `gate` accepts every implemented
+single-qubit opcode from `sx.QCIS_GATES` (fixed `X`/`Y`/`X2P`/`X2M`/`Y2P`/`Y2M`,
+azimuth-bearing `XY`/`XY2P`/`XY2M`, virtual-Z `Z`/`S`/`SD`/`T`/`TD`/`RZ`, and
+rotation macros `H`/`RX`/`RY`/`RXY`) with its required angle/azimuth arguments
+in radians; `cnot(control, target)` emits `CNOT`; and
+`measure(*qubits, opcode="MEASURE")` can emit the exact `MEASURE` alias for
+`M`. Python line validation mirrors the compiler's messages, including explicit
+rejections for deferred opcodes (`SET`/`CMT`, `SWP`/`ISWP`/`SISWP`/`FSIM`,
+`CP`, `X12`/`X23`, `AXY`/`DTN`/`PLS`/`PLSXY`, and readout `R`). Build the
+matching calibration JSON from
 demo device parameters with `sx.build_qcis_calibration(device)` (or a mapping
 `{"Q01": d0, "Q02": d1}` plus `couplers=[sx.QcisCoupler(...)]`); then compile
 and run in one call:
@@ -90,7 +99,19 @@ for multi-qubit `M`), and decodes the stored evolution into `time_points`,
 `states`, `final_state`, and `populations` when the compiled program includes
 it. For a two-qubit `CZ`, pass the coupled circuit spec as `circuit=`; the
 calibration coupler entry maps `G0102` to its qubit pair, target mode and flux
-envelope (`peak_amp` in GHz of `Ej` modulation).
+envelope (`peak_amp` in GHz of `Ej` modulation). Coupler flux envelopes may use
+the flux-only sampled shapes `sx.make_envelope("table", ..., points=[[t_ns,
+amplitude], ...])` and `sx.make_envelope("slepian", ..., time_bandwidth=...,
+terms=...)`; optional `qubit_phases_rad=(left, right)` emits calibrated
+residual local Z phases as virtual-Z after each CZ (default `(0.0, 0.0)`).
+The offline CZ calibration helper `sx.sweep_cz_calibration` /
+`demo/suqu-experiment/scripts/calibrate_qcis_cz.py` (also
+`scripts/calibrate_qcis_cz.py` at the repository root) sweeps coupler
+`peak_amp` and `duration_ns`, reports conditional phase and `|2>` leakage from
+the existing engine, and emits a coupler entry plus `qubit_phases_rad`.
+All coupler values are user inputs; the helper does not embed Zuchongzhi
+constants and makes no Zuchongzhi fidelity claim. See `docs/qcis.md` for a
+guessed/placeholder coupler entry.
 See [docs/qcis.md](../../docs/qcis.md) for the accepted subset,
 barrier-vs-idle timing, virtual-Z bookkeeping, calibration schema, CLI usage,
 and worked examples.

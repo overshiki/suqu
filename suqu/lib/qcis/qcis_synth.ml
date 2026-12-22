@@ -1,8 +1,10 @@
 (* QCIS target synthesis pass: reduces every abstract gate to exact native
    QCIS operations.
-   - Single-qubit SU(2)/U3 uses the ideal native-pulse convention
-     exp(+i*angle/2*(sin phi X + cos phi Y)) with X/X2P/X2M/Y/Y2P/Y2M pulses
-     and an explicit drive-phase parameter per pulse.
+   - Single-qubit SU(2)/U3 uses the logical native-pulse convention
+     exp(-i*angle/2*(cos phi X + sin phi Y)), so phase 0 is X and pi/2 is Y,
+     with X/X2P/X2M/Y/Y2P/Y2M pulses and an explicit logical drive-phase
+     parameter per pulse. The physical lowerer maps that logical phase to a
+     physical drive phase (see [drive_phase_of_logical_phase]).
    - Two-qubit Weil/Kak/Matrix4 uses KAK local factors plus exact Weyl
      synthesis as XX/YY/ZZ steps; each ZZ step is H - CZ - RX - CZ - H, so one
      generic SU(4) becomes a fixed pattern of six calibrated CZ coupler ops
@@ -15,8 +17,9 @@
      Z to zero at the end (before terminal measurement). *)
 
 open Compilation
+open Linalg
 
-type pulse = { gate : Qcis.gate; phase_rad : float }
+type pulse = { gate : Qcis.Gate.t; phase_rad : float }
 
 let pi = Float.pi
 
@@ -24,26 +27,31 @@ let c = complex
 let scale_complex = matrix_scale
 let normalize_u2 = su2_of_unitary
 let matrix_identity2 = matrix_identity 2
-let iunit = complex_i
 
-(* Ideal native pulse matrix exp(i angle/2 * (sin(phi) X + cos(phi) Y)).
-   This is the compilation convention, not the calibrated physical P96 pulse,
-   whose actual matrix depends on the calibration envelope. *)
-let native_pulse_matrix (gate : Qcis.gate) ~phase_rad =
+(* Logical native pulse matrix exp(-i angle/2 * (cos(phi) X + sin(phi) Y)):
+   phase 0 is X and pi/2 is Y. The physical rotating/lab lowerer applies its
+   drive quadratures with a -quadrature sign, so a physical drive phase p
+   executes exp(+i angle/2 * (sin(p) X + cos(p) Y)) in the computational
+   basis. The two matrices coincide for p = -phi - pi/2. *)
+let drive_phase_of_logical_phase phase_rad = -.phase_rad -. (pi /. 2.0)
+
+let logical_phase_of_drive_phase phase_rad = -.phase_rad -. (pi /. 2.0)
+let native_pulse_matrix (gate : Qcis.Gate.t) ~phase_rad =
   let angle =
     match gate with
-    | Qcis.X | Qcis.Y -> pi
-    | Qcis.X2P | Qcis.X2M | Qcis.Y2P | Qcis.Y2M -> pi /. 2.0
+    | Qcis.Gate.X | Qcis.Gate.Y | Qcis.Gate.XY _ -> pi
+    | Qcis.Gate.X2P | Qcis.Gate.X2M | Qcis.Gate.Y2P | Qcis.Gate.Y2M | Qcis.Gate.XY2P _ | Qcis.Gate.XY2M _ ->
+        pi /. 2.0
   in
   let phi = phase_rad in
   let axis =
-    matrix_add (scale_complex (c (sin phi) 0.0) pauli_x)
-      (scale_complex (c (cos phi) 0.0) pauli_y)
+    matrix_add (scale_complex (c (cos phi) 0.0) pauli_x)
+      (scale_complex (c (sin phi) 0.0) pauli_y)
   in
   let half = angle /. 2.0 in
   matrix_add
     (scale_complex (c (cos half) 0.0) matrix_identity2)
-    (scale_complex iunit (scale_complex (c (sin half) 0.0) axis))
+    (scale_complex (c 0.0 (-.sin half)) axis)
 
 (* Euler-style synthesis of an arbitrary 2x2 unitary into exactly three native
    pulses X2P-X-X2P with x/y axes selected by their drive phases. *)
@@ -66,10 +74,13 @@ let pulses_of_unitary (matrix : matrix) : pulse list =
   let p1 = wrap_phase (alpha -. gamma) in
   let p2 = wrap_phase (alpha +. beta) in
   let p3 = wrap_phase (alpha +. gamma) in
+  let logical phase_rad =
+    wrap_phase (logical_phase_of_drive_phase phase_rad)
+  in
   [
-    { gate = Qcis.X2P; phase_rad = p1 };
-    { gate = Qcis.X; phase_rad = p2 };
-    { gate = Qcis.X2P; phase_rad = p3 };
+    { gate = Qcis.Gate.X2P; phase_rad = logical p1 };
+    { gate = Qcis.Gate.X; phase_rad = logical p2 };
+    { gate = Qcis.Gate.X2P; phase_rad = logical p3 };
   ]
 
 let synthesize_single gate =
@@ -120,19 +131,154 @@ let synthesize_two_qubit ~left ~right gate =
     (function
       | `Cz ->
           [
-            make_physical_op ~isa:"qcis" ~name:"CZ" ~targets:[ left; right ] ();
+            Physical_op.make ~isa:"qcis" ~name:"CZ" ~targets:[ left; right ] ();
           ]
       | `Local (index, matrix) ->
           let qubit = qubit_of index in
           List.map
             (fun (pulse : pulse) ->
-              make_physical_op ~isa:"qcis"
-                ~name:(Qcis.gate_name pulse.gate)
+              Physical_op.make ~isa:"qcis"
+                ~name:(Qcis.Gate.name pulse.gate)
                 ~targets:[ qubit ]
-                ~parameters:[ ("drive_phase_rad", Float pulse.phase_rad) ]
+                ~parameters:[ ("drive_phase_rad", Physical_op.Parameter.Float pulse.phase_rad) ]
                 ())
             (pulses_of_unitary matrix))
     steps
+
+let rotation_matrix (rotation : Qcis.Rotation.t) =
+  match rotation with
+  | Qcis.Rotation.H -> hadamard
+  | Qcis.Rotation.RX angle -> exp_i_pauli pauli_x (-.angle /. 2.0)
+  | Qcis.Rotation.RY angle -> exp_i_pauli pauli_y (-.angle /. 2.0)
+  | Qcis.Rotation.RXY { azimuth_rad; angle_rad } ->
+      let axis =
+        matrix_add
+          (scale_complex (c (cos azimuth_rad) 0.0) pauli_x)
+          (scale_complex (c (sin azimuth_rad) 0.0) pauli_y)
+      in
+      exp_i_pauli axis (-.angle_rad /. 2.0)
+
+let native_pulses_of_rotation rotation =
+  pulses_of_unitary (rotation_matrix rotation)
+
+let textual_gate_of_pulse (pulse : pulse) =
+  let drive_phase = drive_phase_of_logical_phase pulse.phase_rad in
+  match pulse.gate with
+  | Qcis.Gate.X -> Qcis.Gate.XY drive_phase
+  | Qcis.Gate.X2P -> Qcis.Gate.XY2P drive_phase
+  | Qcis.Gate.Y -> Qcis.Gate.XY drive_phase
+  | Qcis.Gate.Y2P -> Qcis.Gate.XY2P drive_phase
+  | _ ->
+      invalid_arg
+        "Qcis_synth.textual_gate_of_pulse: expected a pi or pi/2 native pulse"
+
+(* Expand typed textual rotation instructions into calibrated native pulses,
+   each separated by an explicit barrier.  Returns the expanded program and
+   the original-instruction-boundary map used to remap virtual-Z indices. *)
+let expand_rotations (program : Qcis.program) =
+  let instructions = program.instructions in
+  let count_original = List.length instructions in
+  let boundary_map = Array.make (count_original + 1) 0 in
+  let count = ref 0 in
+  let output = ref [] in
+  List.iteri
+    (fun index instruction ->
+      boundary_map.(index) <- !count;
+      match instruction with
+      | Qcis.Rotation { line; qubit; rotation } ->
+          List.iter
+            (fun pulse ->
+              let gate = textual_gate_of_pulse pulse in
+              output := Qcis.Gate { line; gate; qubit } :: !output;
+              incr count;
+              output := Qcis.Barrier { line; targets = [ qubit ] } :: !output;
+              incr count)
+            (native_pulses_of_rotation rotation)
+      | _ ->
+          output := instruction :: !output;
+          incr count)
+    instructions;
+  boundary_map.(count_original) <- !count;
+  let expanded = Qcis.of_instructions (List.rev !output) in
+  (expanded, boundary_map)
+
+
+(* Resolve the unique calibrated coupler connecting a CNOT pair. *)
+let resolve_cnot_coupler (calibration : Calibration.Table.t) ~line ~control ~target =
+  let matches =
+    List.filter
+      (fun (coupler : Calibration.coupler) ->
+        let left, right = coupler.qubits in
+        (left = control && right = target)
+        || (left = target && right = control))
+      calibration.couplers
+  in
+  match matches with
+  | [ coupler ] -> coupler
+  | [] ->
+      raise
+        (Frontend.Input_error
+           (Printf.sprintf
+              "QCIS line %d: CNOT on qubits %S and %S has no calibrated coupler"
+              line control target))
+  | many ->
+      let names =
+        String.concat ", " (List.map (fun (c : Calibration.coupler) -> c.name) many)
+      in
+      raise
+        (Frontend.Input_error
+           (Printf.sprintf
+              "QCIS line %d: CNOT on qubits %S and %S matches multiple calibrated \
+               couplers (%s)"
+              line control target names))
+
+(* Lower Cnot to H(target) - CZ(coupler) - H(target), cancelling the P119
+   residual local Z phases that the CZ instruction emits.  The cancellation
+   virtual-Z instructions are placed inside the CZ block before a barrier so
+   their net phase is zero before the trailing H pulses. *)
+let expand_cnots (calibration : Calibration.Table.t) (program : Qcis.program) =
+  let instructions = program.instructions in
+  let count_original = List.length instructions in
+  let boundary_map = Array.make (count_original + 1) 0 in
+  let count = ref 0 in
+  let output = ref [] in
+  let emit instruction =
+    output := instruction :: !output;
+    incr count
+  in
+  List.iteri
+    (fun index instruction ->
+      boundary_map.(index) <- !count;
+      match instruction with
+      | Qcis.Cnot { line; control; target } ->
+          let coupler =
+            resolve_cnot_coupler calibration ~line ~control ~target
+          in
+          emit (Qcis.Rotation { line; qubit = target; rotation = Qcis.Rotation.H });
+          emit (Qcis.Cz { line; coupler = coupler.name });
+          let left, right = coupler.qubits in
+          let p_left, p_right = coupler.qubit_phases_rad in
+          if p_left <> 0.0 then
+            emit
+              (Qcis.Virtual_z
+                 { line; qubit = left; phase = Qcis.Phase_gate.RZ (-.p_left) });
+          if p_right <> 0.0 then
+            emit
+              (Qcis.Virtual_z
+                 { line; qubit = right; phase = Qcis.Phase_gate.RZ (-.p_right) });
+          emit (Qcis.Barrier { line; targets = [ control; target ] });
+          emit (Qcis.Rotation { line; qubit = target; rotation = Qcis.Rotation.H })
+      | _ -> emit instruction)
+    instructions;
+  boundary_map.(count_original) <- !count;
+  let expanded = Qcis.of_instructions (List.rev !output) in
+  (expanded, boundary_map)
+
+let expand_program (calibration : Calibration.Table.t) (program : Qcis.program) =
+  let middle, map1 = expand_cnots calibration program in
+  let final, map2 = expand_rotations middle in
+  let composite = Array.map (fun index -> map2.(index)) map1 in
+  (final, composite)
 
 let input_error_with_location location fmt =
   Printf.ksprintf
@@ -202,14 +348,14 @@ let pass =
               | [] -> []
             in
             if targets <> [] then
-              emit (make_physical_op ~isa:"qcis" ~name:"B" ~targets ())
+              emit (Physical_op.make ~isa:"qcis" ~name:"B" ~targets ())
           in
           let emit_pulse ~location ~qubit (pulse : pulse) =
             emit_with_location location
-              (make_physical_op ~isa:"qcis"
-                 ~name:(Qcis.gate_name pulse.gate)
+              (Physical_op.make ~isa:"qcis"
+                 ~name:(Qcis.Gate.name pulse.gate)
                  ~targets:[ qubit ]
-                 ~parameters:[ ("drive_phase_rad", Float pulse.phase_rad) ]
+                 ~parameters:[ ("drive_phase_rad", Physical_op.Parameter.Float pulse.phase_rad) ]
                  ())
           in
           let emit_local_gate ~location ~qubit matrix =
@@ -221,14 +367,14 @@ let pass =
           in
           let emit_cz ~location ~left ~right =
             emit_with_location location
-              (make_physical_op ~isa:"qcis" ~name:"CZ" ~targets:[ left; right ] ());
+              (Physical_op.make ~isa:"qcis" ~name:"CZ" ~targets:[ left; right ] ());
             emit_barrier [ left; right ]
           in
           List.iter
             (fun (located : Compilation.located_operation) ->
               if !measurement_seen then
                 (match located.operation with
-                | Compilation.Abstract (Compilation.Measure _) ->
+                | Compilation.Abstract (Compilation.Abstract_op.Measure _) ->
                     input_error_with_location located.location
                       "QCIS target allows at most one terminal measurement"
                 | _ ->
@@ -240,14 +386,14 @@ let pass =
               | Compilation.Abstract operation -> (
                   incr rewritten;
                   match operation with
-                  | Compilation.Single_qubit { qubit; gate } ->
+                  | Compilation.Abstract_op.Single_qubit { qubit; gate } ->
                       require_qcis_qubit ~location:located.location qubit;
                       List.iter
                         (fun pulse ->
                           emit_pulse ~location:located.location ~qubit pulse;
                           emit_barrier [ qubit ])
                         (synthesize_single gate)
-                  | Compilation.Two_qubit { qubits = (left, right); gate } ->
+                  | Compilation.Abstract_op.Two_qubit { qubits = (left, right); gate } ->
                       require_qcis_qubit ~location:located.location left;
                       require_qcis_qubit ~location:located.location right;
                       let steps =
@@ -269,7 +415,7 @@ let pass =
                               emit_local_gate ~location:located.location ~qubit
                                 matrix)
                         steps
-                  | Compilation.Barrier { qubits } ->
+                  | Compilation.Abstract_op.Barrier { qubits } ->
                       if qubits = [] then
                         input_error_with_location located.location
                           "QCIS target cannot realize an empty barrier";
@@ -277,20 +423,20 @@ let pass =
                         (require_qcis_qubit ~location:located.location)
                         qubits;
                       emit_with_location located.location
-                        (make_physical_op ~isa:"qcis" ~name:"B"
+                        (Physical_op.make ~isa:"qcis" ~name:"B"
                            ~targets:qubits ())
-                  | Compilation.Idle { qubit; duration_ns } ->
+                  | Compilation.Abstract_op.Idle { qubit; duration_ns } ->
                       require_qcis_qubit ~location:located.location qubit;
                       if not (Float.is_finite duration_ns && duration_ns > 0.0) then
                         input_error_with_location located.location
                           "QCIS idle duration must be positive and finite";
                       emit_with_location located.location
-                        (make_physical_op ~isa:"qcis" ~name:"I"
+                        (Physical_op.make ~isa:"qcis" ~name:"I"
                            ~targets:[ qubit ]
-                           ~parameters:[ ("duration_ns", Float duration_ns) ]
+                           ~parameters:[ ("duration_ns", Physical_op.Parameter.Float duration_ns) ]
                            ());
                       emit_barrier [ qubit ]
-                  | Compilation.Measure { qubits } ->
+                  | Compilation.Abstract_op.Measure { qubits } ->
                       if qubits = [] then
                         input_error_with_location located.location
                           "QCIS measurement requires at least one qubit";
@@ -307,7 +453,7 @@ let pass =
                           Hashtbl.add seen qubit ())
                         qubits;
                       emit_with_location located.location
-                        (make_physical_op ~isa:"qcis" ~name:"M"
+                        (Physical_op.make ~isa:"qcis" ~name:"M"
                            ~targets:qubits ());
                       measurement_seen := true))
             operations;
@@ -356,7 +502,7 @@ let of_compilation_program ?find_coupler (program : Compilation.program) =
                                 line left right)))
               in
               let physical' =
-                make_physical_op ~isa:"qcis" ~name:"CZ" ~targets:[ coupler ] ()
+                Physical_op.make ~isa:"qcis" ~name:"CZ" ~targets:[ coupler ] ()
               in
               Compilation.located_physical ?location:located.location physical'
             end
@@ -382,14 +528,18 @@ let of_compilation_program ?find_coupler (program : Compilation.program) =
           let name = physical.name in
           let targets = physical.targets in
           let parameters = physical.parameters in
-          (match Qcis.gate_of_string name with
-          | Some _gate -> (
+          (match Qcis.Gate.of_string name with
+          | Some gate -> (
               match targets with
               | [ qubit ] ->
                   touch qubit;
                   let current = Hashtbl.find accumulated qubit in
                   (match List.assoc_opt "drive_phase_rad" parameters with
-                  | Some (Compilation.Float target_phase) ->
+                  | Some (Compilation.Physical_op.Parameter.Float logical_phase) ->
+                      let target_phase =
+                        drive_phase_of_logical_phase logical_phase
+                        -. Qcis.Gate.phase_rad gate
+                      in
                       let delta = target_phase -. current in
                       if Float.abs delta > 1e-14 then
                         virtual_z_ops :=

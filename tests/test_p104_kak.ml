@@ -1,6 +1,6 @@
 open OUnit2
 open Suqu
-open Compilation
+open Linalg
 
 let fixture () =
   match Sys.getenv_opt "SUQU_P104_KAK_FIXTURE" with
@@ -21,7 +21,7 @@ let complex_of_json = function
         | Some (`Int x) -> float_of_int x
         | _ -> assert_failure "complex matrix entry is missing im"
       in
-      Compilation.complex re im
+      Linalg.complex re im
   | _ -> assert_failure "expected complex object"
 
 let matrix_of_json = function
@@ -47,15 +47,15 @@ let assert_weyl_equal ~tolerance ~name (a, b, c) (wa, wb, wc) =
     (approx ~tolerance a wa && approx ~tolerance b wb
    && approx ~tolerance c wc)
 
-let assert_in_chamber name (kak : Compilation.kak) =
-  let w = Compilation.make_weyl kak.weyl.a kak.weyl.b kak.weyl.c in
+let assert_in_chamber name (kak : Linalg.kak) =
+  let w = Linalg.make_weyl kak.weyl.a kak.weyl.b kak.weyl.c in
   assert_bool (name ^ ": decomposition outside Weyl chamber")
     (Kak.in_weyl_chamber ~tolerance:1e-7 w)
 
-let assert_reconstructs ~name ~matrix (kak : Compilation.kak) =
+let assert_reconstructs ~name ~matrix (kak : Linalg.kak) =
   let reconstructed = Kak.reconstruct kak in
   assert_bool (name ^ ": reconstruction differs from input up to global phase")
-    (Compilation.matrix_equal_up_to_global_phase ~tolerance:1e-7 matrix
+    (Linalg.matrix_equal_up_to_global_phase ~tolerance:1e-7 matrix
        reconstructed)
 
 let field name fields =
@@ -94,7 +94,7 @@ let test_named_gates _ =
           let named_matrix = Kak.named_gate_matrix name in
           assert_bool (name ^ ": named matrix lookup")
             (match named_matrix with
-            | Some m -> Compilation.matrix_equal ~tolerance:1e-12 m matrix
+            | Some m -> Linalg.matrix_equal ~tolerance:1e-12 m matrix
             | None -> false);
           let named_weyl = Kak.named_weyl name in
           assert_bool (name ^ ": named weyl lookup")
@@ -106,8 +106,8 @@ let test_named_gates _ =
             | None -> false);
           assert_bool (name ^ ": named two-qubit reconstruction")
             (match Kak.named_two_qubit name with
-            | Some (Compilation.Kak k) ->
-                Compilation.matrix_equal_up_to_global_phase ~tolerance:1e-7
+            | Some (Linalg.Kak k) ->
+                Linalg.matrix_equal_up_to_global_phase ~tolerance:1e-7
                   matrix (Kak.reconstruct k)
             | _ -> false)
       | _ -> assert_failure "named_gates entry must be an object")
@@ -131,7 +131,7 @@ let test_chamber_and_faces _ =
           assert_reconstructs ~name ~matrix kak;
           assert_weyl_equal ~tolerance:1e-6 ~name
             (kak.weyl.a, kak.weyl.b, kak.weyl.c) expected;
-          let canonical = Kak.canonical_weyl (Compilation.make_weyl
+          let canonical = Kak.canonical_weyl (Linalg.make_weyl
             (let a, _, _ = weyl_of_json (field "requested_weyl" fields) in a)
             (let _, b, _ = weyl_of_json (field "requested_weyl" fields) in b)
             (let _, _, c = weyl_of_json (field "requested_weyl" fields) in c)) in
@@ -159,7 +159,7 @@ let test_random_su4 _ =
           assert_weyl_equal ~tolerance:1e-5 ~name
             (kak.weyl.a, kak.weyl.b, kak.weyl.c) expected;
           let via_two_qubit = Kak.canonicalize ~tolerance:1e-8
-              (Compilation.Matrix4 matrix) in
+              (Linalg.Matrix4 matrix) in
           assert_reconstructs ~name:(name ^ " canonicalize") ~matrix
             via_two_qubit;
           assert_weyl_equal ~tolerance:1e-5 ~name:(name ^ " canonicalize")
@@ -203,14 +203,14 @@ let test_named_gate_aliases _ =
 
 let test_rejects_nonunitary _ =
   let bad =
-    Compilation.matrix_identity 4 |> fun m ->
+    Linalg.matrix_identity 4 |> fun m ->
     (Array.of_list (Array.to_list m))
   in
-  bad.(0).(0) <- Compilation.complex (2.0) 0.0;
+  bad.(0).(0) <- Linalg.complex (2.0) 0.0;
   (match Kak.decompose ~tolerance:1e-10 bad with
   | _ -> assert_failure "expected non-unitary rejection"
-  | exception Compilation.Invalid_unitary _ -> ()) ;
-  (match Kak.canonical_weyl ~tolerance:1e-8 (Compilation.make_weyl 0.3 0.2 0.1) with
+  | exception Linalg.Invalid_unitary _ -> ()) ;
+  (match Kak.canonical_weyl ~tolerance:1e-8 (Linalg.make_weyl 0.3 0.2 0.1) with
   | w -> assert_bool "canonical_weyl result in chamber"
            (Kak.in_weyl_chamber w)
   | exception _ -> assert_failure "canonical_weyl raised unexpectedly")

@@ -15,6 +15,7 @@
     single-qubit factors are absorbed into explicit [Abstract.SU2] gates. *)
 
 open Compilation
+open Linalg
 
 (** Ideal physical B matrix used by synthesis:
     [exp(i (pi/4 XX + pi/8 YY))]. *)

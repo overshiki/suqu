@@ -203,8 +203,8 @@ expect_error 2 '--frame requires --qcis' "$fixture_dir/valid.json" --frame lab
 expect_error 2 '--spectrum/--coupling are not supported with --qcis' "$fixture_dir/qcis-circuit.json" --qcis "$fixture_dir/program.qcis" --calibration "$fixture_dir/qcis-calibration.json" --spectrum
 expect_error 2 'compile modes are mutually exclusive' "$fixture_dir/qcis-circuit.json" --qcis "$fixture_dir/program.qcis" --calibration "$fixture_dir/qcis-calibration.json" --hamiltonian
 printf 'CZ G0102\n' > "$fixture_dir/cz.qcis"
-expect_error 1 'CZ' "$fixture_dir/qcis-circuit.json" --qcis "$fixture_dir/cz.qcis" --calibration "$fixture_dir/qcis-calibration.json"
-printf 'RZ Q01 0.5\n' > "$fixture_dir/bad-op.qcis"
+expect_error 1 'coupler' "$fixture_dir/qcis-circuit.json" --qcis "$fixture_dir/cz.qcis" --calibration "$fixture_dir/qcis-calibration.json"
+printf 'X90 Q01\n' > "$fixture_dir/bad-op.qcis"
 expect_error 1 'line 1' "$fixture_dir/qcis-circuit.json" --qcis "$fixture_dir/bad-op.qcis" --calibration "$fixture_dir/qcis-calibration.json"
 printf '{"qubits":{},"extra":1}\n' > "$fixture_dir/bad-cal.json"
 expect_error 1 'unknown' "$fixture_dir/qcis-circuit.json" --qcis "$fixture_dir/program.qcis" --calibration "$fixture_dir/bad-cal.json"

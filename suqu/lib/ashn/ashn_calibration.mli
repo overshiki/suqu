@@ -33,7 +33,7 @@
       }
     }
 
-    Envelopes reuse the shared [Calibration_common.envelope] schema
+    Envelopes reuse the shared [Calibration_common.Envelope.t] schema
     (shape, duration_ns, peak_amp, sigma), but DRAG is rejected for AshN
     single-qubit pulses: the effective model is a two-level computational
     subspace and has no anharmonicity/leakage channel.  Amplitude
@@ -56,8 +56,8 @@ type qubit = {
   name : string;
   mode : int;
   frequency_ghz : float;
-  pi_half : Calibration_common.envelope;
-  pi : Calibration_common.envelope;
+  pi_half : Calibration_common.Envelope.t;
+  pi : Calibration_common.Envelope.t;
 }
 
 type pulse_controls = {

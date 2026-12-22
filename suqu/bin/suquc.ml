@@ -484,12 +484,12 @@ let compile_qcis opts spec_option =
       | Some spec ->
           let model = Hamiltonian.of_circuit_spec spec in
           let table =
-            Calibration.of_file ~num_modes:(List.length spec.Ast.structure_index)
+            Calibration.Table.of_file ~num_modes:(List.length spec.Ast.structure_index)
               calibration_path
           in
           (table, Some model)
       | None ->
-          let table = Calibration.of_file calibration_path in
+          let table = Calibration.Table.of_file calibration_path in
           (table, None)
     in
     let find_coupler table left right =
@@ -499,7 +499,7 @@ let compile_qcis opts spec_option =
           if (a = left && b = right) || (a = right && b = left) then
             Some coupler.name
           else None)
-        table.Calibration.couplers
+        table.Calibration.Table.couplers
     in
     let program, virtual_z_ops =
       Qcis_synth.of_compilation_program ~find_coupler:(find_coupler table) compiled
@@ -588,7 +588,7 @@ let () =
          (Compilation.incomplete_message incomplete);
        exit 1
    | Compilation.Invalid_name message
-   | Compilation.Invalid_unitary message
+   | Linalg.Invalid_unitary message
    | Compilation.Invalid_operation message ->
        Printf.eprintf "suquc: input error: %s\n%!" message;
        exit 1

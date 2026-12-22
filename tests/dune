@@ -222,8 +222,106 @@
   (setenv SUQU_P110_ASHN_FIXTURE fixtures/p110_ashn_lowering.json
     (run %{test} -runner sequential -no-cache-filename))))
 
+(test
+ (name test_p118_flux_table)
+ (libraries suqu ounit2 yojson)
+ (deps fixtures/p118_flux_table.json)
+ (action
+  (setenv SUQU_P118_FLUX_TABLE_FIXTURE fixtures/p118_flux_table.json
+    (run %{test} -runner sequential -no-cache-filename))))
+
+(test
+ (name test_p119_cz_residual_z)
+ (libraries suqu ounit2 yojson)
+ (deps fixtures/p119_cz_residual_z.json)
+ (action
+  (setenv SUQU_P119_CZ_RESIDUAL_Z_FIXTURE fixtures/p119_cz_residual_z.json
+    (run %{test} -runner sequential -no-cache-filename))))
+
 (rule
  (alias fixtures)
  (deps ../scripts/export_p110_ashn_fixtures.py fixtures/p110_ashn_lowering.json)
  (action
   (run python3 ../scripts/export_p110_ashn_fixtures.py --check --output fixtures/p110_ashn_lowering.json)))
+
+(rule
+ (alias fixtures)
+ (deps ../scripts/export_p118_flux_table_fixtures.py fixtures/p118_flux_table.json)
+ (action
+  (run python3 ../scripts/export_p118_flux_table_fixtures.py --check --output fixtures/p118_flux_table.json)))
+
+(rule
+ (alias fixtures)
+ (deps ../scripts/export_p119_cz_residual_z_fixtures.py ../scripts/export_p118_flux_table_fixtures.py fixtures/p119_cz_residual_z.json)
+ (action
+  (run python3 ../scripts/export_p119_cz_residual_z_fixtures.py --check --output fixtures/p119_cz_residual_z.json)))
+
+(test
+ (name test_p122_virtual_z)
+ (libraries suqu ounit2 yojson)
+ (deps fixtures/p122_virtual_z.json)
+ (action
+  (setenv SUQU_P122_VIRTUAL_Z_FIXTURE fixtures/p122_virtual_z.json
+    (run %{test} -runner sequential -no-cache-filename))))
+
+(rule
+ (alias fixtures)
+ (deps ../scripts/export_p122_virtual_z_fixtures.py ../scripts/export_p118_flux_table_fixtures.py ../scripts/export_p119_cz_residual_z_fixtures.py fixtures/p122_virtual_z.json)
+ (action
+  (run python3 ../scripts/export_p122_virtual_z_fixtures.py --check --output fixtures/p122_virtual_z.json)))
+
+(test
+ (name test_p123_xy_azimuth)
+ (libraries suqu ounit2 yojson)
+ (deps fixtures/p123_xy_azimuth.json)
+ (action
+  (setenv SUQU_P123_XY_AZIMUTH_FIXTURE fixtures/p123_xy_azimuth.json
+    (run %{test} -runner sequential -no-cache-filename))))
+
+(rule
+ (alias fixtures)
+ (deps ../scripts/export_p123_xy_azimuth_fixtures.py ../scripts/export_p118_flux_table_fixtures.py fixtures/p123_xy_azimuth.json)
+ (action
+  (run python3 ../scripts/export_p123_xy_azimuth_fixtures.py --check --output fixtures/p123_xy_azimuth.json)))
+
+(test
+ (name test_p124_rotation_synthesis)
+ (libraries suqu ounit2 yojson)
+ (deps fixtures/p124_rotation_synthesis.json)
+ (action
+  (setenv SUQU_P124_ROTATION_FIXTURE fixtures/p124_rotation_synthesis.json
+    (run %{test} -runner sequential -no-cache-filename))))
+
+(rule
+ (alias fixtures)
+ (deps ../scripts/export_p124_rotation_synthesis_fixtures.py ../scripts/export_p118_flux_table_fixtures.py fixtures/p124_rotation_synthesis.json)
+ (action
+  (run python3 ../scripts/export_p124_rotation_synthesis_fixtures.py --check --output fixtures/p124_rotation_synthesis.json)))
+
+(test
+ (name test_p125_cnot)
+ (libraries suqu ounit2 yojson)
+ (deps fixtures/p125_cnot.json)
+ (action
+  (setenv SUQU_P125_CNOT_FIXTURE fixtures/p125_cnot.json
+    (run %{test} -runner sequential -no-cache-filename))))
+
+(rule
+ (alias fixtures)
+ (deps ../scripts/export_p125_cnot_fixtures.py ../scripts/export_p118_flux_table_fixtures.py ../scripts/export_p119_cz_residual_z_fixtures.py fixtures/p125_cnot.json)
+ (action
+  (run python3 ../scripts/export_p125_cnot_fixtures.py --check --output fixtures/p125_cnot.json)))
+
+(test
+ (name test_p126_qcis_aliases)
+ (libraries suqu ounit2 yojson)
+ (deps fixtures/p126_qcis_aliases.json)
+ (action
+  (setenv SUQU_P126_QCIS_ALIAS_FIXTURE fixtures/p126_qcis_aliases.json
+    (run %{test} -runner sequential -no-cache-filename))))
+
+(rule
+ (alias fixtures)
+ (deps ../scripts/export_p126_qcis_aliases_fixtures.py ../scripts/export_p118_flux_table_fixtures.py ../scripts/export_p125_cnot_fixtures.py fixtures/p126_qcis_aliases.json)
+ (action
+  (run python3 ../scripts/export_p126_qcis_aliases_fixtures.py --check --output fixtures/p126_qcis_aliases.json)))

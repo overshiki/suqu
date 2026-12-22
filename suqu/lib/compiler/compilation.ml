@@ -124,16 +124,9 @@ let format_location = function
   | None -> ""
   | Some location -> " at " ^ location_to_string location
 
-(* Exact complex-matrix, SU(2) and Weyl/KAK math is shared with the target
-   libraries through [Linalg] and re-exported here. *)
-include Linalg
-
-type abstract_op =
-  | Single_qubit of { qubit : string; gate : single_qubit }
-  | Two_qubit of { qubits : string * string; gate : two_qubit }
-  | Measure of { qubits : string list }
-  | Barrier of { qubits : string list }
-  | Idle of { qubit : string; duration_ns : float }
+(* Exact complex-matrix, SU(2) and Weyl/KAK math lives in [Linalg]; callers
+   refer to it directly rather than through a re-export. *)
+open Linalg
 
 let require_qubit_name name =
   if String.trim name = "" then invalid_operation "qubit name must not be empty"
@@ -164,105 +157,135 @@ let validate_two_qubit = function
       ignore (make_weyl kak.weyl.a kak.weyl.b kak.weyl.c)
   | Matrix4 matrix -> ignore (su4_of_matrix matrix)
 
-(* Constructors for abstract operations validate target names and gate
-   values immediately, so malformed IR cannot even be built. *)
-let abstract_single_qubit qubit gate =
-  require_qubit_name qubit;
-  validate_single_qubit gate;
-  Single_qubit { qubit; gate }
+module Abstract_op = struct
+  type t =
+    | Single_qubit of { qubit : string; gate : single_qubit }
+    | Two_qubit of { qubits : string * string; gate : two_qubit }
+    | Measure of { qubits : string list }
+    | Barrier of { qubits : string list }
+    | Idle of { qubit : string; duration_ns : float }
 
-let abstract_two_qubit (left, right) gate =
-  require_qubit_name left;
-  require_qubit_name right;
-  if String.equal left right then
-    invalid_operation (Printf.sprintf "two-qubit operation targets %S twice" left);
-  validate_two_qubit gate;
-  Two_qubit { qubits = (left, right); gate }
+  let validate = function
+    | Single_qubit { qubit; gate } ->
+        require_qubit_name qubit;
+        validate_single_qubit gate
+    | Two_qubit { qubits = left, right; gate } ->
+        require_qubit_name left;
+        require_qubit_name right;
+        if String.equal left right then
+          invalid_operation
+            (Printf.sprintf "two-qubit operation targets %S twice" left);
+        validate_two_qubit gate
+    | Measure { qubits } -> require_qubit_list qubits
+    | Barrier { qubits } -> require_qubit_list ~allow_empty:true qubits
+    | Idle { qubit; duration_ns } ->
+        require_qubit_name qubit;
+        if not (Float.is_finite duration_ns && duration_ns > 0.0) then
+          invalid_operation
+            "idle duration must be a positive finite number of nanoseconds"
 
-let abstract_measure qubits =
-  require_qubit_list qubits;
-  Measure { qubits }
+  (* Constructors validate target names and gate values immediately, so
+     malformed abstract operations cannot be built. *)
+  let single_qubit qubit gate =
+    let operation = Single_qubit { qubit; gate } in
+    validate operation;
+    operation
 
-let abstract_barrier qubits =
-  require_qubit_list ~allow_empty:true qubits;
-  Barrier { qubits }
+  let two_qubit (left, right) gate =
+    let operation = Two_qubit { qubits = (left, right); gate } in
+    validate operation;
+    operation
 
-let abstract_idle qubit duration_ns =
-  require_qubit_name qubit;
-  if not (Float.is_finite duration_ns && duration_ns > 0.0) then
-    invalid_operation "idle duration must be a positive finite number of nanoseconds";
-  Idle { qubit; duration_ns }
+  let measure qubits =
+    let operation = Measure { qubits } in
+    validate operation;
+    operation
 
-let abstract_op_name = function
-  | Single_qubit { gate = U3 _; _ } -> make_qualified_name Abstract "U3"
-  | Single_qubit { gate = SU2 _; _ } -> make_qualified_name Abstract "SU2"
-  | Two_qubit { gate = Weil _; _ } -> make_qualified_name Abstract "Weil"
-  | Two_qubit { gate = Kak _; _ } -> make_qualified_name Abstract "Kak"
-  | Two_qubit { gate = Matrix4 _; _ } -> make_qualified_name Abstract "Matrix4"
-  | Measure _ -> make_qualified_name Abstract "Measure"
-  | Barrier _ -> make_qualified_name Abstract "Barrier"
-  | Idle _ -> make_qualified_name Abstract "Idle"
+  let barrier qubits =
+    let operation = Barrier { qubits } in
+    validate operation;
+    operation
 
-type parameter_value =
-  | Float of float
-  | Int of int
-  | Bool of bool
-  | String of string
-  | Float_list of float list
-  | String_list of string list
+  let idle qubit duration_ns =
+    let operation = Idle { qubit; duration_ns } in
+    validate operation;
+    operation
 
-type physical_op = {
-  isa : isa_id;
-  name : string;
-  targets : string list;
-  parameters : (string * parameter_value) list;
-}
+  let short_name = function
+    | Single_qubit { gate = U3 _; _ } -> "U3"
+    | Single_qubit { gate = SU2 _; _ } -> "SU2"
+    | Two_qubit { gate = Weil _; _ } -> "Weil"
+    | Two_qubit { gate = Kak _; _ } -> "Kak"
+    | Two_qubit { gate = Matrix4 _; _ } -> "Matrix4"
+    | Measure _ -> "Measure"
+    | Barrier _ -> "Barrier"
+    | Idle _ -> "Idle"
+end
 
-let validate_parameter_value name = function
-  | Float value ->
-      if not (Float.is_finite value) then
-        invalid_operation
-          (Printf.sprintf "physical parameter %S must be finite" name)
-  | Int _ | Bool _ | String _ -> ()
-  | Float_list values ->
-      if not (List.for_all Float.is_finite values) then
-        invalid_operation
-          (Printf.sprintf "physical parameter %S must contain finite floats" name)
-  | String_list _ -> ()
+module Physical_op = struct
+  module Parameter = struct
+    type t =
+      | Float of float
+      | Int of int
+      | Bool of bool
+      | String of string
+      | Float_list of float list
+      | String_list of string list
+  end
 
-(* Physical-op contract: non-empty ISA, valid name, at least one target
-   (no duplicates), and unique finitely-valued parameters. *)
-let validate_physical_op (op : physical_op) =
-  let isa = isa_id_of_string op.isa in
-  if not (valid_operation_name op.name) then
-    invalid_operation (Printf.sprintf "invalid physical operation name %S" op.name);
-  require_qubit_list op.targets;
-  let seen = Hashtbl.create (List.length op.parameters) in
-  List.iter
-    (fun (parameter, value) ->
-      if not (valid_operation_name parameter) then
-        invalid_operation
-          (Printf.sprintf "invalid physical parameter name %S" parameter);
-      if Hashtbl.mem seen parameter then
-        invalid_operation
-          (Printf.sprintf "duplicate physical parameter %S" parameter);
-      Hashtbl.add seen parameter ();
-      validate_parameter_value parameter value)
-    op.parameters;
-  isa
+  type t = {
+    isa : isa_id;
+    name : string;
+    targets : string list;
+    parameters : (string * Parameter.t) list;
+  }
 
-let make_physical_op ~isa ~name ~targets ?(parameters = []) () =
-  let isa = isa_id_of_string isa in
-  let op = { isa; name; targets; parameters } in
-  ignore (validate_physical_op op);
-  op
+  let validate_parameter_value name = function
+    | Parameter.Float value ->
+        if not (Float.is_finite value) then
+          invalid_operation
+            (Printf.sprintf "physical parameter %S must be finite" name)
+    | Parameter.Int _ | Parameter.Bool _ | Parameter.String _ -> ()
+    | Parameter.Float_list values ->
+        if not (List.for_all Float.is_finite values) then
+          invalid_operation
+            (Printf.sprintf
+               "physical parameter %S must contain finite floats" name)
+    | Parameter.String_list _ -> ()
 
-let physical_op_name op =
-  make_qualified_name (Isa op.isa) op.name
+  (* Physical-op contract: non-empty ISA, valid name, at least one target
+     (no duplicates), and unique finitely-valued parameters. *)
+  let validate (op : t) =
+    ignore (isa_id_of_string op.isa);
+    if not (valid_operation_name op.name) then
+      invalid_operation
+        (Printf.sprintf "invalid physical operation name %S" op.name);
+    require_qubit_list op.targets;
+    let seen = Hashtbl.create (List.length op.parameters) in
+    List.iter
+      (fun (parameter, value) ->
+        if not (valid_operation_name parameter) then
+          invalid_operation
+            (Printf.sprintf "invalid physical parameter name %S" parameter);
+        if Hashtbl.mem seen parameter then
+          invalid_operation
+            (Printf.sprintf "duplicate physical parameter %S" parameter);
+        Hashtbl.add seen parameter ();
+        validate_parameter_value parameter value)
+      op.parameters
+
+  let make ~isa ~name ~targets ?(parameters = []) () =
+    let isa = isa_id_of_string isa in
+    let operation = { isa; name; targets; parameters } in
+    validate operation;
+    operation
+
+  let name op = make_qualified_name (Isa op.isa) op.name
+end
 
 type operation =
-  | Abstract of abstract_op
-  | Physical of physical_op
+  | Abstract of Abstract_op.t
+  | Physical of Physical_op.t
 
 type located_operation = {
   location : location option;
@@ -289,24 +312,8 @@ let validate_location = function
 (* Validate a mixed operation (abstract semantics or physical parameters). *)
 let validate_operation (operation : operation) =
   match operation with
-  | Abstract (abstract : abstract_op) ->
-      (match abstract with
-      | Single_qubit { qubit; gate } ->
-          require_qubit_name qubit;
-          validate_single_qubit gate
-      | Two_qubit { qubits = left, right; gate } ->
-          require_qubit_name left;
-          require_qubit_name right;
-          if String.equal left right then
-            invalid_operation (Printf.sprintf "two-qubit operation targets %S twice" left);
-          validate_two_qubit gate
-      | Measure { qubits } -> require_qubit_list qubits
-      | Barrier { qubits } -> require_qubit_list ~allow_empty:true qubits
-      | Idle { qubit; duration_ns } ->
-          require_qubit_name qubit;
-          if not (Float.is_finite duration_ns && duration_ns > 0.0) then
-            invalid_operation "idle duration must be a positive finite number of nanoseconds")
-  | Physical (physical : physical_op) -> ignore (validate_physical_op physical)
+  | Abstract op -> Abstract_op.validate op
+  | Physical op -> Physical_op.validate op
 
 let rec make_program operations =
   let program = { operations } in
@@ -324,13 +331,13 @@ and validate_program (program : program) =
 (* Qualified operation name, e.g. Abstract.U3 or Qcis.X2P. *)
 let operation_name (operation : operation) =
   match operation with
-  | Abstract (abstract : abstract_op) -> abstract_op_name abstract
-  | Physical (physical : physical_op) -> physical_op_name physical
+  | Abstract op -> make_qualified_name Abstract (Abstract_op.short_name op)
+  | Physical op -> Physical_op.name op
 
 let operation_isa (operation : operation) =
   match operation with
   | Abstract _ -> None
-  | Physical (physical : physical_op) -> Some physical.isa
+  | Physical (physical : Physical_op.t) -> Some physical.isa
 
 type pass_result = {
   program : program;
@@ -409,7 +416,7 @@ let check_complete ~target ?(passes = []) (program : program) =
         | Abstract _ ->
             Some
               { operation = located.operation; location = located.location; reason = Remaining_abstract }
-        | Physical (physical : physical_op) ->
+        | Physical (physical : Physical_op.t) ->
             if String.equal (isa_id_of_string physical.isa) target then None
             else
               Some

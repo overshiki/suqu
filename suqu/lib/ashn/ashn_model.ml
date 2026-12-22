@@ -1,4 +1,4 @@
-open Compilation
+open Linalg
 
 (* AshN effective model (P106).  See ashn_model.mli for the pinned
    conventions: angular 2*pi*GHz units, q0 left (x) q1 right tensor order,

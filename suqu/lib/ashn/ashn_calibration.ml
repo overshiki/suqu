@@ -14,8 +14,8 @@ type qubit = {
   name : string;
   mode : int;
   frequency_ghz : float;
-  pi_half : Calibration_common.envelope;
-  pi : Calibration_common.envelope;
+  pi_half : Calibration_common.Envelope.t;
+  pi : Calibration_common.Envelope.t;
 }
 
 type pulse_controls = {
@@ -54,8 +54,8 @@ let frame_of_string = function
 let frame_to_string = function Rotating -> "rotating" | Lab -> "lab"
 
 let parse_qubit_envelope ~path json =
-  let envelope = parse_envelope ~path ~flux:false json in
-  if envelope.drag_coeff <> 0.0 then
+  let envelope = Calibration_common.Envelope.of_json ~path ~flux:false json in
+  if envelope.Calibration_common.Envelope.drag_coeff <> 0.0 then
     input_error
       "calibration field %S.drag_coeff must be 0 for an AshN pulse (the effective model is two-level and has no DRAG/leakage channel)"
       path;

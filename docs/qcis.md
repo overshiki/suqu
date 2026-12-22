@@ -29,24 +29,41 @@ or tabs.
 
 | Form | Meaning |
 | --- | --- |
-| `X Qnn` | π pulse about the X axis (`pi` envelope, phase 0) |
-| `Y Qnn` | π pulse about the Y axis (`pi` envelope, phase π/2) |
-| `X2P Qnn`, `Y2P Qnn` | +π/2 pulse (`pi_half` envelope, phase 0 or π/2) |
-| `X2M Qnn`, `Y2M Qnn` | −π/2 pulse (`pi_half` envelope, phase π or −π/2) |
+| `X Qnn` | π pulse (`pi` envelope, phase 0; alias `XY Qnn 0`) |
+| `Y Qnn` | π pulse (`pi` envelope, phase π/2; alias `XY Qnn π/2`) |
+| `X2P Qnn`, `Y2P Qnn` | +π/2 pulse (`pi_half`, phase 0 or π/2; aliases `XY2P Qnn 0` / `XY2P Qnn π/2`) |
+| `X2M Qnn`, `Y2M Qnn` | −π/2 pulse (`pi_half`, phase π or −π/2; aliases `XY2M Qnn 0` / `XY2M Qnn π/2`) |
+| `XY Qnn <azimuth>` | π pulse (`pi` envelope) with drive phase equal to finite azimuth radians |
+| `XY2P Qnn <azimuth>` | +π/2 pulse (`pi_half`) with drive phase equal to azimuth radians |
+| `XY2M Qnn <azimuth>` | −π/2 pulse (`pi_half`) with drive phase `azimuth - π` radians |
+| `H Qnn` | Hadamard synthesized into calibrated native pulses |
+| `RX Qnn <angle>` | `exp(-i angle X / 2)` (radians), synthesized into calibrated native pulses |
+| `RY Qnn <angle>` | `exp(-i angle Y / 2)` (radians), synthesized into calibrated native pulses |
+| `RXY Qnn <azimuth> <angle>` | `exp(-i angle (cos azimuth X + sin azimuth Y) / 2)`, azimuth first, synthesized into calibrated native pulses |
+| `Z Qnn`, `S Qnn`, `SD Qnn`, `T Qnn`, `TD Qnn` | zero-duration virtual-Z rotation by π, +π/2, −π/2, +π/4, −π/4 |
+| `RZ Qnn <angle>` | zero-duration virtual-Z rotation by a finite angle in radians |
 | `CZ Gnnnn` | calibrated two-qubit CZ on coupler `Gnnnn` (flux envelope from calibration) |
+| `CNOT Qcontrol Qtarget` | `H(target)`–`CZ`–`H(target)` on the unique calibrated coupler joining the qubits, with residual local Z cancelled |
 | `I Qnn <ns>` | idle on qubit `Qnn` for a positive duration in nanoseconds |
 | `B <target> ...` | barrier naming one or more targets (`Qnn`, `Gnnnn`, or `Rnn`) |
-| `M <Qnn> ...` | terminal measurement of one or more qubits |
+| `M <Qnn> ...`, `MEASURE <Qnn> ...` | terminal measurement of one or more qubits (`MEASURE` is an exact alias for `M`) |
 | `# ...` | full-line comment |
 
 Targets must be declared in the calibration table (qubit names `Qnn`,
 coupler names `Gnnnn`; `Rnn` is accepted only in barrier/readout metadata, see
-non-goals). Any other opcode (for example `RZ`, `XY`, `X90`, or a pulse
-definition) is rejected with an `Input_error` naming the line. `M` must appear
-at most once, with at least one distinct qubit, must be the only instruction
-in its block (separate preceding instructions with `B`), and must be the last
-instruction; instructions after `M` and repeated measurement targets are
-rejected.
+non-goals). `M` and its exact alias `MEASURE` parse to the same typed
+instruction, compile to identical IR with the physical operation name `M`, and
+must appear at most once, with at least one distinct qubit, must be the only
+instruction in its block (separate preceding instructions with `B`), and must
+be the last instruction; instructions after measurement and repeated
+measurement targets are rejected.
+
+The following opcodes are explicit v1 non-goals and are rejected with a
+line-qualified `Input_error` saying they are not implemented in the QCIS v1
+subset: `SET`/`CMT`, `SWP`/`ISWP`/`SISWP`/`FSIM`, `CP`, `X12`/`X23`,
+`AXY`/`DTN`/`PLS`/`PLSXY`, and readout `R`. Any other unknown opcode (for
+example `X90` or a pulse definition) is rejected with an `Input_error` naming
+the line as an unsupported QCIS instruction.
 
 ### Barriers and idles
 
@@ -72,8 +89,17 @@ The scheduler splits the program into **blocks** at every `B` line.
 
 ## Virtual-Z phase
 
-QCIS v1 has no standalone virtual-Z instruction (`RZ` and `XY` are rejected).
-Phase is determined by the gate label and is applied to the drive of that gate:
+Textual QCIS v1 accepts standalone virtual-Z instructions `Z`, `S`, `SD`, `T`,
+`TD`, and `RZ Qnn <angle>` (angle in radians). Under
+`RZ(theta) = exp(-i theta sigma_z / 2)` their fixed angles are
+`Z = pi`, `S = pi/2`, `SD = -pi/2`, `T = pi/4`, and `TD = -pi/4`; `RZ` takes a
+finite argument. They add no physical pulse, no IR operation, and no duration.
+They still occupy the qubit scheduling channel as zero-duration events, so a
+virtual-Z line cannot share a block with a gate or measurement on the same
+qubit (insert `B`). Accumulated phases apply to subsequent drive phases and to
+the terminal measurement basis record.
+
+Phase is also determined by the gate label and is applied to the drive of that gate:
 
 | Gate | Fixed drive phase |
 | --- | --- |
@@ -81,6 +107,14 @@ Phase is determined by the gate label and is applied to the drive of that gate:
 | `Y`, `Y2P` | π/2 |
 | `X2M` | π |
 | `Y2M` | −π/2 |
+| `XY Q <az>`, `XY2P Q <az>` | `<az>` |
+| `XY2M Q <az>` | `<az> − π` |
+
+The fixed `X`/`Y`/`X2P`/`X2M`/`Y2P`/`Y2M` labels are exact aliases of these
+`XY` forms at azimuth `0` or `π/2`; arbitrarily many finite azimuths (radians)
+are accepted, and a non-finite azimuth or unknown target is rejected. The
+accumulated virtual-Z phase is added to every gate drive phase, including the
+`XY` forms.
 
 In the rotating frame these phases rotate the quadrature drive about the z axis
 (the standard virtual-Z relation): `Y` is `X` with a π/2 frame rotation,
@@ -88,13 +122,56 @@ In the rotating frame these phases rotate the quadrature drive about the z axis
 `X2P` followed by `Y2P` implements the second pulse about Y relative to the
 first. In the lab frame the same phase appears as the RF carrier phase.
 
-At the OCaml library level, `Pulse_schedule.schedule ~virtual_z_ops` accepts
-additional instantaneous virtual-Z rotations keyed by instruction index,
-accumulating per qubit and adding to subsequent gate drive phases; this is an
-OCaml API facility only and is not part of the CLI or Python text surface.
-The v1 compiler applies the gate-label phases and records the resulting
-`drive_phase_rad` and `virtual_z_rad` event metadata during scheduling; the
-resulting drive samples are what enter the IR.
+For synthesis (`Qcis_synth`), a native pulse of area α and logical drive
+phase φ has the standard SU(2) matrix `exp(-i α/2 (cos φ X + sin φ Y))`
+(phase 0 is X and π/2 is Y).  The physical QCIS lowerer (`rotating_quadratures`
+and the lab carrier in `qcis_lowering`/`qcis_compile`) applies a physical
+drive phase p as `exp(+i α/2 (sin p X + cos p Y))` in the compiler
+computational basis; the two matrices agree exactly at `p = -φ - π/2`.
+`Qcis_synth.of_compilation_program` therefore converts synthesized logical
+phases to physical drive phases before emitting virtual-Z differences.  This
+keeps existing textual QCIS scheduling bit-identical while making synthesized
+`suqu-json -> qcis` pulses implement the requested logical rotations.
+
+Textual `H`, `RX`, `RY`, and `RXY` instructions are typed QCIS instructions.
+During compilation they are lowered with `Qcis_synth.pulses_of_unitary` into a
+fixed three-pulse `pi_half`/`pi`/`pi_half` decomposition of the selected
+qubit's calibrated envelopes, with explicit barriers between serial pulses.
+Synthesized logical phases are converted to textual drive phases before
+scheduling; no amplitude scaling or hidden calibration is introduced. `RXY`
+takes azimuth first, and non-finite angles, wrong arity, and unknown targets
+are rejected with line-qualified errors.
+
+Textual `CNOT Qcontrol Qtarget` instructions resolve the unique calibrated
+coupler whose two qubits are that unordered pair (missing, ambiguous, self,
+and non-qubit pairs are rejected with line-qualified errors) and lower to
+`H(target)`–`CZ(coupler)`–`H(target)` using the `H` synthesis above. Any
+calibrated coupler residual local-Z phases from P119 are cancelled with
+explicit zero-duration virtual-Z entries before the final `H`, so the
+compiled CNOT is exact for zero and nonzero `qubit_phases_rad`.
+
+The terminal measurement basis record is identical for `M` and `MEASURE`; the
+accumulated virtual-Z phase applies to both forms.
+
+Textual virtual-Z instructions and the OCaml API
+`Pulse_schedule.schedule ~virtual_z_ops` share instruction-index bookkeeping.
+Caller-supplied entries (including `Qcis_synth` pulse-phase differences) and
+textual virtual-Z entries merge in stable index order, accumulating per qubit
+and adding to subsequent gate drive phases. Calibrated coupler residual phases
+from P119 are inserted at the instruction after each `CZ` and merge into the
+same index stream. The v1 compiler records the resulting `drive_phase_rad` and
+`virtual_z_rad` event metadata and measurement-basis phase during scheduling;
+the resulting drive samples are what enter the IR, with no extra operation for
+virtual-Z.
+
+A calibrated coupler may carry optional residual local Z phases
+`qubit_phases_rad` (two finite numbers ordered like its `qubits` pair,
+default `[0, 0]`). After each `CZ Gnnnn` using that coupler the compiler
+inserts those phases as virtual-Z rotations at the instruction immediately
+following the `CZ`, merging them with any virtual-Z operations emitted by
+`Qcis_synth` (for example for synthesized pulse phases). Zero phases are
+omitted, so calibrations without the field compile bit-identically to
+`[0, 0]`.
 
 ## Calibration JSON schema
 
@@ -176,6 +253,11 @@ Fields:
     `Ej` entries whose derivative defines the flux drive;
   - `flux`: required envelope (the calibrated CZ flux pulse, with `peak_amp`
     in GHz of `Ej` modulation; `drag_coeff` must be 0 or omitted).
+  - `qubit_phases_rad`: optional array of two finite numbers, default
+    `[0, 0]`, ordered like `qubits`. The values are emitted as virtual-Z
+    rotations immediately after each `CZ` that uses this coupler, merged with
+    the compiler's `Qcis_synth` virtual-Z operations; zero entries are omitted
+    so the default is bit-identical to an unconfigured compiler.
 - `readout` (optional object with optional fields `line` (`Rnn`), `qubits`
   (list of configured `Qnn`), `duration_ns`, `frequency_ghz`): parsed and
   validated as calibration metadata only; readout pulses are not compiled in
@@ -190,7 +272,21 @@ anharmonicity). Allowed shapes are:
 - `square`: constant `peak_amp` over the duration;
 - `cosine`: `peak_amp · ½(1 − cos(2π t / duration_ns))`;
 - `triangle`: linear rise and fall reaching `peak_amp` at the midpoint;
-- `gaussian`: `peak_amp · exp(−½ ((t − duration_ns/2) / sigma)²)`.
+- `gaussian`: `peak_amp · exp(−½ ((t − duration_ns/2) / sigma)²)`;
+- `table` (flux envelopes only): required `points`, an array of at least two
+  `[time_ns, amplitude]` pairs with finite numbers, strictly increasing times
+  starting at `0.0` and ending at `duration_ns`. The baseband waveform is the
+  piecewise-linear interpolation of `amplitude` (clamped at the endpoints)
+  multiplied by `peak_amp`;
+- `slepian` (flux envelopes only): required integer `terms` (`2` to `64`) and
+  positive `time_bandwidth` with `0 < time_bandwidth < terms / 2`. The
+  baseband waveform is the peak-normalized first discrete prolate spheroidal
+  sequence (DPSS) of length `terms`, sampled over `[0, duration_ns]` and
+  linearly interpolated, multiplied by `peak_amp`.
+
+The `table` and `slepian` shapes are accepted only for a coupler's `flux`
+envelope; they reject `sigma` and require `drag_coeff` to be `0`/omitted.
+Qubit `pi`/`pi_half` envelopes must use one of the four scalar shapes.
 
 Coupler mapping: a `CZ Gnnnn` uses the coupler's `flux` envelope and targets
 `target_mode`; the compiler forms the drive as the derivative of the circuit
@@ -364,7 +460,16 @@ print(result.populations)        # 3-level |final_state|^2
 envelope mappings, and `sx.QcisCoupler` adds a coupler flux calibration.
 Pass `circuit=` to compare exact device Hamiltonians (without it, the compiler
 synthesizes a 3-level transmon from the calibration's `f01_ghz` and
-`anharmonicity_ghz`).
+`anharmonicity_ghz`). For couplers, `make_envelope("table", duration_ns,
+peak_amp, points=[[t_ns, amplitude], ...])` and
+`make_envelope("slepian", duration_ns, peak_amp, time_bandwidth=..., terms=...)`
+build the flux-only sampled envelopes; `QcisCoupler` and coupler mappings
+also accept optional `qubit_phases_rad=(left, right)` in radians (default
+`(0.0, 0.0)`, written to the calibration JSON only when non-zero).
+`sx.sweep_cz_calibration(...)` and `sx.verify_cz_calibration(...)` provide
+the offline CZ calibration/verification helper described below. All coupler
+numbers, including these residual local Z phases, remain user-supplied
+calibration inputs; the framework makes no Zuchongzhi fidelity claim.
 
 ### Worked example 3: two-qubit CZ (Python)
 
@@ -410,13 +515,89 @@ Without `circuit=`, a multi-qubit program containing `CZ` is rejected:
 multi-qubit QCIS with CZ requires a positional circuit JSON because the
 calibration table does not define static inter-mode coupling.
 
+### Offline CZ calibration and verification helper
+
+`suqu_experiment.cz_calibration` (and the command-line wrappers
+`demo/suqu-experiment/scripts/calibrate_qcis_cz.py` and
+`scripts/calibrate_qcis_cz.py`) sweeps a coupler's `flux.peak_amp` and
+`flux.duration_ns` through the normal QCIS compiler and the existing engine.
+For each point it compiles `CZ Gnnnn`, installs the four computational basis
+vectors as literal `initial_state` inputs on the compiled evolution (no extra
+single-qubit pulses are added), runs the engine once, and measures the final
+amplitudes on `|00>, |01>, |10>, |11>`.
+
+For diagonal amplitudes `a_ij = |a_ij| e^{i phi_ij}` it reports:
+
+- conditional phase `wrap(phi_11 - phi_10 - phi_01 + phi_00)`, where
+  `wrap` maps to the principal branch `(-pi, pi]`;
+- residual local Z phases `qubit_phases_rad = [wrap(phi_10 - phi_00),
+  wrap(phi_01 - phi_00)]`, ordered like the coupler's `qubits` pair (the
+  diagonal phase accumulated on `|1>` relative to `|0>` on each qubit);
+- `|2>` leakage `max_ij (1 - sum_{p,q in {0,1}} |<pq|U|ij>|^2)`, i.e. the
+  largest population outside the two-qubit computational subspace over the
+  four input states (levels `>= 2`; the four-state vector can also be
+  inspected through `state_leakages` and `diagonal_probabilities`).
+
+`sweep_cz_calibration(...)` selects the point closest to `target_phase_rad`
+(default `pi`) subject to an optional `max_leakage` bound (ties break by
+lower leakage then shorter duration), and `build_cz_coupler_entry` emits the
+calibration entry with the selected `flux` envelope and its `qubit_phases_rad`.
+`verify_cz_calibration(...)` measures the flux already present in a coupler
+entry without sweeping. The helpers do not mutate the input calibration.
+
+```bash
+python scripts/calibrate_qcis_cz.py \
+  --calibration cal.json --circuit circuit.json --coupler G0102 \
+  --peak-amps 0.02,0.04,0.06 --durations-ns 20,30,40 \
+  --max-leakage 0.01 --output cz_sweep.json
+# Verify the flux already in the table instead of sweeping:
+python scripts/calibrate_qcis_cz.py \
+  --calibration cal.json --circuit circuit.json --coupler G0102
+```
+
+The sweep report contains `points`, `selected`, and `coupler_entry`; copy
+`coupler_entry` into the calibration table's `couplers["G0102"]` to use it.
+The helper reports metrics from the supplied model/engine only: it makes no
+Zuchongzhi or other hardware fidelity claim, and all coupler numbers
+(`peak_amp`, `duration_ns`, envelope shape, `qubit_phases_rad`) are
+user-supplied calibration inputs. The framework does not embed Zuchongzhi
+calibration constants or assert Zuchongzhi fidelities. A guessed/placeholder
+coupler entry looks like:
+
+```json
+{
+  "couplers": {
+    "G0102": {
+      "qubits": ["Q01", "Q02"],
+      "target_mode": 0,
+      "flux": {
+        "shape": "cosine",
+        "duration_ns": 24.0,
+        "peak_amp": 0.04,
+        "sigma": 6.0,
+        "drag_coeff": 0.0
+      },
+      "qubit_phases_rad": [0.02, -0.015]
+    }
+  }
+}
+```
+
+These particular numbers are arbitrary placeholders for illustration, not
+values measured from or claimed for any processor; replace them with your own
+model, sweep result, or lab calibration before relying on them. `target_mode`
+must be a mode present in the supplied circuit (the example uses mode 0 of the
+two-mode schema).
+
 ## Explicit non-goals (v1)
 
 These are deliberately out of scope; see `docs/known-differences.md`:
 
 - mid-circuit measurement, reset, feedforward, or conditional execution;
-- arbitrary single-qubit rotations, `RZ`, `XY`, or pulse-level gate
-  definitions beyond the fixed `X`/`Y`/`X2P`/`X2M`/`Y2P`/`Y2M` labels;
+- arbitrary-angle single-qubit rotations beyond `H`/`RX`/`RY`/`RXY`, or
+  arbitrary pulse shapes beyond the calibrated `pi`/`pi_half` envelopes, the
+  azimuth-driven `XY`/`XY2P`/`XY2M` forms, and the zero-duration virtual-Z
+  `Z`/`S`/`SD`/`T`/`TD`/`RZ` instructions; pulse-level gate definitions;
 - readout (`R`) pulse/readout calibration (the `readout` JSON object is
   metadata only);
 - CPMG/XY/XYYX dynamical-decoupling extensions beyond writing explicit `I`,

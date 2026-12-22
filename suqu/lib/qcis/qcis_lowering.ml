@@ -15,8 +15,9 @@ let validate_sample_dt = function
           "QCIS sample_dt must be a positive finite number (got %g)" dt
 
 let envelope_for_gate (qubit : Calibration.qubit) = function
-  | Qcis.X | Qcis.Y -> qubit.pi
-  | Qcis.X2P | Qcis.X2M | Qcis.Y2P | Qcis.Y2M -> qubit.pi_half
+  | Qcis.Gate.X | Qcis.Gate.Y | Qcis.Gate.XY _ -> qubit.pi
+  | Qcis.Gate.X2P | Qcis.Gate.X2M | Qcis.Gate.Y2P | Qcis.Gate.Y2M | Qcis.Gate.XY2P _ | Qcis.Gate.XY2M _ ->
+      qubit.pi_half
 
 let lab_period_limit (qubit : Calibration.qubit) =
   1.0 /. (20.0 *. qubit.f01_ghz)
@@ -64,9 +65,9 @@ let grid_intervals ~dt ~duration_ns =
     (int_of_float (Float.ceil (duration_ns /. dt -. 1.0e-12)))
 
 let waveform_samples ~anharmonicity_ghz
-    (envelope : Calibration.envelope) times =
-  let waveform = Calibration.envelope_to_waveform ~anharmonicity_ghz envelope in
-  Waveform.samples waveform times
+    (envelope : Calibration_common.Envelope.t) times =
+  let waveform = Calibration_common.Envelope.to_waveform ~anharmonicity_ghz envelope in
+  Waveform.Envelope.samples waveform times
 
 let rotating_quadratures ~cos_phase ~sin_phase
     (coefficient : Ir.scalar) =

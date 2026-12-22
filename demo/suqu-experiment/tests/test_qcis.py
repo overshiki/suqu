@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import math
 from pathlib import Path
 
@@ -301,12 +302,61 @@ def test_format_qcis_and_program_builder():
     assert format_qcis(["X Q01", "CZ G0102", "M Q01 Q02"]) == "X Q01\nCZ G0102\nM Q01 Q02\n"
     with pytest.raises(QcisFormatError):
         program.gate("RZ", "Q01")
-    with pytest.raises(QcisFormatError):
-        format_qcis(["XY Q01 0.1"])
+    assert format_qcis(["XY Q01 0.1"]) == "XY Q01 0.1\n"
+    assert format_qcis(["RZ Q01 0.25"]) == "RZ Q01 0.25\n"
     with pytest.raises(QcisFormatError):
         format_qcis(["X G0102"])
     with pytest.raises(QcisFormatError):
         format_qcis(["I Q01 0"])
+
+
+def test_p126_measure_alias_and_deferred_opcodes():
+    fixture = json.loads(
+        (
+            Path(__file__).resolve().parents[3]
+            / "tests"
+            / "fixtures"
+            / "p126_qcis_aliases.json"
+        ).read_text()
+    )
+    for program in fixture["valid_programs"]:
+        assert format_qcis(program) == program
+    for case in fixture["builder_gate_cases"]:
+        built = (
+            QcisProgram()
+            .gate(case["opcode"], case["qubit"], *case["arguments"])
+            .text()
+        )
+        assert built == case["text"] + "\n"
+    for case in fixture["invalid_programs"]:
+        with pytest.raises(QcisFormatError) as exc:
+            format_qcis(case["program"])
+        assert str(exc.value) == case["error"]
+    for case in fixture["deferred_opcodes"]:
+        with pytest.raises(QcisFormatError) as exc:
+            format_qcis(case["program"])
+        assert str(exc.value) == case["error"]
+    program = QcisProgram()
+    program.gate("Z", "Q01").gate("XY2M", "Q01", 0.35).gate("H", "Q02")
+    program.cnot("Q01", "Q02")
+    program.measure("Q01", "Q02", opcode="MEASURE")
+    assert program.text() == (
+        "Z Q01\nXY2M Q01 0.35\nH Q02\nCNOT Q01 Q02\nMEASURE Q01 Q02\n"
+    )
+    with pytest.raises(QcisFormatError) as exc:
+        format_qcis(["M Q01", "B Q01", "MEASURE Q02"])
+    assert str(exc.value) == (
+        "QCIS line 3: only one terminal measurement M is allowed"
+    )
+    with pytest.raises(QcisFormatError) as exc:
+        format_qcis(["MEASURE Q01", "X Q01"])
+    assert str(exc.value) == "QCIS line 2: instruction after terminal measurement M"
+    with pytest.raises(QcisFormatError):
+        QcisProgram().cnot("Q01", "Q01")
+    with pytest.raises(QcisFormatError):
+        QcisProgram().measure()
+    with pytest.raises(QcisFormatError):
+        QcisProgram().barrier("Q01", "Q01")
 
 
 def test_build_calibration_from_transmon_and_two_level():
@@ -348,6 +398,252 @@ def test_build_calibration_from_transmon_and_two_level():
         make_envelope("square", 0.0, 0.5)
     with pytest.raises(ValueError):
         build_calibration({"X1": device})
+
+
+def test_flux_table_and_slepian_envelopes():
+    table = make_envelope(
+        "table",
+        20.0,
+        0.05,
+        points=[[0.0, 0.0], [5.0, 0.4], [12.0, 1.0], [20.0, 0.0]],
+    )
+    assert table == {
+        "shape": "table",
+        "duration_ns": 20.0,
+        "peak_amp": 0.05,
+        "drag_coeff": 0.0,
+        "points": [[0.0, 0.0], [5.0, 0.4], [12.0, 1.0], [20.0, 0.0]],
+    }
+    slepian = make_envelope("slepian", 15.0, 0.08, time_bandwidth=3.0, terms=16)
+    assert slepian["shape"] == "slepian"
+    assert slepian["time_bandwidth"] == pytest.approx(3.0)
+    assert slepian["terms"] == 16
+    assert "points" not in slepian
+
+    device = make_device()
+    calibration = build_calibration(
+        {"Q01": device, "Q02": device},
+        pi=make_envelope("square", 20.0, 0.5),
+        pi_half=make_envelope("square", 20.0, 0.25),
+        couplers=[
+            QcisCoupler("G0102", ("Q01", "Q02"), target_mode=0, flux=table),
+            QcisCoupler("G0203", ("Q02", "Q01"), target_mode=0, flux=slepian),
+        ],
+    )
+    assert calibration["couplers"]["G0102"]["flux"] == table
+    assert calibration["couplers"]["G0203"]["flux"] == slepian
+
+    with pytest.raises(ValueError, match="strictly increasing"):
+        make_envelope(
+            "table", 10.0, 0.1, points=[[0.0, 0.0], [6.0, 1.0], [5.0, 0.5], [10.0, 0.0]]
+        )
+    with pytest.raises(ValueError, match="start at 0"):
+        make_envelope("table", 10.0, 0.1, points=[[0.5, 0.0], [10.0, 0.0]])
+    with pytest.raises(ValueError, match="end at duration_ns"):
+        make_envelope("table", 10.0, 0.1, points=[[0.0, 0.0], [9.0, 0.0]])
+    with pytest.raises(ValueError, match="at least two"):
+        make_envelope("table", 10.0, 0.1, points=[[0.0, 0.0]])
+    with pytest.raises(ValueError, match="drag_coeff"):
+        make_envelope(
+            "table", 10.0, 0.1, points=[[0.0, 0.0], [10.0, 0.0]], drag_coeff=0.01
+        )
+    with pytest.raises(ValueError, match="sigma"):
+        make_envelope(
+            "table", 10.0, 0.1, points=[[0.0, 0.0], [10.0, 0.0]], sigma=1.0
+        )
+    with pytest.raises(ValueError, match="time_bandwidth"):
+        make_envelope("slepian", 10.0, 0.1, time_bandwidth=4.0, terms=8)
+    with pytest.raises(ValueError, match="terms"):
+        make_envelope("slepian", 10.0, 0.1, time_bandwidth=1.0, terms=1)
+    with pytest.raises(ValueError, match="flux envelope"):
+        build_calibration(device, pi=make_envelope("slepian", 10.0, 0.1, time_bandwidth=2.0, terms=8))
+    with pytest.raises(ValueError, match="qubit gate"):
+        build_calibration(device, default_shape="table")
+
+
+@pytest.mark.parametrize("flux_kind", ["table", "slepian"])
+def test_cz_with_sampled_flux_envelope_runs(flux_kind):
+    device = make_device()
+    if flux_kind == "table":
+        flux = make_envelope(
+            "table",
+            20.0,
+            0.05,
+            points=[[0.0, 0.0], [4.0, 0.5], [10.0, 1.0], [16.0, 0.5], [20.0, 0.0]],
+        )
+    else:
+        flux = make_envelope("slepian", 20.0, 0.05, time_bandwidth=3.0, terms=16)
+    calibration = build_calibration(
+        {"Q01": device, "Q02": device},
+        pi=make_envelope("square", 20.0, 0.5),
+        pi_half=make_envelope("square", 20.0, 0.25),
+        couplers=[QcisCoupler("G0102", ("Q01", "Q02"), target_mode=0, flux=flux)],
+    )
+    c1 = sx.circuit_from_terms(0.22, 15.0, 1e-6)
+    c2 = sx.circuit_from_terms(0.22, 15.0, 1e-6)
+    cc = 2e-15
+    circuit = {
+        "structure_index": [1, 1],
+        "capacitance": [
+            [c1["capacitance"][0][0], -cc],
+            [-cc, c2["capacitance"][0][0]],
+        ],
+        "inductance": [
+            [c1["inductance"][0][0], 1e20],
+            [1e20, c2["inductance"][0][0]],
+        ],
+        "resistance": [
+            [c1["resistance"][0][0], 10000.0],
+            [10000.0, c2["resistance"][0][0]],
+        ],
+        "flux": [[0.0, 0.0], [0.0, 0.0]],
+        "trunc_ener_level": [3, 3],
+        "junc_ratio": [[1.0, 1.0], [1.0, 1.0]],
+    }
+    result = run_qcis(
+        "CZ G0102\nB Q01 Q02\nM Q01 Q02\n",
+        calibration=calibration,
+        circuit=circuit,
+        frame="lab",
+    )
+    assert result.time_points[-1] == pytest.approx(20.0)
+    assert set(result.measurements) == {
+        "measurement_Q01_Q02_00",
+        "measurement_Q01_Q02_01",
+        "measurement_Q01_Q02_10",
+        "measurement_Q01_Q02_11",
+    }
+    assert all(0.0 <= value <= 1.0 + 1e-9 for value in result.measurements.values())
+    assert sum(result.measurements.values()) <= 1.0 + 1e-6
+
+
+def test_coupler_qubit_phases_rad_metadata_and_validation():
+    device = make_device()
+    default = build_calibration(
+        {"Q01": device, "Q02": device},
+        pi=make_envelope("square", 20.0, 0.5),
+        pi_half=make_envelope("square", 20.0, 0.25),
+        couplers=[
+            QcisCoupler(
+                "G0102",
+                ("Q01", "Q02"),
+                target_mode=0,
+                flux=make_envelope("square", 20.0, 0.05),
+            )
+        ],
+    )
+    assert "qubit_phases_rad" not in default["couplers"]["G0102"]
+
+    with_phases = build_calibration(
+        {"Q01": device, "Q02": device},
+        pi=make_envelope("square", 20.0, 0.5),
+        pi_half=make_envelope("square", 20.0, 0.25),
+        couplers=[
+            QcisCoupler(
+                "G0102",
+                ("Q01", "Q02"),
+                target_mode=0,
+                flux=make_envelope("square", 20.0, 0.05),
+                qubit_phases_rad=(0.4, -0.25),
+            )
+        ],
+    )
+    assert with_phases["couplers"]["G0102"]["qubit_phases_rad"] == [0.4, -0.25]
+    assert with_phases["couplers"]["G0102"]["qubits"] == ["Q01", "Q02"]
+
+    mapping_phases = build_calibration(
+        {"Q01": device, "Q02": device},
+        pi=make_envelope("square", 20.0, 0.5),
+        pi_half=make_envelope("square", 20.0, 0.25),
+        couplers=[
+            {
+                "name": "G0102",
+                "qubits": ["Q02", "Q01"],
+                "target_mode": 0,
+                "flux": make_envelope("square", 20.0, 0.05),
+                "qubit_phases_rad": [0.1, 0.2],
+            }
+        ],
+    )
+    assert mapping_phases["couplers"]["G0102"]["qubit_phases_rad"] == [0.1, 0.2]
+
+    for bad_phases in ([0.1], [0.1, 0.2, 0.3], [0.1, "x"], [0.1, float("nan")]):
+        with pytest.raises(ValueError, match="qubit_phases_rad"):
+            build_calibration(
+                {"Q01": device, "Q02": device},
+                pi=make_envelope("square", 20.0, 0.5),
+                pi_half=make_envelope("square", 20.0, 0.25),
+                couplers=[
+                    QcisCoupler(
+                        "G0102",
+                        ("Q01", "Q02"),
+                        target_mode=0,
+                        flux=make_envelope("square", 20.0, 0.05),
+                        qubit_phases_rad=bad_phases,
+                    )
+                ],
+            )
+
+
+def test_cli_applies_coupler_residual_phases_after_cz():
+    device = make_device()
+    c1 = sx.circuit_from_terms(0.22, 15.0, 1e-6)
+    c2 = sx.circuit_from_terms(0.22, 15.0, 1e-6)
+    cc = 2e-15
+    circuit = {
+        "structure_index": [1, 1],
+        "capacitance": [
+            [c1["capacitance"][0][0], -cc],
+            [-cc, c2["capacitance"][0][0]],
+        ],
+        "inductance": [
+            [c1["inductance"][0][0], 1e20],
+            [1e20, c2["inductance"][0][0]],
+        ],
+        "resistance": [
+            [c1["resistance"][0][0], 10000.0],
+            [10000.0, c2["resistance"][0][0]],
+        ],
+        "flux": [[0.0, 0.0], [0.0, 0.0]],
+        "trunc_ener_level": [3, 3],
+        "junc_ratio": [[1.0, 1.0], [1.0, 1.0]],
+    }
+    program = "X2P Q01\nB Q01\nCZ G0102\nB Q01 Q02\nY2P Q01\nB Q01\nM Q01 Q02\n"
+
+    def calibration_for(phases):
+        return build_calibration(
+            {"Q01": device, "Q02": device},
+            pi=make_envelope("square", 20.0, 0.5),
+            pi_half=make_envelope("square", 20.0, 0.25),
+            couplers=[
+                QcisCoupler(
+                    "G0102",
+                    ("Q01", "Q02"),
+                    target_mode=0,
+                    flux=make_envelope("square", 20.0, 0.05),
+                    qubit_phases_rad=phases,
+                )
+            ],
+        )
+
+    baseline = run_qcis(
+        program,
+        calibration=calibration_for((0.0, 0.0)),
+        circuit=circuit,
+        frame="lab",
+    )
+    shifted = run_qcis(
+        program,
+        calibration=calibration_for((0.4, -0.25)),
+        circuit=circuit,
+        frame="lab",
+    )
+    assert set(baseline.measurements) == set(shifted.measurements)
+    difference = max(
+        abs(baseline.measurements[key] - shifted.measurements[key])
+        for key in baseline.measurements
+    )
+    assert difference > 1e-3
 
 
 def test_calibrated_two_qubit_cz_matches_hand_built_program():

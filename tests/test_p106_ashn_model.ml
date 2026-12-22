@@ -34,7 +34,7 @@ let float_field name fields = float_of_json (field name fields)
 
 let complex_of_json = function
   | `Assoc fields ->
-      Compilation.complex (float_field "re" fields) (float_field "im" fields)
+      Linalg.complex (float_field "re" fields) (float_field "im" fields)
   | _ -> assert_failure "expected complex object"
 
 let matrix_of_json = function
@@ -86,7 +86,7 @@ let model_tolerances data =
 let assert_matrix_equal ~tolerance ~name actual expected =
   assert_bool
     (Printf.sprintf "%s: matrix differs (max abs tolerance %.3g)" name tolerance)
-    (Compilation.matrix_equal ~tolerance actual expected)
+    (Linalg.matrix_equal ~tolerance actual expected)
 
 let assert_weyl_equal ~tolerance ~name (a, b, c) (wa, wb, wc) =
   assert_bool
@@ -192,7 +192,7 @@ let test_b_gate_propagators _ =
         (kak.weyl.a, kak.weyl.b, kak.weyl.c)
         expected_weyl;
       assert_bool (name ^ ": reconstructs")
-        (Compilation.matrix_equal_up_to_global_phase ~tolerance:1e-8 propagator
+        (Linalg.matrix_equal_up_to_global_phase ~tolerance:1e-8 propagator
            (Kak.reconstruct kak));
       let target_a, target_b, target_c = target in
       let deviation =
@@ -254,7 +254,7 @@ let test_table_controls _ =
         expected_weyl;
       let reconstruction_error =
         ref
-          (Compilation.matrix_equal_up_to_global_phase
+          (Linalg.matrix_equal_up_to_global_phase
              ~tolerance:reconstruction_tolerance propagator
              (Kak.reconstruct kak))
       in

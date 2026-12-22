@@ -2,9 +2,10 @@
 """Export independent P105 QCIS synthesis fixtures.
 
 Targets are generated with NumPy/SciPy (random SU(2)/SU(4), U3 angles,
-named two-qubit gates).  Native ideal pulse matrices are computed
-independently with SciPy ``expm`` using the QCIS compiler convention
-``exp(i * alpha/2 * (sin(phi) X + cos(phi) Y))``.  This exporter does not
+named two-qubit gates).  Native logical pulse matrices are computed
+independently with SciPy ``expm`` using the QCIS convention
+``exp(-i * alpha/2 * (cos(phi) X + sin(phi) Y))`` (phase 0 is X,
+pi/2 is Y).  This exporter does not
 import pysuqu or QuTiP and never uses engine output as truth.
 """
 
@@ -75,8 +76,8 @@ def u3_matrix(theta: float, phi: float, lam: float) -> np.ndarray:
 
 def native_pulse_matrix(gate: str, phase_rad: float) -> np.ndarray:
     alpha = PI if gate in ("X", "Y") else PI / 2.0
-    axis = math.sin(phase_rad) * X + math.cos(phase_rad) * Y
-    return expm(1j * (alpha / 2.0) * axis)
+    axis = math.cos(phase_rad) * X + math.sin(phase_rad) * Y
+    return expm(-1j * (alpha / 2.0) * axis)
 
 
 def named_gate_matrices() -> dict:

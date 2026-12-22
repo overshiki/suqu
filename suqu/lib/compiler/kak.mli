@@ -22,52 +22,52 @@
       reconstructs the unitary up to a global phase, because a product of
       [SU(2)] local factors and [U_W] always has determinant one. *)
 
-val magic_basis : Compilation.matrix
+val magic_basis : Linalg.matrix
 (** The fixed 4x4 magic basis used by the decomposition. *)
 
-val weyl_chamber : Compilation.weyl -> bool
+val weyl_chamber : Linalg.weyl -> bool
 (** [weyl_chamber w] tests the canonical chamber with default tolerance. *)
 
-val in_weyl_chamber : ?tolerance:float -> Compilation.weyl -> bool
+val in_weyl_chamber : ?tolerance:float -> Linalg.weyl -> bool
 (** Tolerance-aware chamber test. *)
 
-val cancel_global_phase : Compilation.matrix -> Compilation.matrix
+val cancel_global_phase : Linalg.matrix -> Linalg.matrix
 (** Multiply a unitary by a fourth-root phase to make its determinant one.
-    Raises [Compilation.Invalid_unitary] if the input is not a valid 4x4
+    Raises [Linalg.Invalid_unitary] if the input is not a valid 4x4
     unitary. *)
 
-val decompose : ?tolerance:float -> Compilation.matrix -> Compilation.kak
+val decompose : ?tolerance:float -> Linalg.matrix -> Linalg.kak
 (** [decompose u] validates a 4x4 unitary and returns its canonical KAK
     decomposition with Weyl coordinates inside the chamber.  Reconstruction
     equals [u] up to a global phase (exact for [SU(4)] up to numerical
     tolerance). *)
 
-val local_factors_of_magic : Compilation.matrix -> Compilation.su2 * Compilation.su2
+val local_factors_of_magic : Linalg.matrix -> Linalg.su2 * Linalg.su2
 (** Factor a real orthogonal 4x4 matrix expressed in the magic basis into
     [(K1, K2)] with [K1 (x) K2] equal to the corresponding physical local
     unitary (up to a global phase). *)
 
-val canonical_weyl : ?tolerance:float -> Compilation.weyl -> Compilation.weyl
+val canonical_weyl : ?tolerance:float -> Linalg.weyl -> Linalg.weyl
 (** Map arbitrary Weyl coordinates to the canonical chamber representative
     for their local-equivalence class. *)
 
-val canonicalize : ?tolerance:float -> Compilation.two_qubit -> Compilation.kak
+val canonicalize : ?tolerance:float -> Linalg.two_qubit -> Linalg.kak
 (** Canonical KAK decomposition of [Weil], [Kak] or [Matrix4] payloads. *)
 
-val reconstruct : Compilation.kak -> Compilation.matrix
+val reconstruct : Linalg.kak -> Linalg.matrix
 (** Reconstruct the unitary represented by a KAK decomposition; this is
-    [Compilation.kak_matrix]. *)
+    [Linalg.kak_matrix]. *)
 
 type named_gate = {
   name : string;
-  matrix : Compilation.matrix;
-  weyl : Compilation.weyl;
+  matrix : Linalg.matrix;
+  weyl : Linalg.weyl;
 }
 
 val named_gate_names : string list
 val named_gates : named_gate list
 val find_named_gate : string -> named_gate option
-val named_gate_matrix : string -> Compilation.matrix option
-val named_weyl : string -> Compilation.weyl option
-val named_two_qubit : string -> Compilation.two_qubit option
-val named_kak : string -> Compilation.kak option
+val named_gate_matrix : string -> Linalg.matrix option
+val named_weyl : string -> Linalg.weyl option
+val named_two_qubit : string -> Linalg.two_qubit option
+val named_kak : string -> Linalg.kak option

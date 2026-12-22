@@ -42,7 +42,7 @@ type program_format = {
 }
 
 (* Built-in abstract program format: target-independent suqu-json.  Its
-   operations are already Compilation.abstract_op values with no ISA tag. *)
+   operations are already Compilation.Abstract_op.t values with no ISA tag. *)
 let suqu_json_format =
   {
     program_format_id = "suqu-json";

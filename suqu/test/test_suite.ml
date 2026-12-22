@@ -197,8 +197,10 @@ let test_mixed_drive_couplings _ =
 
 let test_waveform_envelopes _ =
   let open Suqu.Waveform in
+  let open Envelope in
+  let open Shape in
   let time_points = Array.init 20 float_of_int in
-  let base = { default_envelope with duration = 20.0; peak_amp = 1.0; sigma = Some 2.5 } in
+  let base = { default with duration = 20.0; peak_amp = 1.0; sigma = Some 2.5 } in
   let re_of env = Array.map (fun (_, c) -> c.Suqu.Ir.re) (sample env time_points) in
   (* Values cross-checked against pysuqu WaveformGenerator._generate_baseband. *)
   let gauss = re_of { base with shape = Gaussian } in
@@ -859,9 +861,9 @@ let test_carrier_rotating_drag _ =
         ("frame", `String "rotating");
       ]
   in
-  let envelope : Waveform.envelope =
+  let envelope : Waveform.Envelope.t =
     {
-      shape = Waveform.Cosine;
+      shape = Waveform.Shape.Cosine;
       duration;
       peak_amp = peak;
       sigma = None;
@@ -870,7 +872,7 @@ let test_carrier_rotating_drag _ =
     }
   in
   let time_points = Array.init 201 (fun i -> float_of_int i *. dt) in
-  let baseband = Waveform.samples envelope time_points in
+  let baseband = Waveform.Envelope.samples envelope time_points in
   let program = Frontend.compile_drive_json carrier_test_spec json in
   let evolve = find_evolve program in
   let x_row = List.nth evolve.drive_samples 0 in
@@ -1021,7 +1023,7 @@ let test_qcis_parser_accepts_subset _ =
   let instructions = program.instructions in
   assert_equal 13 (List.length instructions) ~printer:string_of_int;
   let first = List.nth instructions 0 in
-  assert_equal (Qcis.Gate { line = 2; gate = Qcis.X; qubit = "Q01" }) first;
+  assert_equal (Qcis.Gate { line = 2; gate = Qcis.Gate.X; qubit = "Q01" }) first;
   let barrier = List.nth instructions 6 in
   assert_equal (Qcis.Barrier { line = 8; targets = [ "Q01"; "Q02"; "Q03"; "R01" ] }) barrier;
   let idle = List.nth instructions 7 in
@@ -1041,7 +1043,7 @@ let test_qcis_parser_accepts_subset _ =
     (match block1.barrier with Some { line = 11; _ } -> true | _ -> false);
   let block2 = List.nth program.blocks 2 in
   assert_equal
-    [ Qcis.Gate { line = 15; gate = Qcis.X; qubit = "Q01" };
+    [ Qcis.Gate { line = 15; gate = Qcis.Gate.X; qubit = "Q01" };
       Qcis.Measure { line = 17; qubits = [ "Q01"; "Q02" ] } ]
     block2.instructions;
   assert_bool "third block has barrier"
@@ -1069,8 +1071,8 @@ let test_qcis_parser_rejects_invalid_programs _ =
   qcis_error_contains "I Q01 -5\n" "line 1";
   qcis_error_contains "I Q01 nan\n" "line 1";
   qcis_error_contains "I Q01 12 ns\n" "line 1";
-  qcis_error_contains "RZ Q01\n" "RZ";
-  qcis_error_contains "XY Q01 0.05\n" "XY";
+  qcis_error_contains "X90 Q01\n" "X90";
+  qcis_error_contains "XY Q01\n" "XY";
   qcis_error_contains "x Q01\n" "line 1";
   qcis_error_contains "M Q01\nX Q02\n" "line 2";
   qcis_error_contains "M Q01\nM Q02\n" "line 2";
@@ -1118,33 +1120,33 @@ let replace_once text needle replacement =
       String.sub text 0 i ^ replacement ^ String.sub text (i + m) (n - i - m)
 
 let test_calibration_accepts_two_qubit_table _ =
-  let table = Calibration.of_string ~num_modes:3 calibration_fixture in
+  let table = Calibration.Table.of_string ~num_modes:3 calibration_fixture in
   assert_equal Calibration.Rotating table.frame;
   assert_equal 2 (List.length table.qubits) ~printer:string_of_int;
   assert_equal 1 (List.length table.couplers) ~printer:string_of_int;
-  let q01 = Calibration.qubit table "Q01" in
+  let q01 = Calibration.Table.qubit table "Q01" in
   assert_equal "Q01" q01.name;
   assert_equal 0 q01.mode ~printer:string_of_int;
   assert_float_equal ~eps:1e-12 5.0 q01.f01_ghz;
   assert_float_equal ~eps:1e-12 (-0.25) q01.anharmonicity_ghz;
-  assert_equal Waveform.Cosine q01.pi.shape;
+  assert_equal Waveform.Shape.Cosine q01.pi.shape;
   assert_float_equal ~eps:1e-12 20.0 q01.pi.duration_ns;
   assert_float_equal ~eps:1e-12 0.5 q01.pi.peak_amp;
-  assert_equal Waveform.Gaussian q01.pi_half.shape;
+  assert_equal Waveform.Shape.Gaussian q01.pi_half.shape;
   assert_float_equal ~eps:1e-12 2.5
     (match q01.pi_half.sigma_ns with Some value -> value | None -> nan);
   assert_float_equal ~eps:1e-12 0.1 q01.pi_half.drag_coeff;
-  let coupler = Calibration.coupler table "G0102" in
+  let coupler = Calibration.Table.coupler table "G0102" in
   assert_equal ("Q01", "Q02") coupler.qubits;
   assert_equal 2 coupler.target_mode ~printer:string_of_int;
   assert_float_equal ~eps:1e-12 0.02 coupler.flux.peak_amp;
-  assert_equal Waveform.Square coupler.flux.shape;
+  assert_equal Waveform.Shape.Square coupler.flux.shape;
   let waveform =
-    Calibration.envelope_to_waveform ~anharmonicity_ghz:q01.anharmonicity_ghz
+    Calibration_common.Envelope.to_waveform ~anharmonicity_ghz:q01.anharmonicity_ghz
       q01.pi_half
   in
   assert_float_equal ~eps:1e-12 10.0 waveform.duration;
-  assert_equal 2 (List.length (Calibration.qubit_names table))
+  assert_equal 2 (List.length (Calibration.Table.qubit_names table))
     ~printer:string_of_int;
   assert_bool "readout present" (table.readout <> None);
   (match table.readout with
@@ -1153,7 +1155,7 @@ let test_calibration_accepts_two_qubit_table _ =
       assert_equal 2 (List.length readout.qubits) ~printer:string_of_int
   | None -> assert_failure "missing readout");
   let default_frame =
-    Calibration.of_string
+    Calibration.Table.of_string
       (replace_once calibration_fixture {|  "frame": "rotating",
 |} "")
   in
@@ -1165,7 +1167,7 @@ let test_calibration_accepts_two_qubit_table _ =
 let test_calibration_rejects_invalid_tables _ =
   let base = calibration_fixture in
   let reject ?(num_modes = 3) source expected =
-    match Calibration.of_string ~num_modes source with
+    match Calibration.Table.of_string ~num_modes source with
     | _ -> assert_failure ("expected calibration error containing " ^ expected)
     | exception Frontend.Input_error message ->
         assert_bool
@@ -1251,7 +1253,7 @@ let schedule_error_contains ?table ?virtual_z_ops program expected =
   let table =
     match table with
     | Some table -> table
-    | None -> Calibration.of_string ~num_modes:3 calibration_fixture
+    | None -> Calibration.Table.of_string ~num_modes:3 calibration_fixture
   in
   match Pulse_schedule.schedule ?virtual_z_ops program table with
   | _ ->
@@ -1278,7 +1280,7 @@ B Q01 Q02 R01
 M Q01 Q02
 |}
   in
-  let table = Calibration.of_string ~num_modes:3 calibration_fixture in
+  let table = Calibration.Table.of_string ~num_modes:3 calibration_fixture in
   let schedule : Pulse_schedule.t = Pulse_schedule.schedule program table in
   assert_equal 3 (List.length schedule.blocks) ~printer:string_of_int;
   assert_float_equal ~eps:1e-12 40.0 schedule.total_duration_ns;
@@ -1302,7 +1304,7 @@ M Q01 Q02
     (match block0.barrier with Some { line = 4; _ } -> true | _ -> false);
   let event0 = List.nth block0.events 0 in
   assert_equal (Pulse_schedule.Qubit "Q01") event0.channel;
-  assert_equal (Pulse_schedule.Gate Qcis.X) event0.kind;
+  assert_equal (Pulse_schedule.Gate Qcis.Gate.X) event0.kind;
   assert_float_equal ~eps:1e-12 0.0 event0.start_ns;
   assert_float_equal ~eps:1e-12 20.0 event0.end_ns;
   assert_float_equal ~eps:1e-12 10.0 event0.idle_after_ns;
@@ -1356,7 +1358,7 @@ B R01
 I Q01 5
 |}
   in
-  let table = Calibration.of_string ~num_modes:3 calibration_fixture in
+  let table = Calibration.Table.of_string ~num_modes:3 calibration_fixture in
   let schedule : Pulse_schedule.t = Pulse_schedule.schedule program table in
   assert_equal 3 (List.length schedule.blocks) ~printer:string_of_int;
   assert_float_equal ~eps:1e-12 45.0 schedule.total_duration_ns;
@@ -1400,7 +1402,7 @@ let test_pulse_schedule_rejects_invalid_schedules _ =
       Qcis.instructions =
         [
           Qcis.Measure { line = 1; qubits = [ "Q01" ] };
-          Qcis.Gate { line = 2; gate = Qcis.X; qubit = "Q02" };
+          Qcis.Gate { line = 2; gate = Qcis.Gate.X; qubit = "Q02" };
         ];
       blocks = [];
     }
@@ -1425,12 +1427,12 @@ let test_pulse_schedule_rejects_invalid_schedules _ =
     }
   in
   schedule_error_contains duplicate_measurement "only one terminal measurement";
-  let table = Calibration.of_string ~num_modes:3 calibration_fixture in
-  let coupler = Calibration.coupler table "G0102" in
+  let table = Calibration.Table.of_string ~num_modes:3 calibration_fixture in
+  let coupler = Calibration.Table.coupler table "G0102" in
   let broken_pair =
     {
       table with
-      Calibration.couplers =
+      Calibration.Table.couplers =
         [ { coupler with Calibration.qubits = ("Q01", "Q99") } ];
     }
   in
@@ -1439,7 +1441,7 @@ let test_pulse_schedule_rejects_invalid_schedules _ =
   let self_pair =
     {
       table with
-      Calibration.couplers =
+      Calibration.Table.couplers =
         [ { coupler with Calibration.qubits = ("Q01", "Q01") } ];
     }
   in
@@ -1486,7 +1488,7 @@ M Q01 Q02
       op 5 "Q02" 0.25;
     ]
   in
-  let table = Calibration.of_string ~num_modes:3 calibration_fixture in
+  let table = Calibration.Table.of_string ~num_modes:3 calibration_fixture in
   let schedule : Pulse_schedule.t =
     Pulse_schedule.schedule ~virtual_z_ops program table
   in
@@ -1563,7 +1565,7 @@ let single_qubit_calibration =
   }
 }|}
 
-let single_qubit_table () = Calibration.of_string ~num_modes:1 single_qubit_calibration
+let single_qubit_table () = Calibration.Table.of_string ~num_modes:1 single_qubit_calibration
 
 let single_qubit_model () =
   Hamiltonian.of_circuit_spec
@@ -1742,7 +1744,7 @@ let test_qcis_compile_frame_selection _ =
   let rotating = compile (single_qubit_table ()) in
   let lab = compile ~frame:Calibration.Lab (single_qubit_table ()) in
   let lab_table =
-    Calibration.of_string ~num_modes:1
+    Calibration.Table.of_string ~num_modes:1
       (replace_once single_qubit_calibration {|"frame": "rotating"|}
          {|"frame": "lab"|})
   in
@@ -1855,7 +1857,7 @@ let test_qcis_compile_rejections _ =
           (Printf.sprintf "expected %S in compile error %S" expected message)
           (contains_substring ~needle:expected message)
   in
-  compile_error_contains "CZ" "CZ G0102\n";
+  compile_error_contains "coupler" "CZ G0102\n";
   compile_error_contains "multiple qubits" "X Q01\nX Q02\n";
   compile_error_contains "multiple qubits" "M Q01 Q02\n";
   compile_error_contains "Q03" "X Q03\n";
@@ -1871,7 +1873,7 @@ let test_qcis_compile_rejections _ =
       assert_bool "sample_dt rejected"
         (contains_substring ~needle:"sample_dt" message));
   let lab_table =
-    Calibration.of_string ~num_modes:1
+    Calibration.Table.of_string ~num_modes:1
       (replace_once single_qubit_calibration {|"frame": "rotating"|}
          {|"frame": "lab"|})
   in
@@ -1904,7 +1906,7 @@ let multi_mode_model ?(nlevel = [ 3; 3; 2 ]) ?(coupler_ej = true) () =
   model
 
 let multi_mode_table ?(frame = "rotating") () =
-  Calibration.of_string ~num_modes:3
+  Calibration.Table.of_string ~num_modes:3
     (replace_once calibration_fixture {|"frame": "rotating"|}
        (Printf.sprintf {|"frame": "%s"|} frame))
 

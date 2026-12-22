@@ -5,7 +5,8 @@
 
 let input_error = Frontend.input_error
 
-let json_value json = Yojson.Safe.to_string json
+let json_value json =
+  try Yojson.Safe.to_string json with Yojson.Json_error _ -> "non-finite number"
 
 let lookup fields key = List.assoc_opt key fields
 

@@ -1,7 +1,7 @@
 (* AshN B-gate synthesis pass.
    See ashn_b_synth.mli for the decomposition contract. *)
 
-open Compilation
+open Linalg
 
 let pi = Float.pi
 
@@ -32,7 +32,7 @@ let magic_basis = Kak.magic_basis
 let magic_dag = matrix_conj_transpose magic_basis
 
 let b_matrix =
-  Compilation.weyl_matrix (Compilation.make_weyl (pi /. 4.0) (pi /. 8.0) 0.0)
+  Linalg.weyl_matrix (Linalg.make_weyl (pi /. 4.0) (pi /. 8.0) 0.0)
 
 let coefficients_of_propagator propagator =
   let o = matrix_mul magic_dag (matrix_mul propagator magic_basis) in
@@ -40,7 +40,7 @@ let coefficients_of_propagator propagator =
   charpoly_coefficients s
 
 let coefficients_of_weyl weyl =
-  coefficients_of_propagator (Compilation.weyl_matrix weyl)
+  coefficients_of_propagator (Linalg.weyl_matrix weyl)
 
 (* A local middle rotation V = (Rz Ry Rz) (x) (Rz Ry Rz) has 6 real
    parameters.  The residual compares the characteristic polynomial of the
@@ -180,8 +180,8 @@ let solver_seeds =
 let propagate_of_angles angles =
   let u1 = su2_euler angles.(0) angles.(1) angles.(2) in
   let u2 = su2_euler angles.(3) angles.(4) angles.(5) in
-  let v = matrix_kron (Compilation.su2_to_matrix u1)
-      (Compilation.su2_to_matrix u2) in
+  let v = matrix_kron (Linalg.su2_to_matrix u1)
+      (Linalg.su2_to_matrix u2) in
   matrix_mul (matrix_mul b_matrix v) b_matrix
 
 let solve_middle_angles weyl =
@@ -212,9 +212,9 @@ let sequence_matrix_of_params params =
   let r1 = su2_euler params.(9) params.(10) params.(11) in
   let v0 = su2_euler params.(12) params.(13) params.(14) in
   let v1 = su2_euler params.(15) params.(16) params.(17) in
-  let l = matrix_kron (Compilation.su2_to_matrix l0) (Compilation.su2_to_matrix l1) in
-  let v = matrix_kron (Compilation.su2_to_matrix v0) (Compilation.su2_to_matrix v1) in
-  let r = matrix_kron (Compilation.su2_to_matrix r0) (Compilation.su2_to_matrix r1) in
+  let l = matrix_kron (Linalg.su2_to_matrix l0) (Linalg.su2_to_matrix l1) in
+  let v = matrix_kron (Linalg.su2_to_matrix v0) (Linalg.su2_to_matrix v1) in
+  let r = matrix_kron (Linalg.su2_to_matrix r0) (Linalg.su2_to_matrix r1) in
   matrix_mul (matrix_mul (matrix_mul (matrix_mul l b_matrix) v) b_matrix) r
 
 let sequence_residual target_flat params =
@@ -283,23 +283,23 @@ let polish_sequence target_flat initial =
 
 (* ---------- Final decomposition and emission ---------- *)
 
-let su2_conj_transpose (gate : su2) = Compilation.su2_conj_transpose gate
+let su2_conj_transpose (gate : su2) = Linalg.su2_conj_transpose gate
 
 let abstract_local gate =
-  Compilation.single_qubit_of_su2 gate
+  Linalg.single_qubit_of_su2 gate
 
 let abstract_su2 ?location qubit gate =
   Compilation.located_abstract ?location
-    (Compilation.abstract_single_qubit qubit (abstract_local gate))
+    (Compilation.Abstract_op.single_qubit qubit (abstract_local gate))
 
 let physical_b ?location left right =
   Compilation.located_physical ?location
-    (Compilation.make_physical_op ~isa:"ashn" ~name:"B"
+    (Compilation.Physical_op.make ~isa:"ashn" ~name:"B"
        ~targets:[ left; right ] ())
 
 let physical_barrier ?location left right =
   Compilation.located_physical ?location
-    (Compilation.make_physical_op ~isa:"ashn" ~name:"Barrier"
+    (Compilation.Physical_op.make ~isa:"ashn" ~name:"Barrier"
        ~targets:[ left; right ] ())
 
 let ratio_phase a b =
@@ -332,7 +332,7 @@ let permutation_parity perm =
 let magic_diagonal (weyl : weyl) =
   let m = Kak.magic_basis in
   let md = matrix_conj_transpose m in
-  let o = matrix_mul (matrix_mul md (Compilation.weyl_matrix weyl)) m in
+  let o = matrix_mul (matrix_mul md (Linalg.weyl_matrix weyl)) m in
   Array.init 4 (fun i -> o.(i).(i))
 
 let local_relation target_weyl p_weyl =
@@ -373,7 +373,7 @@ let local_relation target_weyl p_weyl =
   (lrel1, lrel2, rrel1, rrel2)
 
 let synthesize_two_qubit ?location ~left ~right gate =
-  let matrix = Compilation.two_qubit_matrix gate in
+  let matrix = Linalg.two_qubit_matrix gate in
   let target_kak = Kak.decompose matrix in
   let weyl = target_kak.weyl in
   let angles = solve_middle_angles weyl in
@@ -383,8 +383,8 @@ let synthesize_two_qubit ?location ~left ~right gate =
      up to global phase. *)
   let lrel1, lrel2, rrel1, rrel2 = local_relation weyl p_kak.weyl in
   let smul a b =
-    Compilation.su2_of_matrix
-      (matrix_mul (Compilation.su2_to_matrix a) (Compilation.su2_to_matrix b))
+    Linalg.su2_of_matrix
+      (matrix_mul (Linalg.su2_to_matrix a) (Linalg.su2_to_matrix b))
   in
   let left0 =
     smul (smul target_kak.k1 lrel1) (su2_conj_transpose p_kak.k1)
@@ -427,7 +427,7 @@ let synthesize_two_qubit ?location ~left ~right gate =
     Frontend.input_error
       "AshN B synthesis failed to polish the two-B decomposition";
   let final_matrix = sequence_matrix_of_params params in
-  if not (Compilation.matrix_equal_up_to_global_phase ~tolerance:1e-8
+  if not (Linalg.matrix_equal_up_to_global_phase ~tolerance:1e-8
             final_matrix matrix) then
     Frontend.input_error
       "AshN B synthesis verification failed for the two-qubit unitary";
@@ -481,16 +481,16 @@ let named_entry name aliases weyl matrix : named_gate =
     aliases;
     weyl;
     matrix;
-    two_qubit = Compilation.Matrix4 matrix;
+    two_qubit = Linalg.Matrix4 matrix;
   }
 
 let paper_named_gates =
   let mk name aliases a b cc =
-    let weyl = Compilation.make_weyl a b cc in
+    let weyl = Linalg.make_weyl a b cc in
     let matrix =
       match Kak.named_gate_matrix name with
       | Some matrix -> matrix
-      | None -> Compilation.weyl_matrix weyl
+      | None -> Linalg.weyl_matrix weyl
     in
     named_entry name aliases weyl matrix
   in
@@ -560,7 +560,7 @@ let pass =
           (fun (located : Compilation.located_operation) ->
             match located.operation with
             | Compilation.Abstract
-                (Compilation.Two_qubit { qubits = (left, right); gate }) ->
+                (Compilation.Abstract_op.Two_qubit { qubits = (left, right); gate }) ->
                 incr rewritten;
                 List.iter emit
                   (synthesize_two_qubit ?location:located.location ~left ~right

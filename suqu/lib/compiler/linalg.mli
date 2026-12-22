@@ -2,8 +2,7 @@
 
     This module owns the numeric value types ([complex], [matrix], [su2],
     [single_qubit], [two_qubit]) and the small exact operations used to
-    validate and synthesize gates.  [Compilation] re-exports this API so
-    existing callers keep working; new code should prefer [Linalg]. *)
+    validate and synthesize gates.  Callers use [Linalg] directly. *)
 
 exception Invalid_unitary of string
 

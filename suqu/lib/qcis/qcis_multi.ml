@@ -39,9 +39,15 @@ let used_names (program : Qcis.program) =
   List.iter
     (fun (instruction : Qcis.instruction) ->
       match instruction with
-      | Qcis.Gate { qubit; _ } | Qcis.Idle { qubit; _ } -> add_qubit qubit
+      | Qcis.Gate { qubit; _ }
+      | Qcis.Rotation { qubit; _ }
+      | Qcis.Virtual_z { qubit; _ }
+      | Qcis.Idle { qubit; _ } -> add_qubit qubit
       | Qcis.Measure { qubits = measured; _ } -> List.iter add_qubit measured
       | Qcis.Cz { coupler; _ } -> add_coupler coupler
+      | Qcis.Cnot { control; target; _ } ->
+          add_qubit control;
+          add_qubit target
       | Qcis.Barrier _ -> ())
     program.Qcis.instructions;
   (List.rev !qubits, List.rev !couplers)
@@ -51,7 +57,8 @@ let gated_qubits (program : Qcis.program) =
   let names = ref [] in
   List.iter
     (function
-      | Qcis.Gate { qubit; _ } when not (Hashtbl.mem seen qubit) ->
+      | (Qcis.Gate { qubit; _ } | Qcis.Rotation { qubit; _ })
+        when not (Hashtbl.mem seen qubit) ->
           Hashtbl.add seen qubit ();
           names := qubit :: !names
       | _ -> ())
@@ -76,7 +83,7 @@ let cz_couplers (program : Qcis.program) =
    - couplers reference distinct modes and valid modes;
    - every event starts at its block start, ends within the block, and the
      block duration equals the longest event. *)
-let validate_multi_inputs ~(model : Hamiltonian.t) (calibration : Calibration.table)
+let validate_multi_inputs ~(model : Hamiltonian.t) (calibration : Calibration.Table.t)
     (program : Qcis.program) (schedule : Pulse_schedule.t) =
   let mode_count = List.length model.nlevel in
   let mode_dim mode =
@@ -89,7 +96,7 @@ let validate_multi_inputs ~(model : Hamiltonian.t) (calibration : Calibration.ta
   let qubit_modes = Hashtbl.create 16 in
   List.iter
     (fun name ->
-      let qubit = Calibration.qubit calibration name in
+      let qubit = Calibration.Table.qubit calibration name in
       let dim = mode_dim qubit.mode in
       (match Hashtbl.find_opt qubit_modes qubit.mode with
       | Some other when other <> name ->
@@ -114,11 +121,11 @@ let validate_multi_inputs ~(model : Hamiltonian.t) (calibration : Calibration.ta
     used_qubits;
   List.iter
     (fun name ->
-      let coupler = Calibration.coupler calibration name in
+      let coupler = Calibration.Table.coupler calibration name in
       ignore (mode_dim coupler.target_mode);
       let left, right = coupler.qubits in
-      let left_qubit = Calibration.qubit calibration left in
-      let right_qubit = Calibration.qubit calibration right in
+      let left_qubit = Calibration.Table.qubit calibration left in
+      let right_qubit = Calibration.Table.qubit calibration right in
       ignore (mode_dim left_qubit.mode);
       ignore (mode_dim right_qubit.mode);
       if left_qubit.mode = right_qubit.mode then
@@ -127,7 +134,7 @@ let validate_multi_inputs ~(model : Hamiltonian.t) (calibration : Calibration.ta
     used_couplers;
   List.iter
     (fun name ->
-      let qubit = Calibration.qubit calibration name in
+      let qubit = Calibration.Table.qubit calibration name in
       let dim = mode_dim qubit.mode in
       if dim < 2 then
         input_error
@@ -492,13 +499,13 @@ let transformed_number_shift builder basis omega =
 (* -------------------------------------------------------------------------- *)
 
 type gate_event = {
-  envelope : Calibration.envelope;
+  envelope : Calibration_common.Envelope.t;
   phase : float;
   duration : float;
 }
 
 type flux_event = {
-  flux_envelope : Calibration.envelope;
+  flux_envelope : Calibration_common.Envelope.t;
   flux_duration : float;
 }
 
@@ -561,8 +568,8 @@ type drive_timeline = {
 
 (* Sample one calibrated envelope on the same local grid used for the block
    timeline; DRAG uses the qubit anharmonicity, flux envelopes pass 0. *)
-let sample_event_waveform ~base_dt ~anharmonicity_ghz (envelope : Calibration.envelope) =
-  let duration = envelope.Calibration.duration_ns in
+let sample_event_waveform ~base_dt ~anharmonicity_ghz (envelope : Calibration_common.Envelope.t) =
+  let duration = envelope.Calibration_common.Envelope.duration_ns in
   let times = event_local_grid ~base_dt ~duration in
   (times, waveform_samples ~anharmonicity_ghz envelope times)
 
@@ -572,7 +579,7 @@ let sample_event_waveform ~base_dt ~anharmonicity_ghz (envelope : Calibration.en
    coupler flux channels.  Samples at coincident block boundaries replace the
    earlier value so pulses start sharply. *)
 let build_multi_timeline ~(frame : Calibration.frame) ~sample_dt
-    ~(calibration : Calibration.table) ~(gated : string list)
+    ~(calibration : Calibration.Table.t) ~(gated : string list)
     ~(couplers : string list) (schedule : Pulse_schedule.t) =
   let active_qubits = gated in
   let active_couplers = couplers in
@@ -607,7 +614,7 @@ let build_multi_timeline ~(frame : Calibration.frame) ~sample_dt
           all_keys
   in
   let active_qubit_records =
-    List.map (fun name -> Calibration.qubit calibration name) active_qubits
+    List.map (fun name -> Calibration.Table.qubit calibration name) active_qubits
   in
   let block_base_dt ~has_gate block_duration =
     block_dt ~sample_dt ~frame ~qubits:active_qubit_records ~has_gate
@@ -622,13 +629,13 @@ let build_multi_timeline ~(frame : Calibration.frame) ~sample_dt
           (fun (event : Pulse_schedule.event) ->
             match (event.kind, event.channel) with
             | Pulse_schedule.Gate gate, Pulse_schedule.Qubit name ->
-                let qubit = Calibration.qubit calibration name in
+                let qubit = Calibration.Table.qubit calibration name in
                 let envelope = envelope_for_gate qubit gate in
                 let phase = Option.value event.drive_phase_rad ~default:0.0 in
                 Hashtbl.replace gate_events name
                   { envelope; phase; duration = event.pulse_duration_ns }
             | Pulse_schedule.Flux, Pulse_schedule.Coupler name ->
-                let coupler = Calibration.coupler calibration name in
+                let coupler = Calibration.Table.coupler calibration name in
                 Hashtbl.replace flux_events name
                   {
                     flux_envelope = coupler.flux;
@@ -670,7 +677,7 @@ let build_multi_timeline ~(frame : Calibration.frame) ~sample_dt
         let waveform_cache : (string, float array * Ir.scalar array) Hashtbl.t =
           Hashtbl.create 8
         in
-        let cached_waveform key ~anharmonicity (envelope : Calibration.envelope) =
+        let cached_waveform key ~anharmonicity (envelope : Calibration_common.Envelope.t) =
           match Hashtbl.find_opt waveform_cache key with
           | Some cached -> cached
           | None ->
@@ -687,7 +694,7 @@ let build_multi_timeline ~(frame : Calibration.frame) ~sample_dt
         (* qubit drive rows *)
         List.iter
           (fun name ->
-            let qubit = Calibration.qubit calibration name in
+            let qubit = Calibration.Table.qubit calibration name in
             match Hashtbl.find_opt gate_events name with
             | None -> ()
             | Some gate_event ->
@@ -797,7 +804,7 @@ let local_basis_projector builder ~dim ~bit =
    Measured modes are projected onto |bit> in the local eigenbasis (rotating)
    or computational basis (lab); unmeasured modes get identity factors. *)
 let append_measurement_projectors builder ~(frame : Calibration.frame)
-    ~(model : Hamiltonian.t) (calibration : Calibration.table)
+    ~(model : Hamiltonian.t) (calibration : Calibration.Table.t)
     ~(bases : mode_basis list) ~(vdag : int option) ~(state_index : int)
     (schedule : Pulse_schedule.t) =
   let measurements = schedule.measurements in
@@ -807,7 +814,7 @@ let append_measurement_projectors builder ~(frame : Calibration.frame)
       let measured_modes =
         List.map
           (fun name ->
-            let qubit = Calibration.qubit calibration name in
+            let qubit = Calibration.Table.qubit calibration name in
             (name, qubit.mode))
           measurements
       in
@@ -828,7 +835,7 @@ let append_measurement_projectors builder ~(frame : Calibration.frame)
                       | [] -> assert false
                       | name :: rest ->
                           if
-                            (Calibration.qubit calibration name).mode = mode
+                            (Calibration.Table.qubit calibration name).mode = mode
                           then index
                           else find (index + 1) rest
                     in
@@ -873,8 +880,27 @@ let append_measurement_projectors builder ~(frame : Calibration.frame)
    - rotating-frame initial state is V^dag|0...0>, lab frame uses the engine
      default; terminal measurement projectors are appended last. *)
 let compile ?frame ?sample_dt ?virtual_z_ops (model : Hamiltonian.t)
-    (calibration : Calibration.table) (program : Qcis.program) =
+    (calibration : Calibration.Table.t) (program : Qcis.program) =
   validate_sample_dt sample_dt;
+  let program, boundary_map = Qcis_synth.expand_program calibration program in
+  let virtual_z_ops =
+    match virtual_z_ops with
+    | None -> None
+    | Some ops ->
+        let count_original = Array.length boundary_map - 1 in
+        let map_index index =
+          if index <= count_original then boundary_map.(index)
+          else boundary_map.(count_original) + (index - count_original)
+        in
+        Some
+          (List.map
+             (fun (op : Pulse_schedule.virtual_z_op) ->
+               {
+                 op with
+                 at_instruction_index = map_index op.at_instruction_index;
+               })
+             ops)
+  in
   let frame = Option.value frame ~default:calibration.frame in
   let used_qubits, used_couplers = used_names program in
   if used_qubits = [] && used_couplers = [] then { Ir.ops = [] }
@@ -889,7 +915,7 @@ let compile ?frame ?sample_dt ?virtual_z_ops (model : Hamiltonian.t)
     validate_lab_sampling ~sample_dt ~frame
       ~qubits:
         (List.map
-           (fun name -> (Some name, Calibration.qubit calibration name))
+           (fun name -> (Some name, Calibration.Table.qubit calibration name))
            gated);
     let builder, base, bare_hamiltonian = start_program model in
     let mode_count = List.length model.nlevel in
@@ -944,7 +970,7 @@ let compile ?frame ?sample_dt ?virtual_z_ops (model : Hamiltonian.t)
     let basis_of_mode mode = List.nth bases mode in
     List.iter
       (fun name ->
-        let qubit = Calibration.qubit calibration name in
+        let qubit = Calibration.Table.qubit calibration name in
         match frame with
         | Calibration.Rotating ->
             let basis = basis_of_mode qubit.mode in
@@ -980,7 +1006,7 @@ let compile ?frame ?sample_dt ?virtual_z_ops (model : Hamiltonian.t)
       gated;
     List.iter
       (fun name ->
-        let coupler = Calibration.coupler calibration name in
+        let coupler = Calibration.Table.coupler calibration name in
         let derivative =
           append_flux_derivative builder model base.workspace_nlevel
             base.phi_scale coupler.target_mode
@@ -1046,16 +1072,21 @@ let compile ?frame ?sample_dt ?virtual_z_ops (model : Hamiltonian.t)
    transmon (Ej from f01 and anharmonicity) with no static coupling.  CZ
    programs are rejected because the calibration table has no circuit-level
    inductance/capacitance coupling. *)
-let synthesize_model_multi (calibration : Calibration.table) (program : Qcis.program) =
+let synthesize_model_multi (calibration : Calibration.Table.t) (program : Qcis.program) =
   let used_qubits, used_couplers = used_names program in
-  if used_couplers <> [] then
+  let has_cnot =
+    List.exists
+      (function Qcis.Cnot _ -> true | _ -> false)
+      program.instructions
+  in
+  if used_couplers <> [] || has_cnot then
     input_error
-      "multi-qubit QCIS with CZ requires a positional circuit JSON; the \
+      "multi-qubit QCIS with CZ/CNOT requires a positional circuit JSON; the \
        calibration table does not define static inter-mode coupling";
   let modes =
     List.map
       (fun name ->
-        let qubit : Calibration.qubit = Calibration.qubit calibration name in
+        let qubit : Calibration.qubit = Calibration.Table.qubit calibration name in
         (qubit.mode, qubit))
       used_qubits
   in

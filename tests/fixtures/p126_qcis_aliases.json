@@ -1,0 +1,361 @@
+{
+  "alias_pairs": [
+    {
+      "name": "single_measure",
+      "program_m": "M Q01\n",
+      "program_measure": "MEASURE Q01\n"
+    },
+    {
+      "name": "multi_measure",
+      "program_m": "M Q02 Q01\n",
+      "program_measure": "MEASURE Q02 Q01\n"
+    },
+    {
+      "name": "after_pi_half",
+      "program_m": "X2P Q01\nB Q01\nM Q01\n",
+      "program_measure": "X2P Q01\nB Q01\nMEASURE Q01\n"
+    }
+  ],
+  "builder_gate_cases": [
+    {
+      "arguments": [],
+      "opcode": "Z",
+      "qubit": "Q01",
+      "text": "Z Q01"
+    },
+    {
+      "arguments": [],
+      "opcode": "H",
+      "qubit": "Q01",
+      "text": "H Q01"
+    },
+    {
+      "arguments": [
+        0.35
+      ],
+      "opcode": "XY",
+      "qubit": "Q01",
+      "text": "XY Q01 0.35"
+    },
+    {
+      "arguments": [
+        0.25
+      ],
+      "opcode": "RZ",
+      "qubit": "Q01",
+      "text": "RZ Q01 0.25"
+    },
+    {
+      "arguments": [
+        0.3,
+        0.5
+      ],
+      "opcode": "RXY",
+      "qubit": "Q02",
+      "text": "RXY Q02 0.3 0.5"
+    }
+  ],
+  "calibration_template": {
+    "couplers": {
+      "G0102": {
+        "flux": {
+          "drag_coeff": 0.0,
+          "duration_ns": 20.0,
+          "peak_amp": 0.05,
+          "shape": "cosine",
+          "sigma": 5.0
+        },
+        "qubits": [
+          "Q01",
+          "Q02"
+        ],
+        "target_mode": 0
+      }
+    },
+    "frame": "rotating",
+    "qubits": {
+      "Q01": {
+        "anharmonicity_ghz": -0.20748881623945667,
+        "f01_ghz": 4.627178457166741,
+        "mode": 0,
+        "pi": {
+          "drag_coeff": 0.0,
+          "duration_ns": 20.0,
+          "peak_amp": 0.6438973531283141,
+          "shape": "cosine",
+          "sigma": 5.0
+        },
+        "pi_half": {
+          "drag_coeff": 0.0,
+          "duration_ns": 12.0,
+          "peak_amp": 0.4485384135185064,
+          "shape": "gaussian",
+          "sigma": 3.0
+        }
+      },
+      "Q02": {
+        "anharmonicity_ghz": -0.1861797696751113,
+        "f01_ghz": 4.277311156152743,
+        "mode": 1,
+        "pi": {
+          "drag_coeff": 0.0,
+          "duration_ns": 20.0,
+          "peak_amp": 0.6438973531283141,
+          "shape": "cosine",
+          "sigma": 5.0
+        },
+        "pi_half": {
+          "drag_coeff": 0.0,
+          "duration_ns": 12.0,
+          "peak_amp": 0.44818766499541235,
+          "shape": "gaussian",
+          "sigma": 3.0
+        }
+      }
+    }
+  },
+  "coupled_circuit": {
+    "capacitance": [
+      [
+        8.5e-14,
+        -2e-17
+      ],
+      [
+        -2e-17,
+        9.5e-14
+      ]
+    ],
+    "flux": [
+      [
+        0.125,
+        0.0
+      ],
+      [
+        0.0,
+        -0.08
+      ]
+    ],
+    "inductance": [
+      [
+        1e+20,
+        1e+20
+      ],
+      [
+        1e+20,
+        1e+20
+      ]
+    ],
+    "junc_ratio": [
+      [
+        1.2,
+        1.0
+      ],
+      [
+        1.0,
+        1.1
+      ]
+    ],
+    "resistance": [
+      [
+        10000.0,
+        10500.0
+      ],
+      [
+        10500.0,
+        11000.0
+      ]
+    ],
+    "structure_index": [
+      1,
+      1
+    ],
+    "trunc_ener_level": [
+      3,
+      3
+    ]
+  },
+  "deferred_opcodes": [
+    {
+      "error": "QCIS line 1: unsupported QCIS instruction \"SET\" (not implemented in the QCIS v1 subset)",
+      "opcode": "SET",
+      "program": "SET Q01 0\n"
+    },
+    {
+      "error": "QCIS line 1: unsupported QCIS instruction \"CMT\" (not implemented in the QCIS v1 subset)",
+      "opcode": "CMT",
+      "program": "CMT Q01 0\n"
+    },
+    {
+      "error": "QCIS line 1: unsupported QCIS instruction \"SWP\" (not implemented in the QCIS v1 subset)",
+      "opcode": "SWP",
+      "program": "SWP Q01 Q02\n"
+    },
+    {
+      "error": "QCIS line 1: unsupported QCIS instruction \"ISWP\" (not implemented in the QCIS v1 subset)",
+      "opcode": "ISWP",
+      "program": "ISWP Q01 Q02\n"
+    },
+    {
+      "error": "QCIS line 1: unsupported QCIS instruction \"SISWP\" (not implemented in the QCIS v1 subset)",
+      "opcode": "SISWP",
+      "program": "SISWP Q01 Q02\n"
+    },
+    {
+      "error": "QCIS line 1: unsupported QCIS instruction \"FSIM\" (not implemented in the QCIS v1 subset)",
+      "opcode": "FSIM",
+      "program": "FSIM Q01 Q02 0.5\n"
+    },
+    {
+      "error": "QCIS line 1: unsupported QCIS instruction \"CP\" (not implemented in the QCIS v1 subset)",
+      "opcode": "CP",
+      "program": "CP Q01 Q02 0.5\n"
+    },
+    {
+      "error": "QCIS line 1: unsupported QCIS instruction \"X12\" (not implemented in the QCIS v1 subset)",
+      "opcode": "X12",
+      "program": "X12 Q01\n"
+    },
+    {
+      "error": "QCIS line 1: unsupported QCIS instruction \"X23\" (not implemented in the QCIS v1 subset)",
+      "opcode": "X23",
+      "program": "X23 Q01\n"
+    },
+    {
+      "error": "QCIS line 1: unsupported QCIS instruction \"AXY\" (not implemented in the QCIS v1 subset)",
+      "opcode": "AXY",
+      "program": "AXY Q01 0 0 0\n"
+    },
+    {
+      "error": "QCIS line 1: unsupported QCIS instruction \"DTN\" (not implemented in the QCIS v1 subset)",
+      "opcode": "DTN",
+      "program": "DTN Q01 0\n"
+    },
+    {
+      "error": "QCIS line 1: unsupported QCIS instruction \"PLS\" (not implemented in the QCIS v1 subset)",
+      "opcode": "PLS",
+      "program": "PLS Q01 0\n"
+    },
+    {
+      "error": "QCIS line 1: unsupported QCIS instruction \"PLSXY\" (not implemented in the QCIS v1 subset)",
+      "opcode": "PLSXY",
+      "program": "PLSXY Q01 0\n"
+    },
+    {
+      "error": "QCIS line 1: unsupported QCIS instruction \"R\" (not implemented in the QCIS v1 subset)",
+      "opcode": "R",
+      "program": "R Q01\n"
+    }
+  ],
+  "invalid_programs": [
+    {
+      "error": "QCIS line 1: measurement M requires at least one Q target",
+      "program": "M\n"
+    },
+    {
+      "error": "QCIS line 1: measurement M requires at least one Q target",
+      "program": "MEASURE\n"
+    },
+    {
+      "error": "QCIS line 1: duplicate measurement target \"Q01\"",
+      "program": "M Q01 Q01\n"
+    },
+    {
+      "error": "QCIS line 1: duplicate measurement target \"Q01\"",
+      "program": "MEASURE Q01 Q01\n"
+    },
+    {
+      "error": "QCIS line 1: invalid qubit target \"X\" (expected a Q target followed by digits)",
+      "program": "MEASURE X\n"
+    },
+    {
+      "error": "QCIS line 1: invalid qubit target \"G01\" (expected a Q target followed by digits)",
+      "program": "MEASURE Q01 G01\n"
+    },
+    {
+      "error": "QCIS line 2: instruction after terminal measurement M",
+      "program": "MEASURE Q01\nX Q01\n"
+    },
+    {
+      "error": "QCIS line 3: only one terminal measurement M is allowed",
+      "program": "M Q01\nB Q01\nMEASURE Q01\n"
+    },
+    {
+      "error": "QCIS line 2: only one terminal measurement M is allowed",
+      "program": "MEASURE Q01\nM Q01\n"
+    },
+    {
+      "error": "QCIS line 1: instruction \"XY\" takes a Q target and an azimuth in radians",
+      "program": "XY Q01\n"
+    },
+    {
+      "error": "QCIS line 1: XY azimuth \"nan\" must be a finite number of radians",
+      "program": "XY Q01 nan\n"
+    },
+    {
+      "error": "QCIS line 1: RZ angle \"inf\" must be a finite number of radians",
+      "program": "RZ Q01 inf\n"
+    },
+    {
+      "error": "QCIS line 1: instruction \"RXY\" takes a Q target, an azimuth and an angle in radians",
+      "program": "RXY Q01 0.1\n"
+    },
+    {
+      "error": "QCIS line 1: RX \"nan\" must be a finite number of radians",
+      "program": "RX Q01 nan\n"
+    },
+    {
+      "error": "QCIS line 1: CNOT control and target must be distinct qubits (got \"Q01\")",
+      "program": "CNOT Q01 Q01\n"
+    },
+    {
+      "error": "QCIS line 1: instruction \"CNOT\" takes two Q targets (control and target)",
+      "program": "CNOT Q01\n"
+    },
+    {
+      "error": "QCIS line 1: duplicate barrier target \"Q01\"",
+      "program": "B Q01 Q01\n"
+    },
+    {
+      "error": "QCIS line 1: idle duration 0 must be positive",
+      "program": "I Q01 0\n"
+    },
+    {
+      "error": "QCIS line 1: idle duration \"nan\" must be a positive finite number of nanoseconds",
+      "program": "I Q01 nan\n"
+    },
+    {
+      "error": "QCIS line 1: instruction \"Z\" takes exactly one Q target",
+      "program": "Z Q01 Q02\n"
+    },
+    {
+      "error": "QCIS line 1: instruction \"CZ\" takes exactly one G coupler target",
+      "program": "CZ G0102 G0102\n"
+    },
+    {
+      "error": "QCIS line 1: invalid qubit target \"X\" (expected a Q target followed by digits)",
+      "program": "H X\n"
+    }
+  ],
+  "provenance": {
+    "imports_pysuqu": false,
+    "imports_qutip": false,
+    "imports_qutip_test_stub": false,
+    "method": "independent QCIS v1 grammar expectations for MEASURE as an exact alias of M, shared OCaml/Python validation wording, and deferred opcode rejection; P118 circuit/calibration templates; no engine output used as reference",
+    "reference_class": "independent_numpy_scipy",
+    "uses_engine_output_as_reference": false
+  },
+  "schema": "suqu.fixture.p126_qcis_aliases.v1",
+  "tolerance": 0.0,
+  "valid_programs": [
+    "X Q01\nY Q02\nX2P Q01\nX2M Q02\nY2P Q01\nY2M Q02\n",
+    "XY Q01 0.35\nXY2P Q02 0.35\nXY2M Q01 0.35\n",
+    "Z Q01\nS Q01\nSD Q01\nT Q01\nTD Q01\nRZ Q01 0.25\n",
+    "H Q01\nRX Q01 0.5\nRY Q02 -0.5\nRXY Q01 0.3 0.5\n",
+    "CNOT Q01 Q02\nB Q01 Q02\n",
+    "B Q01 G0102 R0102\n",
+    "I Q01 4.5\n",
+    "M Q01 Q02\n",
+    "MEASURE Q01 Q02\n",
+    "X Q01\nB Q01\nMEASURE Q01\n"
+  ]
+}

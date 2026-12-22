@@ -79,8 +79,8 @@ let parse_model fixture model_name =
   let circuit_json = json_field "circuit" model_json in
   let spec = Frontend.parse_circuit_spec circuit_json in
   let num_modes = List.length spec.Ast.trunc_ener_level in
-  let calibration : Calibration.table =
-    Calibration.of_json ~num_modes (json_field "calibration" model_json)
+  let calibration : Calibration.Table.t =
+    Calibration.Table.of_json ~num_modes (json_field "calibration" model_json)
   in
   (spec, calibration)
 
@@ -99,7 +99,7 @@ let compile_case fixture model_cache case =
   let frame =
     match List.assoc_opt "frame" (match case with `Assoc fields -> fields | _ -> []) with
     | Some (`String value) -> Calibration.frame_of_string value
-    | _ -> (calibration : Calibration.table).frame
+    | _ -> (calibration : Calibration.Table.t).frame
   in
   let compiled = Qcis_compile.compile ~frame model calibration program in
   ignore (Ir.validate_program compiled);
@@ -160,7 +160,7 @@ let timing_from_json entry =
   let calibration =
     let fixture = load_fixture () in
     let model_json = json_field "single" (json_field "models" fixture) in
-    Calibration.of_json ~num_modes:1 (json_field "calibration" model_json)
+    Calibration.Table.of_json ~num_modes:1 (json_field "calibration" model_json)
   in
   let virtual_z_ops =
     List.map
@@ -252,7 +252,7 @@ let test_truncation_compiles_and_converges _ =
         in
         let spec = Frontend.parse_circuit_spec circuit in
         let calibration =
-          Calibration.of_json ~num_modes:1 (json_field "calibration" model_json)
+          Calibration.Table.of_json ~num_modes:1 (json_field "calibration" model_json)
         in
         let model = Hamiltonian.of_circuit_spec spec in
         let program = Qcis.parse (json_string "program" entry) in
@@ -341,15 +341,15 @@ let test_rejections _ =
       let program_text = json_string "program" rejection in
       if frame_override <> None then
         expect_input_error ~needle (fun () ->
-            Calibration.of_json ~num_modes calibration_json)
+            Calibration.Table.of_json ~num_modes calibration_json)
       else if omit_circuit then
         expect_input_error ~needle (fun () ->
-            let calibration = Calibration.of_json ~num_modes calibration_json in
+            let calibration = Calibration.Table.of_json ~num_modes calibration_json in
             let program = Qcis.parse program_text in
             Qcis_compile.compile_from_calibration calibration program)
       else
         expect_input_error ~needle (fun () ->
-            let calibration = Calibration.of_json ~num_modes calibration_json in
+            let calibration = Calibration.Table.of_json ~num_modes calibration_json in
             let program = Qcis.parse program_text in
             let model = Hamiltonian.of_circuit_spec spec in
             Qcis_compile.compile model calibration program))

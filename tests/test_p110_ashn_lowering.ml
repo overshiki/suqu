@@ -68,8 +68,7 @@ let test_incomplete_rejected _context =
     Compilation.make_program
       [
         Compilation.located_abstract ~location:(Compilation.make_location 1)
-          (Compilation.Single_qubit
-             { qubit = "Q0"; gate = Compilation.single_qubit_x });
+          (Compilation.Abstract_op.single_qubit "Q0" Linalg.single_qubit_x);
       ]
   in
   expect_incomplete ~name:"abstract single" (fun () ->
@@ -79,7 +78,7 @@ let test_incomplete_rejected _context =
     Compilation.make_program
       [
         Compilation.located_physical ~location:(Compilation.make_location 2)
-          (Compilation.make_physical_op ~isa:"qcis" ~name:"X2P"
+          (Compilation.Physical_op.make ~isa:"qcis" ~name:"X2P"
              ~targets:[ "Q0" ] ());
       ]
   in

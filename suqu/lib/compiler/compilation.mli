@@ -45,69 +45,70 @@ val make_location : ?file:string -> ?column:int -> int -> location
 val location_to_string : location -> string
 val format_location : location option -> string
 
-(** {2 Exact unitary payloads}
-
-    Re-exported from [Linalg], the single source of exact complex-matrix,
-    SU(2) and two-qubit KAK/Weyl arithmetic. *)
-include module type of Linalg
-
 (** {2 Abstract operations} *)
 
-type abstract_op =
-  | Single_qubit of { qubit : string; gate : single_qubit }
-  | Two_qubit of { qubits : string * string; gate : two_qubit }
-  | Measure of { qubits : string list }
-  | Barrier of { qubits : string list }
-  | Idle of { qubit : string; duration_ns : float }
+module Abstract_op : sig
+  type t = private
+    | Single_qubit of { qubit : string; gate : Linalg.single_qubit }
+    | Two_qubit of { qubits : string * string; gate : Linalg.two_qubit }
+    | Measure of { qubits : string list }
+    | Barrier of { qubits : string list }
+    | Idle of { qubit : string; duration_ns : float }
 
-val abstract_single_qubit : string -> single_qubit -> abstract_op
-val abstract_two_qubit : string * string -> two_qubit -> abstract_op
-val abstract_measure : string list -> abstract_op
-val abstract_barrier : string list -> abstract_op
-val abstract_idle : string -> float -> abstract_op
-
-val abstract_op_name : abstract_op -> qualified_name
+  val single_qubit : string -> Linalg.single_qubit -> t
+  val two_qubit : string * string -> Linalg.two_qubit -> t
+  val measure : string list -> t
+  val barrier : string list -> t
+  val idle : string -> float -> t
+  val validate : t -> unit
+  val short_name : t -> string
+end
 
 (** {2 Physical operations and mixed programs} *)
 
-type parameter_value =
-  | Float of float
-  | Int of int
-  | Bool of bool
-  | String of string
-  | Float_list of float list
-  | String_list of string list
+module Physical_op : sig
+  module Parameter : sig
+    type t =
+      | Float of float
+      | Int of int
+      | Bool of bool
+      | String of string
+      | Float_list of float list
+      | String_list of string list
+  end
 
-type physical_op = private {
-  isa : isa_id;
-  name : string;
-  targets : string list;
-  parameters : (string * parameter_value) list;
-}
-(** A physical operation is tagged with the instruction set that owns its
-    semantics. [targets] and [parameters] are interpreted by that instruction
-    set. *)
+  type t = private {
+    isa : isa_id;
+    name : string;
+    targets : string list;
+    parameters : (string * Parameter.t) list;
+  }
+  (** A physical operation is tagged with the instruction set that owns its
+      semantics. [targets] and [parameters] are interpreted by that
+      instruction set. *)
 
-val make_physical_op :
-  isa:isa_id ->
-  name:string ->
-  targets:string list ->
-  ?parameters:(string * parameter_value) list ->
-  unit ->
-  physical_op
-val physical_op_name : physical_op -> qualified_name
+  val make :
+    isa:isa_id ->
+    name:string ->
+    targets:string list ->
+    ?parameters:(string * Parameter.t) list ->
+    unit ->
+    t
+  val validate : t -> unit
+  val name : t -> qualified_name
+end
 
 type operation =
-  | Abstract of abstract_op
-  | Physical of physical_op
+  | Abstract of Abstract_op.t
+  | Physical of Physical_op.t
 
 type located_operation = {
   location : location option;
   operation : operation;
 }
 
-val located_abstract : ?location:location -> abstract_op -> located_operation
-val located_physical : ?location:location -> physical_op -> located_operation
+val located_abstract : ?location:location -> Abstract_op.t -> located_operation
+val located_physical : ?location:location -> Physical_op.t -> located_operation
 
 type program = private { operations : located_operation list }
 

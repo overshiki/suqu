@@ -1,20 +1,103 @@
 (** QCIS v1 instruction set and resolver.
 
-    This module owns the QCIS ISA semantics: legal native gates (X, Y, X2P,
-    X2M, Y2P, Y2M), CZ on G couplers, idle, barrier and terminal measurement;
+    This module owns the QCIS ISA semantics: native gates (X, Y, X2P, X2M,
+    Y2P, Y2M and azimuth-bearing XY/XY2P/XY2M), virtual-Z phase gates (Z, S,
+    SD, T, TD, RZ), rotation macros (H, RX, RY, RXY), CZ on G couplers, CNOT,
+    idle, barrier and terminal measurement (M or its exact alias MEASURE);
     target naming rules; phase conventions; and conversion to/from the
     format-neutral [Compilation] mixed-circuit representation.  Syntax lives
     in [Qcis_format] and calibration/scheduling live in their own modules. *)
 
 exception Input_error = Frontend.Input_error
 
-type gate = X | Y | X2P | X2M | Y2P | Y2M
+module Gate = struct
+  type t =
+    | X
+    | Y
+    | X2P
+    | X2M
+    | Y2P
+    | Y2M
+    | XY of float
+    | XY2P of float
+    | XY2M of float
+
+  let name = function
+    | X -> "X"
+    | Y -> "Y"
+    | X2P -> "X2P"
+    | X2M -> "X2M"
+    | Y2P -> "Y2P"
+    | Y2M -> "Y2M"
+    | XY _ -> "XY"
+    | XY2P _ -> "XY2P"
+    | XY2M _ -> "XY2M"
+
+  let of_string = function
+    | "X" -> Some X
+    | "Y" -> Some Y
+    | "X2P" -> Some X2P
+    | "X2M" -> Some X2M
+    | "Y2P" -> Some Y2P
+    | "Y2M" -> Some Y2M
+    | _ -> None
+
+  let phase_rad = function
+    | X | X2P -> 0.0
+    | Y | Y2P -> Float.pi /. 2.0
+    | X2M -> Float.pi
+    | Y2M -> -.Float.pi /. 2.0
+    | XY azimuth_rad | XY2P azimuth_rad -> azimuth_rad
+    | XY2M azimuth_rad -> azimuth_rad -. Float.pi
+
+  (* Effective drive phase = intrinsic gate phase + accumulated virtual-Z. *)
+  let drive_phase_rad gate ~virtual_z_rad =
+    if not (Float.is_finite virtual_z_rad) then
+      invalid_arg "drive_phase_rad: virtual_z_rad must be finite";
+    phase_rad gate +. virtual_z_rad
+end
+
+(** Textual virtual-Z gate with zero physical duration. *)
+module Phase_gate = struct
+  type t = Z | S | SD | T | TD | RZ of float
+
+  let name = function
+    | Z -> "Z"
+    | S -> "S"
+    | SD -> "SD"
+    | T -> "T"
+    | TD -> "TD"
+    | RZ _ -> "RZ"
+
+  let radians = function
+    | Z -> Float.pi
+    | S -> Float.pi /. 2.0
+    | SD -> -.Float.pi /. 2.0
+    | T -> Float.pi /. 4.0
+    | TD -> -.Float.pi /. 4.0
+    | RZ angle -> angle
+end
+
+module Rotation = struct
+  type t =
+    | H
+    | RX of float
+    | RY of float
+    | RXY of { azimuth_rad : float; angle_rad : float }
+end
+
+open Gate
+open Phase_gate
+open Rotation
 
 type barrier = { line : int; targets : string list }
 
 type instruction =
-  | Gate of { line : int; gate : gate; qubit : string }
+  | Gate of { line : int; gate : Gate.t; qubit : string }
+  | Rotation of { line : int; qubit : string; rotation : Rotation.t }
+  | Virtual_z of { line : int; qubit : string; phase : Phase_gate.t }
   | Cz of { line : int; coupler : string }
+  | Cnot of { line : int; control : string; target : string }
   | Idle of { line : int; qubit : string; duration_ns : float }
   | Measure of { line : int; qubits : string list }
   | Barrier of barrier
@@ -29,36 +112,7 @@ type program = {
   blocks : block list;
 }
 
-let gate_name = function
-  | X -> "X"
-  | Y -> "Y"
-  | X2P -> "X2P"
-  | X2M -> "X2M"
-  | Y2P -> "Y2P"
-  | Y2M -> "Y2M"
-
-let gate_of_string = function
-  | "X" -> Some X
-  | "Y" -> Some Y
-  | "X2P" -> Some X2P
-  | "X2M" -> Some X2M
-  | "Y2P" -> Some Y2P
-  | "Y2M" -> Some Y2M
-  | _ -> None
-
-let gate_phase_rad = function
-  | X | X2P -> 0.0
-  | Y | Y2P -> Float.pi /. 2.0
-  | X2M -> Float.pi
-  | Y2M -> -.Float.pi /. 2.0
-
-(* Effective drive phase = intrinsic gate phase + accumulated virtual-Z.
-   The measurement basis phase cancels the accumulated virtual-Z at readout. *)
-let drive_phase_rad gate ~virtual_z_rad =
-  if not (Float.is_finite virtual_z_rad) then
-    invalid_arg "drive_phase_rad: virtual_z_rad must be finite";
-  gate_phase_rad gate +. virtual_z_rad
-
+(* The measurement basis phase cancels accumulated virtual-Z at readout. *)
 let measurement_basis_rad ~virtual_z_rad =
   if not (Float.is_finite virtual_z_rad) then
     invalid_arg "measurement_basis_rad: virtual_z_rad must be finite";
@@ -73,6 +127,28 @@ let is_qubit = Qcis_format.is_qubit
 let is_coupler = Qcis_format.is_coupler
 let is_readout = Qcis_format.is_readout
 let is_agent = Qcis_format.is_agent
+
+(* QCIS v1 deliberately leaves these opcodes out; reject them with an
+   explicit message instead of treating them as unknown mnemonics. *)
+let deferred_instructions =
+  [
+    "SET";
+    "CMT";
+    "SWP";
+    "ISWP";
+    "SISWP";
+    "FSIM";
+    "CP";
+    "X12";
+    "X23";
+    "AXY";
+    "DTN";
+    "PLS";
+    "PLSXY";
+    "R";
+  ]
+
+let is_deferred_instruction opcode = List.mem opcode deferred_instructions
 
 let require_qubit line ~role token =
   if not (is_qubit token) then
@@ -101,6 +177,32 @@ let parse_idle_duration line text =
   | _ ->
       error line "idle duration %S must be a positive finite number of nanoseconds" text
 
+let parse_phase_angle line text =
+  match float_of_string_opt text with
+  | Some value when Float.is_finite value -> value
+  | _ ->
+      error line "RZ angle %S must be a finite number of radians" text
+
+let parse_azimuth line text =
+  match float_of_string_opt text with
+  | Some value when Float.is_finite value -> value
+  | _ ->
+      error line "XY azimuth %S must be a finite number of radians" text
+
+let parse_rotation_angle line ~what text =
+  match float_of_string_opt text with
+  | Some value when Float.is_finite value -> value
+  | _ ->
+      error line "%s %S must be a finite number of radians" what text
+
+let phase_gate_of_name = function
+  | "Z" -> Some Z
+  | "S" -> Some S
+  | "SD" -> Some SD
+  | "T" -> Some T
+  | "TD" -> Some TD
+  | _ -> None
+
 (* Turn one raw named operation into a typed instruction, validating arity,
    target token shape, and duration.  Unsupported QCIS mnemonics are explicit
    errors, not silently unknown operations. *)
@@ -108,7 +210,7 @@ let resolve_instruction (operation : Qcis_format.operation) =
   let line = operation.line in
   let opcode = operation.name in
   let arguments = operation.arguments in
-  match gate_of_string opcode with
+  match Gate.of_string opcode with
   | Some gate -> (
       match arguments with
       | [ token ] ->
@@ -117,10 +219,89 @@ let resolve_instruction (operation : Qcis_format.operation) =
       | _ -> error line "instruction %S takes exactly one Q target" opcode)
   | None -> (
       match opcode with
+      | "Z" | "S" | "SD" | "T" | "TD" -> (
+          match arguments with
+          | [ token ] ->
+              let qubit = require_qubit line ~role:"qubit target" token in
+              let phase =
+                match phase_gate_of_name opcode with
+                | Some phase -> phase
+                | None -> assert false
+              in
+              Virtual_z { line; qubit; phase }
+          | _ -> error line "instruction %S takes exactly one Q target" opcode)
+      | "RZ" -> (
+          match arguments with
+          | [ token; angle ] ->
+              let qubit = require_qubit line ~role:"qubit target" token in
+              let radians = parse_phase_angle line angle in
+              Virtual_z { line; qubit; phase = RZ radians }
+          | _ ->
+              error line
+                "instruction \"RZ\" takes a Q target and an angle in radians")
+      | "XY" | "XY2P" | "XY2M" -> (
+          match arguments with
+          | [ token; azimuth ] ->
+              let qubit = require_qubit line ~role:"qubit target" token in
+              let radians = parse_azimuth line azimuth in
+              let gate =
+                match opcode with
+                | "XY" -> XY radians
+                | "XY2P" -> XY2P radians
+                | "XY2M" -> XY2M radians
+                | _ -> assert false
+              in
+              Gate { line; gate; qubit }
+          | _ ->
+              error line
+                "instruction %S takes a Q target and an azimuth in radians" opcode)
+      | "H" -> (
+          match arguments with
+          | [ token ] ->
+              let qubit = require_qubit line ~role:"qubit target" token in
+              Rotation { line; qubit; rotation = H }
+          | _ -> error line "instruction \"H\" takes exactly one Q target")
+      | "RX" | "RY" -> (
+          match arguments with
+          | [ token; angle ] ->
+              let qubit = require_qubit line ~role:"qubit target" token in
+              let radians = parse_rotation_angle line ~what:opcode angle in
+              let rotation = if opcode = "RX" then RX radians else RY radians in
+              Rotation { line; qubit; rotation }
+          | _ ->
+              error line
+                "instruction %S takes a Q target and an angle in radians" opcode)
+      | "RXY" -> (
+          match arguments with
+          | [ token; azimuth; angle ] ->
+              let qubit = require_qubit line ~role:"qubit target" token in
+              let azimuth_rad = parse_rotation_angle line ~what:"RXY azimuth" azimuth in
+              let angle_rad = parse_rotation_angle line ~what:"RXY angle" angle in
+              Rotation { line; qubit; rotation = RXY { azimuth_rad; angle_rad } }
+          | _ ->
+              error line
+                "instruction \"RXY\" takes a Q target, an azimuth and an angle \
+                 in radians")
       | "CZ" -> (
           match arguments with
           | [ token ] -> Cz { line; coupler = require_coupler line token }
           | _ -> error line "instruction \"CZ\" takes exactly one G coupler target")
+      | "CNOT" -> (
+          match arguments with
+          | [ control_token; target_token ] ->
+              let control =
+                require_qubit line ~role:"control qubit target" control_token
+              in
+              let target =
+                require_qubit line ~role:"target qubit target" target_token
+              in
+              if control = target then
+                error line
+                  "CNOT control and target must be distinct qubits (got %S)"
+                  control;
+              Cnot { line; control; target }
+          | _ ->
+              error line "instruction \"CNOT\" takes two Q targets (control and target)")
       | "I" -> (
           match arguments with
           | [ token; duration ] ->
@@ -129,7 +310,7 @@ let resolve_instruction (operation : Qcis_format.operation) =
               Idle { line; qubit; duration_ns = value }
           | _ ->
               error line "instruction %S takes a Q target and a duration in ns" opcode)
-      | "M" -> (
+      | "M" | "MEASURE" -> (
           match arguments with
           | [] -> error line "measurement M requires at least one Q target"
           | _ ->
@@ -150,14 +331,45 @@ let resolve_instruction (operation : Qcis_format.operation) =
                 arguments;
               check_unique line ~what:"barrier" arguments;
               Barrier { line; targets = arguments })
-      | "RZ" | "XY" -> error line "unsupported QCIS instruction %S" opcode
+      | other when is_deferred_instruction other ->
+          error line
+            "unsupported QCIS instruction %S (not implemented in the QCIS v1 \
+             subset)"
+            other
       | other -> error line "unsupported QCIS instruction %S" other)
 
 let validate_instruction (instruction : instruction) =
   match instruction with
-  | Gate { line; gate = _; qubit } ->
-      ignore (require_qubit line ~role:"qubit target" qubit)
+  | Gate { line; gate; qubit } ->
+      ignore (require_qubit line ~role:"qubit target" qubit);
+      (match gate with
+      | XY azimuth | XY2P azimuth | XY2M azimuth ->
+          if not (Float.is_finite azimuth) then
+            error line "XY azimuth must be a finite number of radians"
+      | X | Y | X2P | X2M | Y2P | Y2M -> ())
+  | Rotation { line; qubit; rotation } ->
+      ignore (require_qubit line ~role:"qubit target" qubit);
+      (match rotation with
+      | H -> ()
+      | RX angle | RY angle ->
+          if not (Float.is_finite angle) then
+            error line "rotation angle must be a finite number of radians"
+      | RXY { azimuth_rad; angle_rad } ->
+          if not (Float.is_finite azimuth_rad) then
+            error line "RXY azimuth must be a finite number of radians";
+          if not (Float.is_finite angle_rad) then
+            error line "RXY angle must be a finite number of radians")
+  | Virtual_z { line; qubit; phase } ->
+      ignore (require_qubit line ~role:"qubit target" qubit);
+      if not (Float.is_finite (Phase_gate.radians phase)) then
+        error line "RZ angle must be a finite number of radians"
   | Cz { line; coupler } -> ignore (require_coupler line coupler)
+  | Cnot { line; control; target } ->
+      ignore (require_qubit line ~role:"control qubit target" control);
+      ignore (require_qubit line ~role:"target qubit target" target);
+      if control = target then
+        error line "CNOT control and target must be distinct qubits (got %S)"
+          control
   | Idle { line; qubit; duration_ns } ->
       ignore (require_qubit line ~role:"qubit target" qubit);
       if not (Float.is_finite duration_ns) then
@@ -192,7 +404,8 @@ let validate_program (program : program) =
             error line "only one terminal measurement M is allowed";
           seen_measure := true
       | Barrier _ -> ()
-      | Gate { line; _ } | Cz { line; _ } | Idle { line; _ } ->
+      | Gate { line; _ } | Rotation { line; _ } | Virtual_z { line; _ }
+      | Cz { line; _ } | Cnot { line; _ } | Idle { line; _ } ->
           if !seen_measure then
             error line "instruction after terminal measurement M")
     program.instructions
@@ -214,6 +427,11 @@ let build_blocks instructions =
   if !current <> [] then
     blocks := { instructions = List.rev !current; barrier = None } :: !blocks;
   List.rev !blocks
+
+let of_instructions instructions =
+  let program = { instructions; blocks = build_blocks instructions } in
+  validate_program program;
+  program
 
 (* Resolve all raw operations, build blocks and validate the result. *)
 let resolve (raw : Qcis_format.program) =
@@ -238,7 +456,10 @@ let physical_of_instruction (instruction : instruction) =
   let location =
     match instruction with
     | Gate { line; _ }
+    | Rotation { line; _ }
+    | Virtual_z { line; _ }
     | Cz { line; _ }
+    | Cnot { line; _ }
     | Idle { line; _ }
     | Measure { line; _ }
     | Barrier { line; _ } ->
@@ -247,20 +468,61 @@ let physical_of_instruction (instruction : instruction) =
   let physical =
     match instruction with
     | Gate { gate; qubit; _ } ->
-        Compilation.make_physical_op ~isa:"qcis" ~name:(gate_name gate)
-          ~targets:[ qubit ] ()
+        let parameters =
+          match gate with
+          | XY azimuth | XY2P azimuth | XY2M azimuth ->
+              [ ("azimuth_rad", Compilation.Physical_op.Parameter.Float azimuth) ]
+          | X | Y | X2P | X2M | Y2P | Y2M -> []
+        in
+        Compilation.Physical_op.make ~isa:"qcis" ~name:(Gate.name gate)
+          ~targets:[ qubit ] ~parameters ()
+    | Rotation { rotation; qubit; _ } -> (
+        match rotation with
+        | H ->
+            Compilation.Physical_op.make ~isa:"qcis" ~name:"H"
+              ~targets:[ qubit ] ()
+        | RX angle ->
+            Compilation.Physical_op.make ~isa:"qcis" ~name:"RX"
+              ~targets:[ qubit ]
+              ~parameters:[ ("angle_rad", Compilation.Physical_op.Parameter.Float angle) ]
+              ()
+        | RY angle ->
+            Compilation.Physical_op.make ~isa:"qcis" ~name:"RY"
+              ~targets:[ qubit ]
+              ~parameters:[ ("angle_rad", Compilation.Physical_op.Parameter.Float angle) ]
+              ()
+        | RXY { azimuth_rad; angle_rad } ->
+            Compilation.Physical_op.make ~isa:"qcis" ~name:"RXY"
+              ~targets:[ qubit ]
+              ~parameters:
+                [
+                  ("azimuth_rad", Compilation.Physical_op.Parameter.Float azimuth_rad);
+                  ("angle_rad", Compilation.Physical_op.Parameter.Float angle_rad);
+                ]
+              ())
+    | Virtual_z { phase; qubit; _ } ->
+        let parameters =
+          match phase with
+          | RZ angle -> [ ("radians", Compilation.Physical_op.Parameter.Float angle) ]
+          | Z | S | SD | T | TD -> []
+        in
+        Compilation.Physical_op.make ~isa:"qcis"
+          ~name:(Phase_gate.name phase) ~targets:[ qubit ] ~parameters ()
     | Cz { coupler; _ } ->
-        Compilation.make_physical_op ~isa:"qcis" ~name:"CZ"
+        Compilation.Physical_op.make ~isa:"qcis" ~name:"CZ"
           ~targets:[ coupler ] ()
+    | Cnot { control; target; _ } ->
+        Compilation.Physical_op.make ~isa:"qcis" ~name:"CNOT"
+          ~targets:[ control; target ] ()
     | Idle { qubit; duration_ns; _ } ->
-        Compilation.make_physical_op ~isa:"qcis" ~name:"I"
+        Compilation.Physical_op.make ~isa:"qcis" ~name:"I"
           ~targets:[ qubit ]
-          ~parameters:[ ("duration_ns", Compilation.Float duration_ns) ]
+          ~parameters:[ ("duration_ns", Compilation.Physical_op.Parameter.Float duration_ns) ]
           ()
     | Measure { qubits; _ } ->
-        Compilation.make_physical_op ~isa:"qcis" ~name:"M" ~targets:qubits ()
+        Compilation.Physical_op.make ~isa:"qcis" ~name:"M" ~targets:qubits ()
     | Barrier { targets; _ } ->
-        Compilation.make_physical_op ~isa:"qcis" ~name:"B" ~targets ()
+        Compilation.Physical_op.make ~isa:"qcis" ~name:"B" ~targets ()
   in
   Compilation.located_physical ?location physical
 
@@ -284,31 +546,117 @@ let instruction_of_physical (operation : Compilation.located_operation) =
       if Compilation.isa_id_to_string physical.isa <> "qcis" then
         error line "physical operation %S belongs to target %S, not qcis"
           physical_name (Compilation.isa_id_to_string physical.isa);
-      (match gate_of_string physical_name with
-      | Some gate -> (
-          match targets with
+      (match physical_name with
+      | "X" | "Y" | "X2P" | "X2M" | "Y2P" | "Y2M" ->
+          let gate =
+            match Gate.of_string physical_name with
+            | Some gate -> gate
+            | None -> assert false
+          in
+          (match targets with
           | [ qubit ] -> Gate { line; gate; qubit }
           | _ ->
               error line
                 "QCIS physical gate %S requires exactly one qubit target"
                 physical_name)
-      | None -> (
+      | "XY" | "XY2P" | "XY2M" -> (
+          match (targets, List.assoc_opt "azimuth_rad" parameters) with
+          | [ qubit ], Some (Compilation.Physical_op.Parameter.Float azimuth)
+            when Float.is_finite azimuth ->
+              let gate =
+                match physical_name with
+                | "XY" -> XY azimuth
+                | "XY2P" -> XY2P azimuth
+                | "XY2M" -> XY2M azimuth
+                | _ -> assert false
+              in
+              Gate { line; gate; qubit }
+          | _ ->
+              error line
+                "QCIS physical operation %S requires one qubit target and a \
+                 finite azimuth_rad parameter"
+                physical_name)
+      | "H" -> (
+          match targets with
+          | [ qubit ] -> Rotation { line; qubit; rotation = H }
+          | _ ->
+              error line
+                "QCIS physical operation H requires exactly one qubit target")
+      | "RX" | "RY" -> (
+          match (targets, List.assoc_opt "angle_rad" parameters) with
+          | [ qubit ], Some (Compilation.Physical_op.Parameter.Float angle) when Float.is_finite angle ->
+              let rotation = if physical_name = "RX" then RX angle else RY angle in
+              Rotation { line; qubit; rotation }
+          | _ ->
+              error line
+                "QCIS physical operation %S requires one qubit target and a \
+                 finite angle_rad parameter"
+                physical_name)
+      | "RXY" -> (
+          match
+            ( targets,
+              List.assoc_opt "azimuth_rad" parameters,
+              List.assoc_opt "angle_rad" parameters )
+          with
+          | [ qubit ],
+            Some (Compilation.Physical_op.Parameter.Float azimuth_rad),
+            Some (Compilation.Physical_op.Parameter.Float angle_rad)
+            when Float.is_finite azimuth_rad && Float.is_finite angle_rad ->
+              Rotation { line; qubit; rotation = RXY { azimuth_rad; angle_rad } }
+          | _ ->
+              error line
+                "QCIS physical operation RXY requires one qubit target plus \
+                 finite azimuth_rad and angle_rad parameters")
+      | _ -> (
           match physical_name with
+          | "Z" | "S" | "SD" | "T" | "TD" -> (
+              match targets with
+              | [ qubit ] ->
+                  let phase =
+                    match phase_gate_of_name physical_name with
+                    | Some phase -> phase
+                    | None -> assert false
+                  in
+                  Virtual_z { line; qubit; phase }
+              | _ ->
+                  error line
+                    "QCIS physical virtual-Z operation %S requires exactly one \
+                     qubit target"
+                    physical_name)
+          | "RZ" -> (
+              match (targets, List.assoc_opt "radians" parameters) with
+              | [ qubit ], Some (Compilation.Physical_op.Parameter.Float radians)
+                when Float.is_finite radians ->
+                  Virtual_z { line; qubit; phase = RZ radians }
+              | _ ->
+                  error line
+                    "QCIS physical operation RZ requires one qubit target and \
+                     a finite radians parameter")
           | "CZ" -> (
               match targets with
               | [ coupler ] -> Cz { line; coupler }
               | _ ->
                   error line
                     "QCIS physical operation CZ requires exactly one coupler target")
+          | "CNOT" -> (
+              match targets with
+              | [ control; target ] when control <> target ->
+                  Cnot { line; control; target }
+              | [ _; _ ] ->
+                  error line
+                    "CNOT control and target must be distinct qubits"
+              | _ ->
+                  error line
+                    "QCIS physical operation CNOT requires two qubit targets")
           | "I" -> (
               match (targets, List.assoc_opt "duration_ns" parameters) with
-              | [ qubit ], Some (Compilation.Float duration_ns) ->
+              | [ qubit ], Some (Compilation.Physical_op.Parameter.Float duration_ns) ->
                   Idle { line; qubit; duration_ns }
               | _ ->
                   error line
                     "QCIS physical operation I requires one qubit target and a \
                      float duration_ns parameter")
-          | "M" -> Measure { line; qubits = targets }
+          | "M" | "MEASURE" -> Measure { line; qubits = targets }
           | "B" -> Barrier { line; targets }
           | _ ->
               error line "unsupported QCIS physical operation %S" physical_name))

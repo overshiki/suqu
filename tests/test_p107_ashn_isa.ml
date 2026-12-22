@@ -680,12 +680,12 @@ let test_calibration_rejections_and_qcis_independence _context =
   let ashn_json = calibration_json () in
   expect_input_error ~name:"AshN table passed to QCIS calibration"
     ~needle:"unknown calibration field"
-    (fun () -> ignore (Calibration.of_string ashn_json));
+    (fun () -> ignore (Calibration.Table.of_string ashn_json));
   (* QCIS validation is not used by AshN: AshN instruction names are its
      own, and a QCIS ISA-tagged physical operation is rejected by Ashn. *)
   let qcis_physical : Compilation.located_operation =
     Compilation.located_physical
-      (Compilation.make_physical_op ~isa:"qcis" ~name:"X2P"
+      (Compilation.Physical_op.make ~isa:"qcis" ~name:"X2P"
          ~targets:[ "Q0" ] ())
   in
   expect_input_error ~name:"foreign QCIS physical op in Ashn"

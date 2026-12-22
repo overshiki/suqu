@@ -24,7 +24,7 @@ let complex_of_json = function
         | Some (`Int v) -> float_of_int v
         | _ -> failwith "complex.im"
       in
-      Compilation.complex re im
+      Linalg.complex re im
   | _ -> failwith "complex object expected"
 
 let matrix_of_json = function
@@ -53,34 +53,35 @@ let float_of_json = function
 let assert_matrix_equal ~label expected actual =
   assert_bool
     (Printf.sprintf "%s: matrices differ" label)
-    (Compilation.matrix_equal_up_to_global_phase ~tolerance:1e-8 expected
+    (Linalg.matrix_equal_up_to_global_phase ~tolerance:1e-8 expected
        actual)
 
-let matrix_identity n = Compilation.matrix_identity n
+let matrix_identity n = Linalg.matrix_identity n
 
 let cz_matrix =
   [|
-    [| Compilation.complex 1.0 0.0; Compilation.complex 0.0 0.0;
-       Compilation.complex 0.0 0.0; Compilation.complex 0.0 0.0 |];
-    [| Compilation.complex 0.0 0.0; Compilation.complex 1.0 0.0;
-       Compilation.complex 0.0 0.0; Compilation.complex 0.0 0.0 |];
-    [| Compilation.complex 0.0 0.0; Compilation.complex 0.0 0.0;
-       Compilation.complex 1.0 0.0; Compilation.complex 0.0 0.0 |];
-    [| Compilation.complex 0.0 0.0; Compilation.complex 0.0 0.0;
-       Compilation.complex 0.0 0.0; Compilation.complex (-1.0) 0.0 |];
+    [| Linalg.complex 1.0 0.0; Linalg.complex 0.0 0.0;
+       Linalg.complex 0.0 0.0; Linalg.complex 0.0 0.0 |];
+    [| Linalg.complex 0.0 0.0; Linalg.complex 1.0 0.0;
+       Linalg.complex 0.0 0.0; Linalg.complex 0.0 0.0 |];
+    [| Linalg.complex 0.0 0.0; Linalg.complex 0.0 0.0;
+       Linalg.complex 1.0 0.0; Linalg.complex 0.0 0.0 |];
+    [| Linalg.complex 0.0 0.0; Linalg.complex 0.0 0.0;
+       Linalg.complex 0.0 0.0; Linalg.complex (-1.0) 0.0 |];
   |]
 
 let embed_single qubits qubit matrix =
   match qubits with
   | [ only ] when only = qubit -> matrix
   | [ left; right ] ->
-      if left = qubit then Compilation.matrix_kron matrix (matrix_identity 2)
+      if left = qubit then Linalg.matrix_kron matrix (matrix_identity 2)
       else if right = qubit then
-        Compilation.matrix_kron (matrix_identity 2) matrix
+        Linalg.matrix_kron (matrix_identity 2) matrix
       else failwith ("unknown qubit " ^ qubit)
   | _ -> failwith "embed_single supports one or two qubits"
 
-let reconstruct_qcis ~qubits (program : Qcis.program) virtual_z_ops =
+let reconstruct_qcis_with ~qubits ~pulse_matrix (program : Qcis.program)
+    virtual_z_ops =
   let accumulated = Hashtbl.create 8 in
   List.iter (fun q -> Hashtbl.replace accumulated q 0.0) qubits;
   let apply_ops index =
@@ -107,16 +108,55 @@ let reconstruct_qcis ~qubits (program : Qcis.program) virtual_z_ops =
             | Some value -> value
             | None -> 0.0
           in
-          let phase = Qcis.gate_phase_rad gate +. virtual_z in
-          let local = Qcis_synth.native_pulse_matrix gate ~phase_rad:phase in
+          let drive_phase = Qcis.Gate.phase_rad gate +. virtual_z in
+          let local = pulse_matrix gate ~drive_phase in
           let full = embed_single qubits qubit local in
-          result := Compilation.matrix_mul full !result
+          result := Linalg.matrix_mul full !result
       | Qcis.Cz _ ->
-          result := Compilation.matrix_mul cz_matrix !result
-      | Qcis.Idle _ | Qcis.Measure _ | Qcis.Barrier _ -> ())
+          result := Linalg.matrix_mul cz_matrix !result
+      | Qcis.Cnot _ -> assert_failure "CNOT must be lowered before synthesis"
+      | Qcis.Rotation _ | Qcis.Idle _ | Qcis.Virtual_z _ | Qcis.Measure _
+      | Qcis.Barrier _ -> ())
     program.instructions;
   apply_ops (List.length program.instructions);
   !result
+
+(* The physical QCIS lowerer (qcis_lowering.rotating_quadratures plus the lab
+   carrier) applies a drive phase p as exp(+i alpha/2 (sin p X + cos p Y)).
+   The logical synthesis convention is exp(-i alpha/2 (cos phi X + sin phi Y));
+   the two agree at p = -phi - pi/2. *)
+let logical_pulse_matrix gate ~drive_phase =
+  Qcis_synth.native_pulse_matrix gate
+    ~phase_rad:(-.drive_phase -. (Float.pi /. 2.0))
+
+let physical_pulse_matrix gate ~drive_phase =
+  let angle =
+    match gate with
+    | Qcis.Gate.X | Qcis.Gate.Y | Qcis.Gate.XY _ -> Float.pi
+    | Qcis.Gate.X2P | Qcis.Gate.X2M | Qcis.Gate.Y2P | Qcis.Gate.Y2M | Qcis.Gate.XY2P _ | Qcis.Gate.XY2M _ ->
+        Float.pi /. 2.0
+  in
+  let axis =
+    Linalg.matrix_add
+      (Linalg.matrix_scale
+         (Linalg.complex (sin drive_phase) 0.0)
+         Linalg.pauli_x)
+      (Linalg.matrix_scale
+         (Linalg.complex (cos drive_phase) 0.0)
+         Linalg.pauli_y)
+  in
+  let half = angle /. 2.0 in
+  Linalg.matrix_add
+    (Linalg.matrix_scale
+       (Linalg.complex (cos half) 0.0)
+       (Linalg.matrix_identity 2))
+    (Linalg.matrix_scale
+       (Linalg.complex 0.0 (sin half))
+       axis)
+
+let reconstruct_qcis ~qubits program virtual_z_ops =
+  reconstruct_qcis_with ~qubits ~pulse_matrix:logical_pulse_matrix program
+    virtual_z_ops
 
 let compile_abstract operations =
   let program = Compilation.make_program operations in
@@ -137,14 +177,19 @@ let check_single ~label qubits matrix gate =
     compile_abstract
       [
         Compilation.located_abstract
-          (Compilation.abstract_single_qubit "Q01" gate);
+          (Compilation.Abstract_op.single_qubit "Q01" gate);
       ]
   in
   let qcis, virtual_z_ops = qcis_of_compiled program in
   assert_bool (label ^ ": expected virtual-Z bookkeeping")
     (virtual_z_ops <> []);
   let actual = reconstruct_qcis ~qubits qcis virtual_z_ops in
-  assert_matrix_equal ~label matrix actual
+  assert_matrix_equal ~label matrix actual;
+  let physical =
+    reconstruct_qcis_with ~qubits ~pulse_matrix:physical_pulse_matrix qcis
+      virtual_z_ops
+  in
+  assert_matrix_equal ~label:(label ^ ": physical drive phase") matrix physical
 
 let test_native_pulse_matrices _ =
   let fixture = load_fixture () in
@@ -167,7 +212,7 @@ let test_native_pulse_matrices _ =
           in
           let expected = matrix_of_json (assoc_field "matrix" (`Assoc fields)) in
           let gate =
-            match Qcis.gate_of_string gate_name with
+            match Qcis.Gate.of_string gate_name with
             | Some gate -> gate
             | None -> assert_failure ("unknown gate " ^ gate_name)
           in
@@ -197,9 +242,9 @@ let test_single_qubit_fixtures _ =
             | _ -> failwith "name"
           in
           let matrix = matrix_of_json (assoc_field "matrix" (`Assoc fields)) in
-          let su2 = Compilation.su2_of_matrix ~tolerance:1e-8 matrix in
+          let su2 = Linalg.su2_of_matrix ~tolerance:1e-8 matrix in
           check_single ~label:("single:" ^ name) [ "Q01" ] matrix
-            (Compilation.single_qubit_of_su2 su2)
+            (Linalg.single_qubit_of_su2 su2)
       | _ -> failwith "single case")
     su2_cases;
   let u3_cases =
@@ -215,7 +260,7 @@ let test_single_qubit_fixtures _ =
           let phi = float_of_json (assoc_field "phi" (`Assoc fields)) in
           let lambda = float_of_json (assoc_field "lambda" (`Assoc fields)) in
           let matrix = matrix_of_json (assoc_field "matrix" (`Assoc fields)) in
-          let gate = Compilation.make_u3 theta phi lambda in
+          let gate = Linalg.make_u3 theta phi lambda in
           check_single ~label:(Printf.sprintf "u3:%d" index) [ "Q01" ]
             matrix gate
       | _ -> failwith "u3 case")
@@ -223,12 +268,12 @@ let test_single_qubit_fixtures _ =
 
 let two_qubit_program matrix =
   let gate =
-    Compilation.make_two_qubit_matrix ~tolerance:1e-8 matrix
+    Linalg.make_two_qubit_matrix ~tolerance:1e-8 matrix
   in
   compile_abstract
     [
       Compilation.located_abstract
-        (Compilation.abstract_two_qubit ("Q01", "Q02") gate);
+        (Compilation.Abstract_op.two_qubit ("Q01", "Q02") gate);
     ]
 
 let test_two_qubit_fixtures _ =
@@ -294,26 +339,26 @@ let test_rejections _ =
       compile_abstract
         [
           Compilation.located_abstract
-            (Compilation.abstract_single_qubit "A" Compilation.single_qubit_x);
+            (Compilation.Abstract_op.single_qubit "A" Linalg.single_qubit_x);
         ]);
   expect_error "empty barrier" (fun () ->
       compile_abstract
-        [ Compilation.located_abstract (Compilation.abstract_barrier []) ]);
+        [ Compilation.located_abstract (Compilation.Abstract_op.barrier []) ]);
   expect_error "measurement to be the final operation" (fun () ->
       compile_abstract
         [
           Compilation.located_abstract
-            (Compilation.abstract_measure [ "Q01" ]);
+            (Compilation.Abstract_op.measure [ "Q01" ]);
           Compilation.located_abstract
-            (Compilation.abstract_single_qubit "Q01" Compilation.single_qubit_x);
+            (Compilation.Abstract_op.single_qubit "Q01" Linalg.single_qubit_x);
         ]);
   expect_error "at most one terminal measurement" (fun () ->
       compile_abstract
         [
           Compilation.located_abstract
-            (Compilation.abstract_measure [ "Q01" ]);
+            (Compilation.Abstract_op.measure [ "Q01" ]);
           Compilation.located_abstract
-            (Compilation.abstract_measure [ "Q02" ]);
+            (Compilation.Abstract_op.measure [ "Q02" ]);
         ])
 
 let test_pipeline_suqu_json_to_qcis _ =
@@ -336,8 +381,8 @@ let test_pipeline_suqu_json_to_qcis _ =
   assert_equal 3 gate_count;
   assert_bool "virtual-Z ops emitted" (virtual_z_ops <> []);
   let u =
-    Compilation.single_qubit_matrix
-      (Compilation.make_u3 0.4 0.2 (-0.3))
+    Linalg.single_qubit_matrix
+      (Linalg.make_u3 0.4 0.2 (-0.3))
   in
   let actual = reconstruct_qcis ~qubits:[ "Q01" ] qcis virtual_z_ops in
   assert_matrix_equal ~label:"pipeline suqu-json U3" u actual;

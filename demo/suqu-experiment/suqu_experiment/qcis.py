@@ -35,6 +35,7 @@ from .run import Engine, SuquResult
 from .units import Frequency
 
 __all__ = [
+    "QCIS_DEFERRED_OPCODES",
     "QCIS_GATES",
     "QcisCoupler",
     "QcisError",
@@ -49,9 +50,72 @@ __all__ = [
 ]
 
 #: Single-qubit gate opcodes accepted by the v1 QCIS subset.
-QCIS_GATES = ("X", "Y", "X2P", "X2M", "Y2P", "Y2M")
+QCIS_GATES = (
+    "X",
+    "Y",
+    "X2P",
+    "X2M",
+    "Y2P",
+    "Y2M",
+    "XY",
+    "XY2P",
+    "XY2M",
+    "Z",
+    "S",
+    "SD",
+    "T",
+    "TD",
+    "RZ",
+    "H",
+    "RX",
+    "RY",
+    "RXY",
+)
 
-_WAVEFORM_SHAPES = ("gaussian", "cosine", "square", "triangle")
+#: Opcodes deliberately rejected by the QCIS v1 subset as explicitly deferred.
+QCIS_DEFERRED_OPCODES = (
+    "SET",
+    "CMT",
+    "SWP",
+    "ISWP",
+    "SISWP",
+    "FSIM",
+    "CP",
+    "X12",
+    "X23",
+    "AXY",
+    "DTN",
+    "PLS",
+    "PLSXY",
+    "R",
+)
+
+#: Number of trailing radians arguments for each single-qubit gate opcode.
+_SINGLE_QUBIT_ARGUMENTS = {
+    "X": 0,
+    "Y": 0,
+    "X2P": 0,
+    "X2M": 0,
+    "Y2P": 0,
+    "Y2M": 0,
+    "XY": 1,
+    "XY2P": 1,
+    "XY2M": 1,
+    "Z": 0,
+    "S": 0,
+    "SD": 0,
+    "T": 0,
+    "TD": 0,
+    "RZ": 1,
+    "H": 0,
+    "RX": 1,
+    "RY": 1,
+    "RXY": 2,
+}
+
+_SCALAR_WAVEFORM_SHAPES = ("gaussian", "cosine", "square", "triangle")
+_FLUX_WAVEFORM_SHAPES = ("table", "slepian")
+_WAVEFORM_SHAPES = _SCALAR_WAVEFORM_SHAPES + _FLUX_WAVEFORM_SHAPES
 
 
 class QcisError(RuntimeError):
@@ -92,6 +156,57 @@ def _is_readout(name: str) -> bool:
     )
 
 
+def _quote(text: str) -> str:
+    """Double-quote a token the way the OCaml front end's %S does."""
+    return json.dumps(text)
+
+
+def _line_error(number: int, message: str) -> None:
+    raise QcisFormatError(f"QCIS line {number}: {message}")
+
+
+def _require_qubit(number: int, role: str, token: str) -> None:
+    if not _is_qubit(token):
+        _line_error(
+            number,
+            f"invalid {role} {_quote(token)} (expected a Q target followed by digits)",
+        )
+
+
+def _require_coupler(number: int, token: str) -> None:
+    if not _is_coupler(token):
+        _line_error(
+            number,
+            f"invalid coupler target {_quote(token)} (expected a G target followed by digits)",
+        )
+
+
+def _parse_idle_duration(number: int, token: str) -> None:
+    try:
+        value: float | None = float(token)
+    except ValueError:
+        value = None
+    if value is not None and math.isfinite(value) and value > 0.0:
+        return
+    if value is not None and math.isfinite(value):
+        _line_error(number, f"idle duration {token} must be positive")
+    _line_error(
+        number,
+        f"idle duration {_quote(token)} must be a positive finite number of nanoseconds",
+    )
+
+
+def _parse_finite_angle(number: int, what: str, token: str) -> None:
+    try:
+        value: float | None = float(token)
+    except ValueError:
+        value = None
+    if value is None or not math.isfinite(value):
+        _line_error(
+            number, f"{what} {_quote(token)} must be a finite number of radians"
+        )
+
+
 def _validate_qcis_line(line: str, number: int) -> str:
     """Validate one QCIS v1 line and return its stripped form (empty for comments)."""
     stripped = line.strip()
@@ -100,64 +215,109 @@ def _validate_qcis_line(line: str, number: int) -> str:
     tokens = stripped.split()
     opcode = tokens[0]
     if opcode in QCIS_GATES:
-        if len(tokens) != 2 or not _is_qubit(tokens[1]):
-            raise QcisFormatError(
-                f"QCIS line {number}: {opcode} takes exactly one Q qubit target"
-            )
+        arguments = tokens[1:]
+        if opcode in ("XY", "XY2P", "XY2M"):
+            if len(arguments) != 2:
+                _line_error(
+                    number,
+                    f"instruction {_quote(opcode)} takes a Q target and an azimuth in radians",
+                )
+            _require_qubit(number, "qubit target", arguments[0])
+            _parse_finite_angle(number, "XY azimuth", arguments[1])
+        elif opcode == "RZ":
+            if len(arguments) != 2:
+                _line_error(
+                    number,
+                    'instruction "RZ" takes a Q target and an angle in radians',
+                )
+            _require_qubit(number, "qubit target", arguments[0])
+            _parse_finite_angle(number, "RZ angle", arguments[1])
+        elif opcode in ("RX", "RY"):
+            if len(arguments) != 2:
+                _line_error(
+                    number,
+                    f"instruction {_quote(opcode)} takes a Q target and an angle in radians",
+                )
+            _require_qubit(number, "qubit target", arguments[0])
+            _parse_finite_angle(number, opcode, arguments[1])
+        elif opcode == "RXY":
+            if len(arguments) != 3:
+                _line_error(
+                    number,
+                    'instruction "RXY" takes a Q target, an azimuth and an angle in radians',
+                )
+            _require_qubit(number, "qubit target", arguments[0])
+            _parse_finite_angle(number, "RXY azimuth", arguments[1])
+            _parse_finite_angle(number, "RXY angle", arguments[2])
+        else:
+            if len(arguments) != 1:
+                _line_error(
+                    number, f"instruction {_quote(opcode)} takes exactly one Q target"
+                )
+            _require_qubit(number, "qubit target", arguments[0])
         return stripped
     if opcode == "CZ":
-        if len(tokens) != 2 or not _is_coupler(tokens[1]):
-            raise QcisFormatError(
-                f"QCIS line {number}: CZ takes exactly one G coupler target"
+        if len(tokens) != 2:
+            _line_error(
+                number, 'instruction "CZ" takes exactly one G coupler target'
+            )
+        _require_coupler(number, tokens[1])
+        return stripped
+    if opcode == "CNOT":
+        if len(tokens) != 3:
+            _line_error(
+                number,
+                'instruction "CNOT" takes two Q targets (control and target)',
+            )
+        _require_qubit(number, "control qubit target", tokens[1])
+        _require_qubit(number, "target qubit target", tokens[2])
+        if tokens[1] == tokens[2]:
+            _line_error(
+                number,
+                f"CNOT control and target must be distinct qubits (got {_quote(tokens[1])})",
             )
         return stripped
     if opcode == "B":
         if len(tokens) < 2:
-            raise QcisFormatError(f"QCIS line {number}: barrier B needs targets")
+            _line_error(number, "barrier B requires at least one target")
+        seen_barrier: set[str] = set()
         for target in tokens[1:]:
             if not (
                 _is_qubit(target) or _is_coupler(target) or _is_readout(target)
             ):
-                raise QcisFormatError(
-                    f"QCIS line {number}: invalid barrier target {target!r}"
+                _line_error(
+                    number,
+                    f"invalid barrier target {_quote(target)} (expected Q, G, or R target)",
                 )
+            if target in seen_barrier:
+                _line_error(number, f"duplicate barrier target {_quote(target)}")
+            seen_barrier.add(target)
         return stripped
     if opcode == "I":
-        if len(tokens) != 3 or not _is_qubit(tokens[1]):
-            raise QcisFormatError(
-                f"QCIS line {number}: idle I takes a Q qubit and a duration"
+        if len(tokens) != 3:
+            _line_error(
+                number, 'instruction "I" takes a Q target and a duration in ns'
             )
-        try:
-            duration = float(tokens[2])
-        except ValueError as error:
-            raise QcisFormatError(
-                f"QCIS line {number}: invalid idle duration {tokens[2]!r}"
-            ) from error
-        if not math.isfinite(duration) or duration <= 0.0:
-            raise QcisFormatError(
-                f"QCIS line {number}: idle duration must be positive and finite"
-            )
+        _require_qubit(number, "qubit target", tokens[1])
+        _parse_idle_duration(number, tokens[2])
         return stripped
-    if opcode == "M":
+    if opcode in ("M", "MEASURE"):
         if len(tokens) < 2:
-            raise QcisFormatError(
-                f"QCIS line {number}: measurement M needs at least one qubit"
-            )
+            _line_error(number, "measurement M requires at least one Q target")
         seen: set[str] = set()
         for target in tokens[1:]:
-            if not _is_qubit(target):
-                raise QcisFormatError(
-                    f"QCIS line {number}: invalid measurement target {target!r}"
-                )
+            _require_qubit(number, "qubit target", target)
             if target in seen:
-                raise QcisFormatError(
-                    f"QCIS line {number}: duplicate measurement target {target!r}"
-                )
+                _line_error(number, f"duplicate measurement target {_quote(target)}")
             seen.add(target)
         return stripped
-    raise QcisFormatError(
-        f"QCIS line {number}: unsupported instruction {opcode!r}"
-    )
+    if opcode in QCIS_DEFERRED_OPCODES:
+        _line_error(
+            number,
+            f"unsupported QCIS instruction {_quote(opcode)} (not implemented in the QCIS v1 subset)",
+        )
+    _line_error(number, f"unsupported QCIS instruction {_quote(opcode)}")
+    raise AssertionError("unreachable")
 
 
 def format_qcis(program: "QcisProgram | str | Sequence[str]") -> str:
@@ -169,10 +329,23 @@ def format_qcis(program: "QcisProgram | str | Sequence[str]") -> str:
     else:
         lines = list(program)
     validated = []
+    seen_measure = False
     for index, line in enumerate(lines, start=1):
         stripped = _validate_qcis_line(str(line), index)
-        if stripped:
-            validated.append(stripped)
+        if not stripped:
+            continue
+        opcode = stripped.split()[0]
+        if opcode in ("M", "MEASURE"):
+            if seen_measure:
+                raise QcisFormatError(
+                    f"QCIS line {index}: only one terminal measurement M is allowed"
+                )
+            seen_measure = True
+        elif opcode != "B" and seen_measure:
+            raise QcisFormatError(
+                f"QCIS line {index}: instruction after terminal measurement M"
+            )
+        validated.append(stripped)
     if not validated:
         return ""
     return "\n".join(validated) + "\n"
@@ -184,14 +357,65 @@ class QcisProgram:
 
     instructions: list[str] = field(default_factory=list)
 
-    def gate(self, name: str, qubit: str) -> "QcisProgram":
-        """Append one supported single-qubit native gate on a Qubit token."""
+    def gate(self, name: str, qubit: str, *arguments: float) -> "QcisProgram":
+        """Append one supported single-qubit gate on a Qubit token.
+
+        ``XY``/``XY2P``/``XY2M`` take an azimuth in radians, ``RZ``/``RX``/
+        ``RY`` take an angle in radians, and ``RXY`` takes an azimuth and an
+        angle; the fixed gates (including ``Z``/``S``/``SD``/``T``/``TD``/
+        ``H``) take no argument.
+        """
         opcode = name.upper()
         if opcode not in QCIS_GATES:
             raise QcisFormatError(f"unsupported single-qubit gate {name!r}")
         if not _is_qubit(qubit):
             raise QcisFormatError(f"invalid qubit {qubit!r}")
-        self.instructions.append(f"{opcode} {qubit}")
+        expected = _SINGLE_QUBIT_ARGUMENTS[opcode]
+        if len(arguments) != expected:
+            if opcode in ("XY", "XY2P", "XY2M"):
+                message = (
+                    f'instruction "{opcode}" takes a Q target and an azimuth in radians'
+                )
+            elif opcode == "RZ":
+                message = 'instruction "RZ" takes a Q target and an angle in radians'
+            elif opcode in ("RX", "RY"):
+                message = (
+                    f'instruction "{opcode}" takes a Q target and an angle in radians'
+                )
+            elif opcode == "RXY":
+                message = (
+                    'instruction "RXY" takes a Q target, an azimuth and an angle in radians'
+                )
+            else:
+                message = f'instruction "{opcode}" takes exactly one Q target'
+            raise QcisFormatError(message)
+        if opcode in ("XY", "XY2P", "XY2M", "RZ", "RX", "RY", "RXY"):
+            labels = {
+                "XY": ("XY azimuth",),
+                "XY2P": ("XY azimuth",),
+                "XY2M": ("XY azimuth",),
+                "RZ": ("RZ angle",),
+                "RX": ("RX",),
+                "RY": ("RY",),
+                "RXY": ("RXY azimuth", "RXY angle"),
+            }[opcode]
+            formatted: list[str] = []
+            for label, value in zip(labels, arguments):
+                try:
+                    number = float(value)
+                except (TypeError, ValueError) as error:
+                    raise QcisFormatError(
+                        f"{label} must be a finite number of radians"
+                    ) from error
+                if not math.isfinite(number):
+                    raise QcisFormatError(
+                        f"{label} must be a finite number of radians"
+                    )
+                formatted.append(repr(number))
+            suffix = "".join(f" {text}" for text in formatted)
+        else:
+            suffix = ""
+        self.instructions.append(f"{opcode} {qubit}{suffix}")
         return self
 
     def cz(self, coupler: str) -> "QcisProgram":
@@ -201,15 +425,32 @@ class QcisProgram:
         self.instructions.append(f"CZ {coupler}")
         return self
 
+    def cnot(self, control: str, target: str) -> "QcisProgram":
+        """Append CNOT from a control qubit to a distinct target qubit."""
+        if not _is_qubit(control):
+            raise QcisFormatError(f"invalid control qubit {control!r}")
+        if not _is_qubit(target):
+            raise QcisFormatError(f"invalid target qubit {target!r}")
+        if control == target:
+            raise QcisFormatError(
+                f"CNOT control and target must be distinct qubits (got {control!r})"
+            )
+        self.instructions.append(f"CNOT {control} {target}")
+        return self
+
     def barrier(self, *targets: str) -> "QcisProgram":
         """Append a B barrier separating parallel timing blocks."""
         if not targets:
             raise QcisFormatError("barrier needs at least one target")
+        seen: set[str] = set()
         for target in targets:
             if not (
                 _is_qubit(target) or _is_coupler(target) or _is_readout(target)
             ):
                 raise QcisFormatError(f"invalid barrier target {target!r}")
+            if target in seen:
+                raise QcisFormatError(f"duplicate barrier target {target!r}")
+            seen.add(target)
         self.instructions.append("B " + " ".join(targets))
         return self
 
@@ -223,11 +464,25 @@ class QcisProgram:
         self.instructions.append(f"I {qubit} {duration_ns}")
         return self
 
-    def measure(self, *qubits: str) -> "QcisProgram":
-        """Append the terminal measurement M over one or more qubits."""
+    def measure(self, *qubits: str, opcode: str = "M") -> "QcisProgram":
+        """Append the terminal measurement over one or more qubits.
+
+        ``opcode`` defaults to canonical ``M``; ``"MEASURE"`` emits the exact
+        textual alias, which compiles to the same IR.
+        """
+        keyword = opcode.upper()
+        if keyword not in ("M", "MEASURE"):
+            raise QcisFormatError(f"unsupported measurement opcode {opcode!r}")
         if not qubits:
             raise QcisFormatError("measurement needs at least one qubit")
-        self.instructions.append("M " + " ".join(qubits))
+        seen: set[str] = set()
+        for qubit in qubits:
+            if not _is_qubit(qubit):
+                raise QcisFormatError(f"invalid qubit {qubit!r}")
+            if qubit in seen:
+                raise QcisFormatError(f"duplicate measurement target {qubit!r}")
+            seen.add(qubit)
+        self.instructions.append(f"{keyword} " + " ".join(qubits))
         return self
 
     def comment(self, text: str) -> "QcisProgram":
@@ -246,12 +501,44 @@ class QcisProgram:
 
 @dataclass(frozen=True)
 class QcisCoupler:
-    """Coupler calibration descriptor (pair, target mode, flux envelope)."""
+    """Coupler calibration descriptor (pair, target mode, flux envelope).
+
+    ``qubit_phases_rad`` are optional residual local Z phases (radians,
+    ordered like ``qubits``) emitted as virtual-Z after each CZ using this
+    coupler; the default ``(0.0, 0.0)`` is omitted from the calibration JSON.
+    """
 
     name: str
     qubits: tuple[str, str]
     target_mode: int
     flux: Mapping[str, Any]
+    qubit_phases_rad: tuple[float, float] = (0.0, 0.0)
+
+
+def _coupler_phase_pair(value: Any, where: str) -> tuple[float, float]:
+    try:
+        items = list(value)
+    except TypeError as error:
+        raise ValueError(
+            f"{where} must be an array of two finite numbers, got {value!r}"
+        ) from error
+    if len(items) != 2:
+        raise ValueError(
+            f"{where} must be an array of two finite numbers, got {value!r}"
+        )
+    phases: list[float] = []
+    for item in items:
+        if isinstance(item, bool) or not isinstance(item, (int, float)):
+            raise ValueError(
+                f"{where} must be an array of two finite numbers, got {value!r}"
+            )
+        phase = float(item)
+        if not math.isfinite(phase):
+            raise ValueError(
+                f"{where} must be an array of two finite numbers, got {value!r}"
+            )
+        phases.append(phase)
+    return (phases[0], phases[1])
 
 
 def make_envelope(
@@ -261,8 +548,21 @@ def make_envelope(
     *,
     sigma: float | None = None,
     drag_coeff: float = 0.0,
+    points: Sequence[Sequence[float]] | None = None,
+    time_bandwidth: float | None = None,
+    terms: int | None = None,
 ) -> dict[str, Any]:
-    """Build a calibration envelope dictionary."""
+    """Build a calibration envelope dictionary.
+
+    ``table`` and ``slepian`` are flux-only shapes used by coupler CZ drives.
+    A ``table`` envelope carries explicit ``[time_ns, amplitude]`` points whose
+    times are finite, strictly increasing, and span ``[0, duration_ns]``.  A
+    ``slepian`` envelope is parameterized by its length ``terms`` (2..64) and
+    time-bandwidth product ``time_bandwidth`` (0 < time_bandwidth < terms / 2),
+    and evaluates the peak-normalized first discrete prolate spheroidal
+    sequence.  Both scale the normalized shape by ``peak_amp`` and require
+    ``drag_coeff == 0``.
+    """
     if shape not in _WAVEFORM_SHAPES:
         raise ValueError(
             f"shape must be one of {_WAVEFORM_SHAPES}, got {shape!r}"
@@ -273,23 +573,103 @@ def make_envelope(
         raise ValueError(f"duration_ns must be positive and finite, got {duration_ns!r}")
     if not math.isfinite(amplitude) or amplitude <= 0.0:
         raise ValueError(f"peak_amp must be positive and finite, got {peak_amp!r}")
-    if not math.isfinite(float(drag_coeff)):
+    drag = float(drag_coeff)
+    if not math.isfinite(drag):
         raise ValueError(f"drag_coeff must be finite, got {drag_coeff!r}")
+    flux_shape = shape in _FLUX_WAVEFORM_SHAPES
+    if flux_shape and drag != 0.0:
+        raise ValueError(f"drag_coeff must be 0 for a flux envelope, got {drag_coeff!r}")
+    if flux_shape and sigma is not None:
+        raise ValueError(f"sigma is not valid for shape {shape!r}")
     envelope: dict[str, Any] = {
         "shape": shape,
         "duration_ns": duration,
         "peak_amp": amplitude,
-        "drag_coeff": float(drag_coeff),
+        "drag_coeff": drag,
     }
     if sigma is not None:
         value = float(sigma)
         if not math.isfinite(value) or value <= 0.0:
             raise ValueError(f"sigma must be positive and finite, got {sigma!r}")
         envelope["sigma"] = value
+    if shape == "table":
+        if time_bandwidth is not None or terms is not None:
+            raise ValueError("time_bandwidth and terms are only valid for shape 'slepian'")
+        if points is None:
+            raise ValueError("table envelope requires points")
+        raw_points = list(points)
+        if len(raw_points) < 2:
+            raise ValueError(
+                f"table envelope points must contain at least two pairs, got {len(raw_points)}"
+            )
+        cleaned: list[list[float]] = []
+        for index, point in enumerate(raw_points):
+            try:
+                pair = list(point)
+            except TypeError as exc:
+                raise ValueError(
+                    f"table envelope points[{index}] must be a [time_ns, value] pair"
+                ) from exc
+            if len(pair) != 2:
+                raise ValueError(
+                    f"table envelope points[{index}] must be a [time_ns, value] pair"
+                )
+            time_ns = float(pair[0])
+            value = float(pair[1])
+            if not (math.isfinite(time_ns) and math.isfinite(value)):
+                raise ValueError(
+                    f"table envelope points[{index}] must contain finite numbers"
+                )
+            cleaned.append([time_ns, value])
+        for index in range(1, len(cleaned)):
+            if not cleaned[index][0] > cleaned[index - 1][0]:
+                raise ValueError(
+                    "table envelope times must be strictly increasing "
+                    f"({cleaned[index][0]!r} ns at index {index} follows "
+                    f"{cleaned[index - 1][0]!r} ns)"
+                )
+        tolerance = 1e-9 * max(1.0, duration)
+        if abs(cleaned[0][0]) > tolerance:
+            raise ValueError(
+                f"table envelope must start at 0 ns, got {cleaned[0][0]!r} ns"
+            )
+        if abs(cleaned[-1][0] - duration) > tolerance:
+            raise ValueError(
+                "table envelope must end at duration_ns "
+                f"{duration!r} ns, got {cleaned[-1][0]!r} ns"
+            )
+        cleaned[0][0] = 0.0
+        cleaned[-1][0] = duration
+        envelope["points"] = cleaned
+    elif shape == "slepian":
+        if points is not None:
+            raise ValueError("points is only valid for shape 'table'")
+        if time_bandwidth is None or terms is None:
+            raise ValueError("slepian envelope requires time_bandwidth and terms")
+        if isinstance(terms, bool) or not isinstance(terms, int):
+            raise ValueError(f"terms must be an integer, got {terms!r}")
+        if terms < 2 or terms > 64:
+            raise ValueError(f"terms must be between 2 and 64, got {terms!r}")
+        bandwidth = float(time_bandwidth)
+        if not math.isfinite(bandwidth):
+            raise ValueError(
+                f"time_bandwidth must be finite and positive, got {time_bandwidth!r}"
+            )
+        if not (0.0 < bandwidth < terms / 2.0):
+            raise ValueError(
+                "time_bandwidth must satisfy 0 < time_bandwidth < terms / 2 "
+                f"(got {bandwidth!r} with terms={terms})"
+            )
+        envelope["time_bandwidth"] = bandwidth
+        envelope["terms"] = terms
+    elif points is not None or time_bandwidth is not None or terms is not None:
+        raise ValueError(
+            f"points, time_bandwidth and terms are not valid for shape {shape!r}"
+        )
     return envelope
 
 
-def _envelope_dict(value: Any) -> dict[str, Any]:
+def _envelope_dict(value: Any, *, flux: bool = False) -> dict[str, Any]:
     """Normalize an envelope override (mapping, calibration dict or demo Envelope)."""
     if isinstance(value, Mapping):
         source = dict(value)
@@ -298,6 +678,9 @@ def _envelope_dict(value: Any) -> dict[str, Any]:
         amplitude = source.get("peak_amp", source.get("amplitude"))
         sigma = source.get("sigma")
         drag = source.get("drag_coeff", source.get("drag", 0.0))
+        points = source.get("points")
+        time_bandwidth = source.get("time_bandwidth")
+        terms = source.get("terms")
     else:
         shape = getattr(value, "shape", "cosine")
         duration = getattr(value, "duration_ns", getattr(value, "duration", None))
@@ -306,8 +689,15 @@ def _envelope_dict(value: Any) -> dict[str, Any]:
         )
         sigma = getattr(value, "sigma", None)
         drag = getattr(value, "drag_coeff", getattr(value, "drag", 0.0))
+        points = getattr(value, "points", None)
+        time_bandwidth = getattr(value, "time_bandwidth", None)
+        terms = getattr(value, "terms", None)
     if shape not in _WAVEFORM_SHAPES:
         raise ValueError(f"unknown envelope shape {shape!r}")
+    if str(shape) in _FLUX_WAVEFORM_SHAPES and not flux:
+        raise ValueError(
+            f"envelope shape {shape!r} is only valid for a coupler flux envelope"
+        )
     if duration is None:
         raise ValueError("envelope is missing duration_ns")
     if amplitude is None:
@@ -318,6 +708,9 @@ def _envelope_dict(value: Any) -> dict[str, Any]:
         float(amplitude),
         sigma=None if sigma is None else float(sigma),
         drag_coeff=float(drag),
+        points=points,
+        time_bandwidth=None if time_bandwidth is None else float(time_bandwidth),
+        terms=terms,
     )
 
 
@@ -337,6 +730,8 @@ def envelope_integral(envelope: Mapping[str, Any]) -> float:
         return sigma * math.sqrt(2.0 * math.pi) * math.erf(
             duration / (2.0 * math.sqrt(2.0) * sigma)
         )
+    if shape in _FLUX_WAVEFORM_SHAPES:
+        raise ValueError(f"envelope shape {shape!r} is only valid for a flux envelope")
     raise ValueError(f"unknown envelope shape {shape!r}")
 
 
@@ -397,6 +792,10 @@ def _calibrated_envelope(
     peak_amp: float | None,
 ) -> dict[str, Any]:
     """Build an envelope and scale its peak so the pulse area gives ``angle``."""
+    if shape not in _SCALAR_WAVEFORM_SHAPES:
+        raise ValueError(
+            f"qubit gate envelopes cannot use flux-only shape {shape!r}"
+        )
     envelope = make_envelope(
         shape,
         duration_ns,
@@ -485,7 +884,7 @@ def build_calibration(
             drag = float(default_drag_coeff)
 
         pi_env = (
-            _envelope_dict(pi_override)
+            _envelope_dict(pi_override, flux=False)
             if pi_override is not None
             else _calibrated_envelope(
                 shape,
@@ -498,7 +897,7 @@ def build_calibration(
             )
         )
         if half_override is not None:
-            half_env = _envelope_dict(half_override)
+            half_env = _envelope_dict(half_override, flux=False)
         else:
             half_env = dict(pi_env)
             half_env["peak_amp"] = 0.5 * float(pi_env["peak_amp"])
@@ -523,6 +922,7 @@ def build_calibration(
             pair = list(coupler.qubits)
             target_mode = int(coupler.target_mode)
             flux_value: Any = coupler.flux
+            phases_value: Any = coupler.qubit_phases_rad
         elif isinstance(coupler, Mapping):
             source = dict(coupler)
             name = str(source.get("name", ""))
@@ -540,6 +940,7 @@ def build_calibration(
             if "flux" not in source:
                 raise ValueError(f"coupler {name!r} is missing flux envelope")
             flux_value = source["flux"]
+            phases_value = source.get("qubit_phases_rad", (0.0, 0.0))
         else:
             raise TypeError("coupler must be QcisCoupler or mapping")
         if not _is_coupler(name):
@@ -549,11 +950,17 @@ def build_calibration(
                 raise ValueError(
                     f"coupler {name!r} references unknown qubit {endpoint!r}"
                 )
-        couplers_json[name] = {
+        phases = _coupler_phase_pair(
+            phases_value, f"coupler {name!r} qubit_phases_rad"
+        )
+        entry: dict[str, Any] = {
             "qubits": pair,
             "target_mode": target_mode,
-            "flux": _envelope_dict(flux_value),
+            "flux": _envelope_dict(flux_value, flux=True),
         }
+        if phases != (0.0, 0.0):
+            entry["qubit_phases_rad"] = [phases[0], phases[1]]
+        couplers_json[name] = entry
 
     calibration: dict[str, Any] = {
         "frame": frame,

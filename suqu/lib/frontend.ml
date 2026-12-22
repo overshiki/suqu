@@ -358,10 +358,10 @@ let parse_drive_json json =
   let sample_count = int_of_float (Float.round (duration /. sample_dt)) + 1 in
   let time_points = Array.init sample_count (fun i -> float_of_int i *. sample_dt) in
   let envelope = {
-    Waveform.shape = Waveform.shape_of_string shape;
+    Waveform.Envelope.shape = Waveform.Shape.of_string shape;
     duration; peak_amp; sigma; drag_coeff; anharmonicity = -0.25;
   } in
-  let drive_samples = Waveform.samples envelope time_points in
+  let drive_samples = Waveform.Envelope.samples envelope time_points in
   ignore (string_field "observable" "number");
   { time_points; drive_samples; carrier_ghz; phase; frame }
 

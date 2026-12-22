@@ -180,22 +180,33 @@ introduced. See [docs/qcis.md](qcis.md) for the accepted subset and schema.
 
 The following are deliberate non-goals of v1 (rather than bugs):
 
-- **Mid-circuit measurement and classical feedforward.** `M` is terminal only
-  (at most one measurement block, no instructions after it); measurement
-  outcomes do not condition later operations.
-- **Custom arbitrary rotations, `RZ`, or `XY` instructions.** Only `X`, `Y`,
-  `X2P`, `X2M`, `Y2P`, `Y2M` are accepted; `RZ` and `XY` are rejected. Fixed
-  gate phase labels supply the virtual-Z convention, not arbitrary phase
-  parameters.
+- **Mid-circuit measurement and classical feedforward.** `M` (and its exact
+  alias `MEASURE`) is terminal only (at most one measurement block, no
+  instructions after it); measurement outcomes do not condition later
+  operations. Classical control and feedforward opcodes `SET`/`CMT` remain
+  explicit rejections (`unsupported QCIS instruction ... (not implemented in
+  the QCIS v1 subset)`).
+- **Custom arbitrary-angle rotations beyond the fixed set.** Fixed-amplitude
+  `X`, `Y`, `X2P`, `X2M`, `Y2P`, `Y2M` gates, `XY`/`XY2P`/`XY2M Qnn <azimuth>`
+  forms, zero-duration virtual-Z gates `Z`, `S`, `SD`, `T`, `TD`,
+  `RZ Qnn <angle>`, and synthesized `H`, `RX Qnn <angle>`, `RY Qnn <angle>`,
+  `RXY Qnn <azimuth> <angle>` instructions are accepted; other arbitrary
+  single-qubit rotation opcodes remain non-goals.
 - **Readout (`R`) calibration.** The optional `readout` descriptor is parsed
-  and validated metadata only; no `R` gate or readout-pulse simulation is
-  implemented.
+  and validated metadata only; the textual `R` readout opcode and readout-pulse
+  simulation are not implemented and `R` is an explicit rejection.
+- **Deferred two-qubit/unitary opcodes.** `SWP`/`ISWP`/`SISWP`, `FSIM`, `CP`,
+  `X12`/`X23`, and the pulse/control opcodes `AXY`/`DTN`/`PLS`/`PLSXY` are
+  explicit rejections rather than silently ignored; only the documented
+  single-qubit gates, virtual-Z, `CZ`, `CNOT`, idle, barrier, and terminal
+  `M`/`MEASURE` are accepted in v1.
 - **Dynamical-decoupling extensions** such as CPMG, XY, or XYYX sequences
   beyond writing the explicit `I`/`X`/`Y` lines in QCIS text.
-- **General flux gates beyond the calibrated `CZ`.** Only `CZ Gnnnn` with a
-  calibration coupler entry and (for multi-qubit circuits) a positional
-  circuit JSON is supported; arbitrary flux waveforms or parametric two-qubit
-  gates are not.
+- **General flux gates beyond the calibrated `CZ`/`CNOT`.** `CZ Gnnnn` and
+  the `CNOT Qcontrol Qtarget` alias (unique calibrated coupler, lowered to
+  `H`–`CZ`–`H`) require a calibration coupler entry and (for multi-qubit
+  circuits) a positional circuit JSON; arbitrary flux waveforms or parametric
+  two-qubit gates are not supported.
 - **Engine/IR changes.** QCIS does not add frame-aware or QCIS-specific engine
   operations; rotating/lab lowering, virtual-Z phases, and terminal
   measurement probabilities are realized by the existing IR v1 operations.

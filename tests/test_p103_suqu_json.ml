@@ -46,20 +46,20 @@ let test_u3_measure_barrier_idle _ =
   match program.Compilation.operations with
   | [ u3; barrier; idle; measure ] ->
       (match u3.operation with
-      | Compilation.Abstract (Compilation.Single_qubit { qubit = "Q01"; gate = Compilation.U3 { theta; phi; lambda } }) ->
+      | Compilation.Abstract (Compilation.Abstract_op.Single_qubit { qubit = "Q01"; gate = Linalg.U3 { theta; phi; lambda } }) ->
           assert_equal 0.1 theta;
           assert_equal 0.2 phi;
           assert_equal 0.3 lambda
       | _ -> assert_failure "expected U3 on Q01");
       (match barrier.operation with
-      | Compilation.Abstract (Compilation.Barrier { qubits = [ "Q01" ] }) -> ()
+      | Compilation.Abstract (Compilation.Abstract_op.Barrier { qubits = [ "Q01" ] }) -> ()
       | _ -> assert_failure "expected Barrier Q01");
       (match idle.operation with
-      | Compilation.Abstract (Compilation.Idle { qubit = "Q02"; duration_ns }) ->
+      | Compilation.Abstract (Compilation.Abstract_op.Idle { qubit = "Q02"; duration_ns }) ->
           assert_equal 25.0 duration_ns
       | _ -> assert_failure "expected Idle Q02");
       (match measure.operation with
-      | Compilation.Abstract (Compilation.Measure { qubits = [ "Q01"; "Q02" ] }) -> ()
+      | Compilation.Abstract (Compilation.Abstract_op.Measure { qubits = [ "Q01"; "Q02" ] }) -> ()
       | _ -> assert_failure "expected Measure Q01 Q02")
   | _ -> assert_failure "expected four operations"
 
@@ -81,10 +81,10 @@ let test_su2_and_weil _ =
   match program.Compilation.operations with
   | [ su2; weil ] ->
       (match su2.operation with
-      | Compilation.Abstract (Compilation.Single_qubit { qubit = "Q01"; gate = Compilation.SU2 _ }) -> ()
+      | Compilation.Abstract (Compilation.Abstract_op.Single_qubit { qubit = "Q01"; gate = Linalg.SU2 _ }) -> ()
       | _ -> assert_failure "expected SU2 on Q01");
       (match weil.operation with
-      | Compilation.Abstract (Compilation.Two_qubit { qubits = ("Q01", "Q02"); gate = Compilation.Weil weyl }) ->
+      | Compilation.Abstract (Compilation.Abstract_op.Two_qubit { qubits = ("Q01", "Q02"); gate = Linalg.Weil weyl }) ->
           assert_equal 0.1 weyl.a;
           assert_equal 0.2 weyl.b;
           assert_equal 0.3 weyl.c
@@ -104,7 +104,7 @@ let test_named_two_qubit_aliases _ =
       match program.Compilation.operations with
       | [ operation ] -> (
           match operation.operation with
-          | Compilation.Abstract (Compilation.Two_qubit { qubits = ("Q01", "Q02"); _ }) -> ()
+          | Compilation.Abstract (Compilation.Abstract_op.Two_qubit { qubits = ("Q01", "Q02"); _ }) -> ()
           | _ -> assert_failure ("expected two-qubit alias " ^ alias))
       | _ -> assert_failure "expected one operation")
     aliases

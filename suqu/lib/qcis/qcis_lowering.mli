@@ -7,7 +7,7 @@ val two_pi : float
 
 val validate_sample_dt : float option -> unit
 
-val envelope_for_gate : Calibration.qubit -> Qcis.gate -> Calibration.envelope
+val envelope_for_gate : Calibration.qubit -> Qcis.Gate.t -> Calibration_common.Envelope.t
 
 val lab_period_limit : Calibration.qubit -> float
 
@@ -38,7 +38,7 @@ val grid_intervals : dt:float -> duration_ns:float -> int
 (** [max 1 (ceil (duration_ns / dt))], with the shared 1e-12 rounding guard. *)
 
 val waveform_samples :
-  anharmonicity_ghz:float -> Calibration.envelope -> float array -> Ir.scalar array
+  anharmonicity_ghz:float -> Calibration_common.Envelope.t -> float array -> Ir.scalar array
 
 val rotating_quadratures :
   cos_phase:float -> sin_phase:float -> Ir.scalar -> float * float

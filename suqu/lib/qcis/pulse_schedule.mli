@@ -14,18 +14,24 @@
     occur at the total schedule time.
 
     Virtual-Z phases are compiler bookkeeping, not a physical pulse and not an
-    IR operation. The v1 QCIS parser has no RZ/XY instruction, so parsed
-    programs produce zero virtual-Z on every qubit. The optional
-    [virtual_z_ops] argument supplies virtual-Z rotations at explicit
-    instruction positions (used by future gates and by tests): each rotation
-    adds to that qubit's accumulator in program order, shifts the drive phase
-    of every later gate on that qubit, and is recorded in the terminal
-    measurement basis. The phase of a gate event is
+    IR operation. Textual virtual-Z instructions [Z], [S], [SD], [T], [TD],
+    and [RZ] contribute their fixed/angle radians at their instruction index,
+    and the optional [virtual_z_ops] argument supplies additional rotations at
+    explicit instruction positions (for example from [Qcis_synth] or calibrated
+    CZ residual phases). Both streams merge in stable index order. Each
+    rotation adds to that qubit's accumulator in program order, shifts the
+    drive phase of every later gate on that qubit, and is recorded in the
+    terminal measurement basis. The phase of a gate event is
     [gate_phase_rad gate +. virtual_z] at that point in the program. *)
 
 type channel = Qubit of string | Coupler of string | Readout of string
 
-type event_kind = Gate of Qcis.gate | Flux | Idle | Measure
+type event_kind =
+  | Gate of Qcis.Gate.t
+  | Virtual_z of Qcis.Phase_gate.t
+  | Flux
+  | Idle
+  | Measure
 
 type event = (channel, event_kind) Pulse_schedule_core.event
 (** [index] is the instruction index in [Qcis.program.instructions]
@@ -60,15 +66,15 @@ type virtual_z_step = Pulse_schedule_core.virtual_z_step = {
 type t = (channel, event_kind, Qcis.barrier) Pulse_schedule_core.schedule
 
 val channel_name : channel -> string
-val gate_phase_rad : Qcis.gate -> float
+val gate_phase_rad : Qcis.Gate.t -> float
 (** Base drive-axis phase: X=0, Y=pi/2, X2P=0, X2M=pi, Y2P=pi/2, Y2M=-pi/2. *)
 
 val gate_envelope_duration_ns :
-  Calibration.table -> qubit:string -> Qcis.gate -> float
+  Calibration.Table.t -> qubit:string -> Qcis.Gate.t -> float
 (** Calibrated [pi] duration for X/Y, [pi_half] duration otherwise. *)
 
 val schedule :
-  ?virtual_z_ops:virtual_z_op list -> Qcis.program -> Calibration.table -> t
+  ?virtual_z_ops:virtual_z_op list -> Qcis.program -> Calibration.Table.t -> t
 (** Build the timed schedule. Raises [Frontend.Input_error] with a source line
     number for unknown calibration entries, pair-mismatched couplers,
     overlapping channels in one block, non-terminal or duplicate measurements,

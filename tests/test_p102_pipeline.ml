@@ -73,8 +73,8 @@ let test_incomplete_abstract_result_is_rejected _ =
     Compilation.make_program
       [
         Compilation.located_abstract ~location:(Compilation.make_location 7)
-          (Compilation.abstract_single_qubit "Q01"
-             (Compilation.make_u3 0.5 0.2 0.1));
+          (Compilation.Abstract_op.single_qubit "Q01"
+             (Linalg.make_u3 0.5 0.2 0.1));
       ]
   in
   let target : Pipeline.target =
@@ -117,7 +117,7 @@ let test_foreign_physical_result_is_rejected _ =
     Compilation.make_program
       [
         Compilation.located_physical
-          (Compilation.make_physical_op ~isa:"ashn" ~name:"B"
+          (Compilation.Physical_op.make ~isa:"ashn" ~name:"B"
              ~targets:[ "Q01"; "Q02" ] ());
       ]
   in
@@ -148,8 +148,8 @@ let test_target_pass_list_runs_before_completion _ =
     Compilation.make_program
       [
         Compilation.located_abstract ~location:(Compilation.make_location 3)
-          (Compilation.abstract_single_qubit "Q01"
-             (Compilation.make_u3 1.0 0.0 0.0));
+          (Compilation.Abstract_op.single_qubit "Q01"
+             (Linalg.make_u3 1.0 0.0 0.0));
       ]
   in
   let pass : Compilation.pass =
@@ -163,7 +163,7 @@ let test_target_pass_list_runs_before_completion _ =
               (fun (located : Compilation.located_operation) ->
                 let location = located.location in
                 Compilation.located_physical ?location
-                  (Compilation.make_physical_op ~isa:"fake" ~name:"U3"
+                  (Compilation.Physical_op.make ~isa:"fake" ~name:"U3"
                      ~targets:[ "Q01" ] ()))
               program.operations
           in

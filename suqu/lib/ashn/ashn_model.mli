@@ -120,25 +120,25 @@ val b_controls :
     duration is not forced; use [validate_b_point] when the [g*tau = pi/2]
     relation is required. *)
 
-val effective_hamiltonian : controls -> Compilation.matrix
+val effective_hamiltonian : controls -> Linalg.matrix
 (** 4x4 rotating-frame Hamiltonian in angular units (2*pi*GHz). *)
 
-val propagator : controls -> Compilation.matrix
+val propagator : controls -> Linalg.matrix
 (** Constant-control propagator [exp(-i H tau)]. *)
 
-val rotating_transform : carrier_angular:float -> duration_ns:float -> Compilation.matrix
+val rotating_transform : carrier_angular:float -> duration_ns:float -> Linalg.matrix
 (** Local frame transformation [R(tau) = exp(-i omega_d tau (ZI+IZ)/2)]
     between the lab and rotating frames. *)
 
 val lab_hamiltonian :
-  controls -> carrier_angular:float -> time_ns:float -> Compilation.matrix
+  controls -> carrier_angular:float -> time_ns:float -> Linalg.matrix
 (** Lab-frame Hamiltonian at [time_ns], including the drive carrier
     [omega_d], for convention/fixture validation:
     [H_lab(t) = (omega_d + Delta)/2 (ZI+IZ) + g/2 (XX+YY)
       + Omega1/2 (cos(omega_d t) XI + sin(omega_d t) YI)
       + Omega2/2 (cos(omega_d t) IX + sin(omega_d t) IY)]. *)
 
-val lab_propagator : controls -> carrier_angular:float -> Compilation.matrix
+val lab_propagator : controls -> carrier_angular:float -> Linalg.matrix
 (** Lab-frame propagator [R(tau) * U_rot(tau)].  It agrees with direct
     time-ordered integration of [lab_hamiltonian] up to numerical
     integration tolerance; this pins the sign/phase convention of the
