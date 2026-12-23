@@ -2,7 +2,8 @@
 
     Ports the baseband envelope shapes from pysuqu's
     [WaveformGenerator._generate_baseband]: gaussian, cosine, square, triangle,
-    and DRAG-corrected variants. Each envelope is sampled at a set of time
+    and DRAG-corrected variants, plus the paper's erf flat-top sideband shape.
+    Each envelope is sampled at a set of time
     points (nanoseconds) to produce the complex drive coefficient series that
     feeds the [Ir.Evolve] operation's [drive_samples]. Drives are sampled
     values only — no arbitrary code evaluation. *)
@@ -20,6 +21,10 @@ module Shape = struct
         (** First discrete prolate spheroidal sequence of length [terms] with
             time-bandwidth product [time_bandwidth], peak-normalized and
             linearly sampled across [0, duration]. *)
+    | Erf_flat_top of { rise_ns : float }
+        (** Paper erf flat-top pulse, plateau-normalized to 1 over
+            [0, duration], with symmetric erf rise/fall width [rise_ns] (ns).
+            Requires [rise_ns > 0] and [2 * rise_ns < duration]. *)
 
   let name = function
     | Gaussian -> "gaussian"
@@ -28,6 +33,7 @@ module Shape = struct
     | Triangle -> "triangle"
     | Table _ -> "table"
     | Slepian _ -> "slepian"
+    | Erf_flat_top _ -> "erf_flat_top"
 
   (* Parse the JSON-facing envelope shape name; invalid names are a front-end
      input error, never a silently ignored shape. *)
@@ -36,6 +42,8 @@ module Shape = struct
     | "cosine" -> Cosine
     | "square" -> Square
     | "triangle" -> Triangle
+    | "erf_flat_top" ->
+        invalid_arg "waveform: shape erf_flat_top requires rise_ns"
     | other -> invalid_arg ("waveform: unknown shape " ^ other)
 end
 
@@ -141,6 +149,13 @@ module Envelope = struct
         table_value
           (slepian_points ~duration:env.duration ~terms ~time_bandwidth)
           t
+    | Shape.Erf_flat_top { rise_ns } ->
+        (* Supplementary Eq. (5): s(t; tr, tau) = erf((t-tr/2)/(0.2123*sqrt(2)*tr))
+           - erf((t-tau+tr/2)/(0.2123*sqrt(2)*tr)), plateau-normalized by 1/2. *)
+        let width = 0.2123 *. Float.sqrt 2.0 *. rise_ns in
+        let rise = (t -. (rise_ns /. 2.0)) /. width in
+        let fall = (t -. env.duration +. (rise_ns /. 2.0)) /. width in
+        0.5 *. (Float.erf rise -. Float.erf fall)
 
   (* Central difference on an open time grid, with one-sided differences at the
      endpoints.  Used for the DRAG quadrature, which is proportional to dI/dt. *)
@@ -163,6 +178,15 @@ module Envelope = struct
     if n = 0 then [||]
     else begin
       if env.duration <= 0.0 then invalid_arg "waveform: duration must be positive";
+      (match env.shape with
+      | Shape.Erf_flat_top { rise_ns } ->
+          if not (Float.is_finite rise_ns) || rise_ns <= 0.0 then
+            invalid_arg
+              "waveform: erf_flat_top rise_ns must be positive and finite";
+          if not (2.0 *. rise_ns < env.duration) then
+            invalid_arg
+              "waveform: erf_flat_top requires 2*rise_ns < duration"
+      | _ -> ());
       let base = Array.map (baseband_shape env) time_points in
       let base = Array.map (fun s -> s *. env.peak_amp) base in
       let i_values = Array.copy base in

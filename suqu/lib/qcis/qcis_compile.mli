@@ -1,10 +1,11 @@
 (** Compile the supported QCIS v1 subset into an IR v1 program.
 
-    Item 94 implements single-qubit programs: calibrated [X], [Y], [X2P],
-    [X2M], [Y2P], [Y2M], barriers [B], explicit idle [I] and a terminal
-    measurement [M], lowered onto the existing Hamiltonian-build/eigenbasis/RWA
-    dataflow operations of IR v1. [CZ] and multi-qubit content are rejected
-    until item 95. *)
+    The shared front half (sample_dt validation, automatic [Qcis_synth]
+    expansion, virtual-Z index remap and calibrated coupler residual Z merge)
+    runs once, then the dispatcher selects one lowering behind
+    [Qcis_lowering.S]: reset programs go to [Qcis_lower_reset], single-mode
+    programs without CZ to [Qcis_lower_single], everything else to
+    [Qcis_lower_multi]. *)
 
 val evolution_label : string
 (** Result label under which the final evolution (or zero-duration state) is
@@ -14,10 +15,12 @@ val measurement_label : qubit:string -> int -> string
 (** Result label storing the terminal projector expectation for computational
     level [0] or [1] of [qubit]. *)
 
-val synthesize_model : Calibration.qubit -> Hamiltonian.t
-(** Fallback single-mode transmon model used by the CLI when no circuit JSON is
-    supplied: matches the calibrated [f01_ghz] and [anharmonicity_ghz] to
-    leading transmon order with three levels and zero offset charge. *)
+val synthesize_model :
+  Calibration.Table.t -> Qcis.program -> Hamiltonian.t
+(** Calibration-only transmon model for the single qubit named by [program],
+    matching the calibrated [f01_ghz] and [anharmonicity_ghz] to leading
+    transmon order with three levels and zero offset charge. Re-exported from
+    [Qcis_lower_single.synthesize_model]. *)
 
 val residual_virtual_z_ops :
   Calibration.Table.t -> Qcis.program -> Pulse_schedule.virtual_z_op list
@@ -44,7 +47,6 @@ val compile :
     [Qcis_synth.of_compilation_program]). Empty or barrier-only programs emit
     an empty identity IR program. *)
 
-
 val compile_from_calibration :
   ?frame:Calibration.frame ->
   ?sample_dt:float ->
@@ -53,5 +55,5 @@ val compile_from_calibration :
   Qcis.program ->
   Ir.program
 (** Convenience entry point for [suquc --qcis] without a positional circuit
-    file: validates the single-qubit program and synthesizes the matching
-    single-mode transmon model from the calibrated qubit. *)
+    file: selects the lowering once, synthesizes its model from the
+    calibration table, and compiles through [compile]. *)

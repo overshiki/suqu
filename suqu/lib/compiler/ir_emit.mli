@@ -39,6 +39,8 @@ val evolve_op :
   ?static_hamiltonian_operand:int ->
   ?drive_operators:Ir.matrix list ->
   ?drive_operands:int list ->
+  ?collapse_operators:Ir.matrix list ->
+  ?collapse_operands:int list ->
   drive_samples:Ir.scalar list list ->
   time_points:float array ->
   ?initial_state:Ir.vector ->

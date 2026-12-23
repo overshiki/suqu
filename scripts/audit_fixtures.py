@@ -69,6 +69,14 @@ EXPORTERS = [
     "export_p124_rotation_synthesis_fixtures.py",
     "export_p125_cnot_fixtures.py",
     "export_p126_qcis_aliases_fixtures.py",
+    "export_p130_erf_flat_top_fixtures.py",
+    "export_p131_reset_calibration_fixtures.py",
+    "export_p132_reset_syntax_fixtures.py",
+    "export_p133_sideband_fixtures.py",
+    "export_p134_reset_lowering_fixtures.py",
+    "export_p136_reset_physics_fixtures.py",
+    "export_p137_multimode_reset_fixtures.py",
+    "export_p138_flux_modulated_reset_fixtures.py",
 ]
 
 

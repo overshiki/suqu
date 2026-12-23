@@ -5,7 +5,44 @@
 
 open Ir_emit
 
+module type S = sig
+  val compile :
+    ?frame:Calibration.frame ->
+    ?sample_dt:float ->
+    ?virtual_z_ops:Pulse_schedule.virtual_z_op list ->
+    Hamiltonian.t ->
+    Calibration.Table.t ->
+    Qcis.program ->
+    Ir.program
+
+  val synthesize_model :
+    Calibration.Table.t -> Qcis.program -> Hamiltonian.t
+end
+
+let evolution_label = "qcis_evolution"
+
 let two_pi = 2.0 *. Float.pi
+
+(* Calibration-only transmon parameters for one qubit: Ec from the negative
+   anharmonicity, Ej = (2*pi*f01 + Ec)^2 / (8 Ec). *)
+let transmon_ec_ej (qubit : Calibration.qubit) =
+  let anharmonicity = qubit.anharmonicity_ghz in
+  if not (Float.is_finite anharmonicity) || anharmonicity >= 0.0 then
+    Frontend.input_error
+      "qubit %s has anharmonicity_ghz %g; a negative finite anharmonicity is \
+       required to synthesize a transmon model from calibration only"
+      qubit.name anharmonicity;
+  let ec = -.two_pi *. anharmonicity in
+  let harmonic = two_pi *. qubit.f01_ghz in
+  if
+    not (Float.is_finite harmonic)
+    || not (Float.is_finite ec)
+    || harmonic +. ec <= 0.0
+  then
+    Frontend.input_error "qubit %s has invalid f01_ghz %g" qubit.name
+      qubit.f01_ghz;
+  let ej = (harmonic +. ec) *. (harmonic +. ec) /. (8.0 *. ec) in
+  (ec, ej)
 
 let validate_sample_dt = function
   | None -> ()
@@ -102,6 +139,24 @@ let emit_single_qubit_measurements builder ~state_index ~dim ~qubit_names =
                  (Ir_emit.measurement_label ~qubit:qubit_name ~bit:level)))
         [ 0; 1 ])
     qubit_names
+
+let reject_reset_lowering (program : Qcis.program) =
+  List.iter
+    (function
+      | Qcis.Lru { line; qubit } ->
+          Frontend.input_error
+            "QCIS line %d: LRU on qubit %S is only supported by the \
+             single-qubit product-space Lindblad lowering, not multi-mode \
+             lowering"
+            line qubit
+      | Qcis.Rst { line; qubit } ->
+          Frontend.input_error
+            "QCIS line %d: RST on qubit %S is only supported by the \
+             single-qubit product-space Lindblad lowering, not multi-mode \
+             lowering"
+            line qubit
+      | _ -> ())
+    program.Qcis.instructions
 
 let start_program (model : Hamiltonian.t) =
   let base = Hamiltonian.build ~store_intermediates:false model in

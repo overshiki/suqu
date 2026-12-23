@@ -1,0 +1,1142 @@
+{
+  "calibration": {
+    "frame": "rotating",
+    "qubits": {
+      "Q01": {
+        "anharmonicity_ghz": -0.21,
+        "f01_ghz": 4.2,
+        "lru": {
+          "duration_ns": 44.0,
+          "effective_coupling_ghz": 0.0042,
+          "frequency_ghz": 1.234,
+          "padding_ns": 4.0,
+          "rise_ns": 4.0,
+          "shape": "erf_flat_top"
+        },
+        "mode": 0,
+        "pi": {
+          "duration_ns": 40.0,
+          "peak_amp": 0.02,
+          "shape": "cosine"
+        },
+        "pi_half": {
+          "duration_ns": 40.0,
+          "peak_amp": 0.01,
+          "shape": "cosine"
+        },
+        "resonator": {
+          "coupling_ghz": 0.08,
+          "frequency_ghz": 6.1,
+          "kappa_per_ns": 0.03,
+          "levels": 3
+        },
+        "rst": {
+          "e_rst": {
+            "duration_ns": 20.0,
+            "effective_coupling_ghz": 0.0031,
+            "frequency_ghz": 2.345,
+            "padding_ns": 2.0,
+            "points": [
+              [
+                0.0,
+                0.0
+              ],
+              [
+                2.0,
+                0.4
+              ],
+              [
+                5.0,
+                1.0
+              ],
+              [
+                12.0,
+                1.0
+              ],
+              [
+                15.0,
+                0.6
+              ],
+              [
+                16.0,
+                0.0
+              ]
+            ],
+            "shape": "table"
+          },
+          "f_lru": {
+            "duration_ns": 28.0,
+            "effective_coupling_ghz": 0.0042,
+            "frequency_ghz": 1.234,
+            "padding_ns": 3.0,
+            "rise_ns": 3.0,
+            "shape": "erf_flat_top"
+          }
+        }
+      }
+    }
+  },
+  "invalid_cases": [
+    {
+      "error_contains": "missing calibration field \"resonator\"",
+      "mutation": "resonator_none",
+      "name": "resonator_none"
+    },
+    {
+      "error_contains": "resonator levels must be at least 2",
+      "mutation": "levels_1",
+      "name": "levels_1"
+    },
+    {
+      "error_contains": "f01_ghz must be a positive finite",
+      "mutation": "f01_zero",
+      "name": "f01_zero"
+    },
+    {
+      "error_contains": "f01_ghz must be a positive finite",
+      "mutation": "f01_nan",
+      "name": "f01_nan"
+    },
+    {
+      "error_contains": "anharmonicity_ghz must be finite",
+      "mutation": "anharmonicity_inf",
+      "name": "anharmonicity_inf"
+    },
+    {
+      "error_contains": "resonator frequency_ghz must be a positive finite",
+      "mutation": "resonator_frequency_zero",
+      "name": "resonator_frequency_zero"
+    },
+    {
+      "error_contains": "resonator kappa_per_ns must be a positive finite",
+      "mutation": "kappa_zero",
+      "name": "kappa_zero"
+    },
+    {
+      "error_contains": "resonator kappa_per_ns must be a positive finite",
+      "mutation": "kappa_negative",
+      "name": "kappa_negative"
+    },
+    {
+      "error_contains": "resonator kappa_per_ns must be a positive finite",
+      "mutation": "kappa_nan",
+      "name": "kappa_nan"
+    },
+    {
+      "error_contains": "resonator coupling_ghz must be a positive finite",
+      "mutation": "coupling_zero",
+      "name": "coupling_zero"
+    },
+    {
+      "error_contains": "missing calibration field \"lru\" required by LRU",
+      "mutation": "lru_none",
+      "name": "lru_none"
+    },
+    {
+      "error_contains": "missing calibration field \"rst\" required by RST",
+      "mutation": "rst_none",
+      "name": "rst_none"
+    },
+    {
+      "error_contains": "sideband duration_ns must be a positive finite",
+      "mutation": "lru_duration_nonpositive",
+      "name": "lru_duration_nonpositive"
+    },
+    {
+      "error_contains": "sideband padding_ns must be a non-negative finite",
+      "mutation": "lru_padding_negative",
+      "name": "lru_padding_negative"
+    },
+    {
+      "error_contains": "active window duration_ns - 2*padding_ns must be positive",
+      "mutation": "lru_padding_too_large",
+      "name": "lru_padding_too_large"
+    },
+    {
+      "error_contains": "sideband frequency_ghz must be a positive finite",
+      "mutation": "lru_frequency_zero",
+      "name": "lru_frequency_zero"
+    },
+    {
+      "error_contains": "sideband effective_coupling_ghz must be a positive finite",
+      "mutation": "lru_coupling_zero",
+      "name": "lru_coupling_zero"
+    },
+    {
+      "error_contains": "erf_flat_top rise_ns must be a positive finite",
+      "mutation": "lru_erf_rise_zero",
+      "name": "lru_erf_rise_zero"
+    },
+    {
+      "error_contains": "erf_flat_top requires 2*rise_ns < active_duration_ns",
+      "mutation": "lru_erf_rise_too_large",
+      "name": "lru_erf_rise_too_large"
+    },
+    {
+      "error_contains": "erf_flat_top rise_ns must be a positive finite",
+      "mutation": "lru_erf_rise_nan",
+      "name": "lru_erf_rise_nan"
+    },
+    {
+      "error_contains": "sideband table shape must contain at least two",
+      "mutation": "lru_table_short",
+      "name": "lru_table_short"
+    },
+    {
+      "error_contains": "sideband table shape times must be strictly increasing",
+      "mutation": "lru_table_unsorted",
+      "name": "lru_table_unsorted"
+    },
+    {
+      "error_contains": "sideband table shape must contain finite",
+      "mutation": "lru_table_nonfinite",
+      "name": "lru_table_nonfinite"
+    },
+    {
+      "error_contains": "sideband table shape must start at 0 ns",
+      "mutation": "lru_table_start",
+      "name": "lru_table_start"
+    },
+    {
+      "error_contains": "sideband table shape must end at active_duration_ns",
+      "mutation": "lru_table_end",
+      "name": "lru_table_end"
+    },
+    {
+      "error_contains": "sideband frequency_ghz must be a positive finite",
+      "mutation": "rst_f_lru_frequency_zero",
+      "name": "rst_f_lru_frequency_zero"
+    },
+    {
+      "error_contains": "active window duration_ns - 2*padding_ns must be positive",
+      "mutation": "rst_e_rst_padding_too_large",
+      "name": "rst_e_rst_padding_too_large"
+    }
+  ],
+  "lru_explicit_samples": [
+    0.0,
+    0.0,
+    0.00925742078813313,
+    0.9907425792118669,
+    1.0,
+    0.9907425792118669,
+    0.00925742078813313,
+    0.0,
+    0.0
+  ],
+  "lru_explicit_times": [
+    0.0,
+    2.0,
+    4.0,
+    8.0,
+    20.0,
+    36.0,
+    40.0,
+    42.0,
+    44.0
+  ],
+  "lru_sequence": {
+    "samples": [
+      [
+        0.0,
+        0.00925742078813313,
+        0.9907425792118669,
+        0.9999999999991996,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        0.9999999999991996,
+        0.9907425792118669,
+        0.00925742078813313,
+        0.0
+      ]
+    ],
+    "time_points": [
+      0.0,
+      4.0,
+      8.0,
+      12.0,
+      16.0,
+      20.0,
+      24.0,
+      28.0,
+      32.0,
+      36.0,
+      40.0,
+      44.0
+    ]
+  },
+  "lru_sequence_sample_dt": 4.0,
+  "model": {
+    "collapse_operator": [
+      [
+        0.0,
+        0.17320508075688773,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.24494897427831783,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.17320508075688773,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.24494897427831783,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.17320508075688773,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.24494897427831783
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ]
+    ],
+    "coupling_lru": [
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.02638937829015426,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.02638937829015426,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ]
+    ],
+    "coupling_rst": [
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.019477874452256717,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.019477874452256717,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ]
+    ],
+    "dim": 9,
+    "exchange_e_rst": [
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ]
+    ],
+    "exchange_f_lru": [
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ]
+    ],
+    "free_hamiltonian": [
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        38.32743037379547,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        76.65486074759094,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        26.389378290154262,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        64.71680866394973,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        103.0442390377452,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        51.45928766580081,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        89.78671803959628,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        128.11414841339175
+      ]
+    ],
+    "levels": 3,
+    "static_hamiltonian": [
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ]
+    ]
+  },
+  "provenance": {
+    "imports_pysuqu": false,
+    "imports_qutip": false,
+    "imports_qutip_test_stub": false,
+    "method": "independent Python math/numpy evaluation of the P133 effective-RWA qutrit x resonator sideband model, Eq. (5) erf/table envelopes and sequential pulse grid",
+    "reference_class": "independent_numpy_scipy",
+    "uses_engine_output_as_reference": false
+  },
+  "pulses": {
+    "e_rst_active_duration_ns": 16.0,
+    "lru": {
+      "kind": "F_lru",
+      "sideband": {
+        "duration_ns": 44.0,
+        "effective_coupling_ghz": 0.0042,
+        "frequency_ghz": 1.234,
+        "padding_ns": 4.0,
+        "rise_ns": 4.0,
+        "shape": "erf_flat_top"
+      },
+      "start_ns": 0.0
+    },
+    "lru_active_duration_ns": 36.0,
+    "lru_coupling_rad_per_ns": 0.02638937829015426,
+    "lru_frequency_rad_per_ns": 7.7534506690596094,
+    "rst": [
+      {
+        "kind": "F_lru",
+        "sideband": {
+          "duration_ns": 28.0,
+          "effective_coupling_ghz": 0.0042,
+          "frequency_ghz": 1.234,
+          "padding_ns": 3.0,
+          "rise_ns": 3.0,
+          "shape": "erf_flat_top"
+        },
+        "start_ns": 0.0
+      },
+      {
+        "kind": "E_rst",
+        "sideband": {
+          "duration_ns": 20.0,
+          "effective_coupling_ghz": 0.0031,
+          "frequency_ghz": 2.345,
+          "padding_ns": 2.0,
+          "points": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              2.0,
+              0.4
+            ],
+            [
+              5.0,
+              1.0
+            ],
+            [
+              12.0,
+              1.0
+            ],
+            [
+              15.0,
+              0.6
+            ],
+            [
+              16.0,
+              0.0
+            ]
+          ],
+          "shape": "table"
+        },
+        "start_ns": 28.0
+      }
+    ],
+    "rst_e_rst_coupling_rad_per_ns": 0.019477874452256717,
+    "rst_e_rst_frequency_rad_per_ns": 14.734069545336132
+  },
+  "rst_sequence": {
+    "samples": [
+      [
+        0.0,
+        0.21621136505292443,
+        0.9999999805051962,
+        1.0,
+        1.0,
+        0.9999999805051962,
+        0.21621136505292443,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.4,
+        1.0,
+        1.0,
+        0.7333333333333334,
+        0.0
+      ]
+    ],
+    "time_points": [
+      0.0,
+      4.0,
+      8.0,
+      12.0,
+      16.0,
+      20.0,
+      24.0,
+      28.0,
+      32.0,
+      36.0,
+      40.0,
+      44.0,
+      48.0
+    ]
+  },
+  "rst_sequence_sample_dt": 4.0,
+  "schema": "suqu.p133.sideband_model.v1",
+  "table_explicit_samples": [
+    0.0,
+    0.0,
+    0.0,
+    0.2,
+    0.6,
+    1.0,
+    0.7333333333333334,
+    0.6,
+    0.0,
+    0.0,
+    0.0
+  ],
+  "table_explicit_times": [
+    0.0,
+    1.0,
+    2.0,
+    3.0,
+    5.0,
+    10.0,
+    16.0,
+    17.0,
+    18.0,
+    19.0,
+    20.0
+  ],
+  "tolerance": {
+    "absolute": 1e-11,
+    "relative": 1e-11
+  }
+}

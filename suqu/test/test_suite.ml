@@ -1990,10 +1990,10 @@ let test_qcis_multi_rotating_structure _ =
   assert_bool "joint measurement 11"
     (temp_label_contains "measurement_Q01_Q02_11" compiled);
   assert_bool "measurement outcome label helper"
-    (Qcis_multi.measurement_outcome_label ~qubits:[ "Q01"; "Q02" ] ~bits:"10"
+    (Ir_emit.measurement_outcome_label ~qubits:[ "Q01"; "Q02" ] ~bits:"10"
      = "measurement_Q01_Q02_10");
   assert_bool "single measurement outcome label helper"
-    (Qcis_multi.measurement_outcome_label ~qubits:[ "Q01" ] ~bits:"1"
+    (Ir_emit.measurement_outcome_label ~qubits:[ "Q01" ] ~bits:"1"
      = Qcis_compile.measurement_label ~qubit:"Q01" 1)
 
 let test_qcis_multi_lab_structure _ =

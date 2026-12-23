@@ -66,8 +66,8 @@ let store_expectation builder ~state ~operator ~label =
   store_result builder ~label ~operand:expectation_index
 
 let evolve_op ?static_hamiltonian ?static_hamiltonian_operand ?drive_operators
-    ?drive_operands ~drive_samples ~time_points ?initial_state
-    ?initial_state_operand () =
+    ?drive_operands ?collapse_operators ?collapse_operands ~drive_samples
+    ~time_points ?initial_state ?initial_state_operand () =
   Ir.Evolve
     {
       static_hamiltonian;
@@ -78,8 +78,8 @@ let evolve_op ?static_hamiltonian ?static_hamiltonian_operand ?drive_operators
       time_points;
       initial_state;
       initial_state_operand;
-      collapse_operators = [];
-      collapse_operands = [];
+      collapse_operators = Option.value collapse_operators ~default:[];
+      collapse_operands = Option.value collapse_operands ~default:[];
     }
 
 let channel_label ~qubit channel = qubit ^ "|" ^ channel

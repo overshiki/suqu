@@ -18,6 +18,7 @@ schema documented in ``docs/qcis.md``) or a path to a JSON file.
 
 from __future__ import annotations
 
+import copy
 import json
 import math
 import subprocess
@@ -31,6 +32,7 @@ import numpy as np
 from .circuit import CircuitError, find_compiler
 from .device import Device
 from .ir import decode_complex
+from .measure import trace_populations
 from .run import Engine, SuquResult
 from .units import Frequency
 
@@ -70,6 +72,8 @@ QCIS_GATES = (
     "RX",
     "RY",
     "RXY",
+    "LRU",
+    "RST",
 )
 
 #: Opcodes deliberately rejected by the QCIS v1 subset as explicitly deferred.
@@ -111,9 +115,17 @@ _SINGLE_QUBIT_ARGUMENTS = {
     "RX": 1,
     "RY": 1,
     "RXY": 2,
+    "LRU": 0,
+    "RST": 0,
 }
 
-_SCALAR_WAVEFORM_SHAPES = ("gaussian", "cosine", "square", "triangle")
+_SCALAR_WAVEFORM_SHAPES = (
+    "gaussian",
+    "cosine",
+    "square",
+    "triangle",
+    "erf_flat_top",
+)
 _FLUX_WAVEFORM_SHAPES = ("table", "slepian")
 _WAVEFORM_SHAPES = _SCALAR_WAVEFORM_SHAPES + _FLUX_WAVEFORM_SHAPES
 
@@ -358,12 +370,12 @@ class QcisProgram:
     instructions: list[str] = field(default_factory=list)
 
     def gate(self, name: str, qubit: str, *arguments: float) -> "QcisProgram":
-        """Append one supported single-qubit gate on a Qubit token.
+        """Append one supported single-qubit instruction on a Qubit token.
 
         ``XY``/``XY2P``/``XY2M`` take an azimuth in radians, ``RZ``/``RX``/
         ``RY`` take an angle in radians, and ``RXY`` takes an azimuth and an
         angle; the fixed gates (including ``Z``/``S``/``SD``/``T``/``TD``/
-        ``H``) take no argument.
+        ``H``) and reset instructions (``LRU``/``RST``) take no argument.
         """
         opcode = name.upper()
         if opcode not in QCIS_GATES:
@@ -416,6 +428,20 @@ class QcisProgram:
         else:
             suffix = ""
         self.instructions.append(f"{opcode} {qubit}{suffix}")
+        return self
+
+    def lru(self, qubit: str) -> "QcisProgram":
+        """Append one f-LRU sideband reset pulse on a calibrated qubit."""
+        if not _is_qubit(qubit):
+            raise QcisFormatError(f"invalid qubit {qubit!r}")
+        self.instructions.append(f"LRU {qubit}")
+        return self
+
+    def rst(self, qubit: str) -> "QcisProgram":
+        """Append a sequential f-LRU then e-RST reset pulse on a qubit."""
+        if not _is_qubit(qubit):
+            raise QcisFormatError(f"invalid qubit {qubit!r}")
+        self.instructions.append(f"RST {qubit}")
         return self
 
     def cz(self, coupler: str) -> "QcisProgram":
@@ -548,6 +574,7 @@ def make_envelope(
     *,
     sigma: float | None = None,
     drag_coeff: float = 0.0,
+    rise_ns: float | None = None,
     points: Sequence[Sequence[float]] | None = None,
     time_bandwidth: float | None = None,
     terms: int | None = None,
@@ -561,7 +588,9 @@ def make_envelope(
     time-bandwidth product ``time_bandwidth`` (0 < time_bandwidth < terms / 2),
     and evaluates the peak-normalized first discrete prolate spheroidal
     sequence.  Both scale the normalized shape by ``peak_amp`` and require
-    ``drag_coeff == 0``.
+    ``drag_coeff == 0``.  ``erf_flat_top`` is the paper's erf flat-top shape,
+    parameterized by a positive ``rise_ns`` satisfying
+    ``2 * rise_ns < duration_ns``.
     """
     if shape not in _WAVEFORM_SHAPES:
         raise ValueError(
@@ -592,6 +621,24 @@ def make_envelope(
         if not math.isfinite(value) or value <= 0.0:
             raise ValueError(f"sigma must be positive and finite, got {sigma!r}")
         envelope["sigma"] = value
+    if shape == "erf_flat_top":
+        if rise_ns is None:
+            raise ValueError("erf_flat_top envelope requires rise_ns")
+        rise = float(rise_ns)
+        if not math.isfinite(rise) or rise <= 0.0:
+            raise ValueError(f"rise_ns must be positive and finite, got {rise_ns!r}")
+        if not (2.0 * rise < duration):
+            raise ValueError(
+                "erf_flat_top requires 2*rise_ns < duration_ns "
+                f"(got rise_ns={rise!r} ns with duration_ns={duration!r} ns)"
+            )
+        if points is not None or time_bandwidth is not None or terms is not None:
+            raise ValueError(
+                "points, time_bandwidth and terms are not valid for shape 'erf_flat_top'"
+            )
+        envelope["rise_ns"] = rise
+    elif rise_ns is not None:
+        raise ValueError("rise_ns is only valid for shape 'erf_flat_top'")
     if shape == "table":
         if time_bandwidth is not None or terms is not None:
             raise ValueError("time_bandwidth and terms are only valid for shape 'slepian'")
@@ -678,6 +725,7 @@ def _envelope_dict(value: Any, *, flux: bool = False) -> dict[str, Any]:
         amplitude = source.get("peak_amp", source.get("amplitude"))
         sigma = source.get("sigma")
         drag = source.get("drag_coeff", source.get("drag", 0.0))
+        rise_ns = source.get("rise_ns")
         points = source.get("points")
         time_bandwidth = source.get("time_bandwidth")
         terms = source.get("terms")
@@ -689,6 +737,7 @@ def _envelope_dict(value: Any, *, flux: bool = False) -> dict[str, Any]:
         )
         sigma = getattr(value, "sigma", None)
         drag = getattr(value, "drag_coeff", getattr(value, "drag", 0.0))
+        rise_ns = getattr(value, "rise_ns", None)
         points = getattr(value, "points", None)
         time_bandwidth = getattr(value, "time_bandwidth", None)
         terms = getattr(value, "terms", None)
@@ -708,6 +757,7 @@ def _envelope_dict(value: Any, *, flux: bool = False) -> dict[str, Any]:
         float(amplitude),
         sigma=None if sigma is None else float(sigma),
         drag_coeff=float(drag),
+        rise_ns=None if rise_ns is None else float(rise_ns),
         points=points,
         time_bandwidth=None if time_bandwidth is None else float(time_bandwidth),
         terms=terms,
@@ -729,6 +779,19 @@ def envelope_integral(envelope: Mapping[str, Any]) -> float:
         # Integral of exp(-(t-mu)^2/(2 sigma^2)) over [0, T] with mu=T/2.
         return sigma * math.sqrt(2.0 * math.pi) * math.erf(
             duration / (2.0 * math.sqrt(2.0) * sigma)
+        )
+    if shape == "erf_flat_top":
+        rise = float(envelope["rise_ns"])
+        half_rise = rise / 2.0
+        width = 0.2123 * math.sqrt(2.0) * rise
+        upper = (duration - half_rise) / width
+        lower = half_rise / width
+        # Antiderivative of erf(x): x*erf(x) + exp(-x^2)/sqrt(pi).
+        return width * (
+            upper * math.erf(upper)
+            - lower * math.erf(lower)
+            + (math.exp(-upper * upper) - math.exp(-lower * lower))
+            / math.sqrt(math.pi)
         )
     if shape in _FLUX_WAVEFORM_SHAPES:
         raise ValueError(f"envelope shape {shape!r} is only valid for a flux envelope")
@@ -818,6 +881,10 @@ def build_calibration(
     pi: Any | None = None,
     pi_half: Any | None = None,
     envelopes: Mapping[str, Mapping[str, Any]] | None = None,
+    resonators: Mapping[str, Mapping[str, Any]] | None = None,
+    lru: Mapping[str, Mapping[str, Any]] | None = None,
+    rst: Mapping[str, Mapping[str, Any]] | None = None,
+    flux_modulations: Mapping[str, Mapping[str, Any]] | None = None,
     couplers: Sequence[QcisCoupler | Mapping[str, Any]] = (),
     readout: Mapping[str, Any] | None = None,
     anharmonicity_ghz: Mapping[str, float] | float | None = None,
@@ -833,6 +900,12 @@ def build_calibration(
     envelopes; when only one is supplied, the other is derived by halving or
     doubling ``peak_amp`` if their shape and duration match.  Per-qubit
     overrides live in ``envelopes[name] = {"pi": ..., "pi_half": ...}``.
+    Optional ``resonators[name]``, ``lru[name]``, and ``rst[name]`` mappings
+    attach reset-sideband calibration metadata to the matching qubit; the
+    compiler strictly validates their fields when an ``LRU``/``RST``
+    instruction is scheduled. Optional ``flux_modulations[name]`` selects the
+    explicit full flux-modulated transmon-resonator model for that qubit
+    instead of the default effective RWA sideband model.
 
     The default calibrated envelope is a 200 ns cosine: for the demo transmon
     that keeps the drive weak compared with the anharmonicity, so a ``pi``
@@ -914,6 +987,21 @@ def build_calibration(
             "pi": pi_env,
             "pi_half": half_env,
         }
+
+    for field_name, metadata in (
+        ("resonator", resonators),
+        ("lru", lru),
+        ("rst", rst),
+        ("flux_modulation", flux_modulations),
+    ):
+        if metadata is None:
+            continue
+        for name, value in metadata.items():
+            if name not in qubits:
+                raise ValueError(
+                    f"{field_name} override references unknown qubit {name!r}"
+                )
+            qubits[name][field_name] = copy.deepcopy(dict(value))
 
     couplers_json: dict[str, Any] = {}
     for coupler in couplers:
@@ -997,6 +1085,280 @@ def _measurement_float(value: Any) -> float:
     return float(decoded.real)
 
 
+_DENSITY_TOLERANCE = 1e-6
+
+
+def _decode_density_matrix(label: str, value: Any) -> np.ndarray:
+    if not isinstance(value, list) or not value:
+        raise ValueError(f"{label} must be a non-empty square matrix")
+    rows: list[list[complex]] = []
+    width: int | None = None
+    for row_index, row in enumerate(value):
+        if not isinstance(row, list) or not row:
+            raise ValueError(f"{label} row {row_index} must be a non-empty list")
+        if width is None:
+            width = len(row)
+        elif len(row) != width:
+            raise ValueError(f"{label} must be square, got ragged rows")
+        decoded: list[complex] = []
+        for cell in row:
+            try:
+                decoded.append(decode_complex(cell))
+            except (TypeError, ValueError) as exc:
+                raise ValueError(
+                    f"{label} contains an invalid scalar: {cell!r}"
+                ) from exc
+        rows.append(decoded)
+    if width != len(rows):
+        raise ValueError(f"{label} must be square, got shape {(len(rows), width)}")
+    matrix = np.asarray(rows, dtype=complex)
+    if not np.all(np.isfinite(matrix)):
+        raise ValueError(f"{label} must contain only finite entries")
+    if not np.allclose(matrix, matrix.conj().T, rtol=0.0, atol=_DENSITY_TOLERANCE):
+        raise ValueError(f"{label} must be Hermitian")
+    trace = complex(np.trace(matrix))
+    if abs(trace - 1.0) > _DENSITY_TOLERANCE:
+        raise ValueError(f"{label} must have trace one, got {trace!r}")
+    return matrix
+
+
+def _decode_densities(raw: Any) -> np.ndarray:
+    if not isinstance(raw, list) or not raw:
+        raise ValueError("density_evolution payload must contain densities")
+    matrices = [
+        _decode_density_matrix(f"densities[{index}]", item)
+        for index, item in enumerate(raw)
+    ]
+    shape = matrices[0].shape
+    if any(matrix.shape != shape for matrix in matrices):
+        raise ValueError("density matrices must all have the same shape")
+    return np.asarray(matrices, dtype=complex)
+
+
+def _decode_density_payload(payload: Mapping[str, Any]) -> tuple[np.ndarray, np.ndarray]:
+    densities = _decode_densities(payload.get("densities"))
+    raw_points = payload.get("time_points")
+    if raw_points is None:
+        points = np.asarray([], dtype=float)
+    elif isinstance(raw_points, list):
+        try:
+            points = np.asarray(raw_points, dtype=float)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("density_evolution time_points must be numeric") from exc
+        if points.size and not np.all(np.isfinite(points)):
+            raise ValueError("density_evolution time_points must be finite")
+        if points.size != densities.shape[0]:
+            raise ValueError(
+                "density_evolution time_points and densities must have the same length"
+            )
+    else:
+        raise ValueError("density_evolution time_points must be a list")
+    return points, densities
+
+
+def _terminal_measurement_qubits(qcis_text: str) -> list[str]:
+    targets: list[str] | None = None
+    for raw_line in qcis_text.splitlines():
+        stripped = raw_line.split("#", 1)[0].strip()
+        if not stripped:
+            continue
+        tokens = stripped.split()
+        if tokens[0] in ("M", "MEASURE"):
+            targets = tokens[1:]
+    return list(targets) if targets is not None else []
+
+
+def _terminal_measurement_qubit(qcis_text: str) -> str | None:
+    targets = _terminal_measurement_qubits(qcis_text)
+    if len(targets) == 1:
+        return targets[0]
+    return None
+
+
+def _reset_qubit_names(qcis_text: str) -> list[str]:
+    names: list[str] = []
+    for raw_line in qcis_text.splitlines():
+        stripped = raw_line.split("#", 1)[0].strip()
+        if not stripped:
+            continue
+        tokens = stripped.split()
+        if tokens[0] in ("LRU", "RST") and len(tokens) >= 2:
+            if tokens[1] not in names:
+                names.append(tokens[1])
+    return names
+
+
+def _calibration_qubit_mode(
+    calibration: Mapping[str, Any], qubit: str
+) -> int:
+    qubits = calibration.get("qubits")
+    entry = qubits.get(qubit) if isinstance(qubits, Mapping) else None
+    if not isinstance(entry, Mapping):
+        raise ValueError(f"qubit {qubit!r} is missing from calibration")
+    mode = entry.get("mode", 0)
+    if isinstance(mode, bool) or not isinstance(mode, int) or mode < 0:
+        raise ValueError(f"qubit {qubit!r} mode must be a non-negative integer")
+    return int(mode)
+
+
+def _reset_product_qubits(
+    calibration: Mapping[str, Any],
+    reset_names: list[str],
+) -> list[str]:
+    ordered = list(reset_names)
+    ordered.sort(key=lambda name: _calibration_qubit_mode(calibration, name))
+    modes: dict[int, str] = {}
+    for name in ordered:
+        mode = _calibration_qubit_mode(calibration, name)
+        if mode in modes:
+            raise ValueError(
+                f"calibration assigns mode {mode} to both {modes[mode]!r} "
+                f"and {name!r}"
+            )
+        modes[mode] = name
+    return ordered
+
+
+def _resonator_levels_for_qubit(
+    calibration: Mapping[str, Any], qubit: str
+) -> int | None:
+    qubits = calibration.get("qubits")
+    entry = qubits.get(qubit) if isinstance(qubits, Mapping) else None
+    resonator = entry.get("resonator") if isinstance(entry, Mapping) else None
+    if isinstance(resonator, Mapping) and "levels" in resonator:
+        raw_levels = resonator["levels"]
+        if isinstance(raw_levels, bool) or not isinstance(raw_levels, int):
+            raise ValueError(f"qubit {qubit!r} resonator.levels must be an integer")
+        if raw_levels < 2:
+            raise ValueError(
+                f"qubit {qubit!r} resonator.levels must be at least 2"
+            )
+        return int(raw_levels)
+    return None
+
+
+def _resonator_levels(
+    calibration: Mapping[str, Any], qubit: str, dimension: int
+) -> int:
+    levels: int | None = None
+    qubits = calibration.get("qubits")
+    entry = qubits.get(qubit) if isinstance(qubits, Mapping) else None
+    resonator = entry.get("resonator") if isinstance(entry, Mapping) else None
+    if isinstance(resonator, Mapping) and "levels" in resonator:
+        raw_levels = resonator["levels"]
+        if isinstance(raw_levels, bool) or not isinstance(raw_levels, int):
+            raise ValueError(f"qubit {qubit!r} resonator.levels must be an integer")
+        levels = int(raw_levels)
+    if levels is None:
+        if dimension % 3 != 0:
+            raise ValueError(
+                f"product-space density dimension {dimension} is not 3 * resonator levels"
+            )
+        levels = dimension // 3
+    if levels < 2 or 3 * levels != dimension:
+        raise ValueError(
+            f"density dimension {dimension} does not match 3 * resonator levels "
+            f"({levels}) for qubit {qubit!r}"
+        )
+    return levels
+
+
+def _density_terminal_measurements(
+    calibration: Mapping[str, Any],
+    qcis_text: str,
+    densities: np.ndarray,
+) -> tuple[dict[str, float], dict[str, np.ndarray]]:
+    measured = _terminal_measurement_qubits(qcis_text)
+    if not measured:
+        return {}, {}
+    if len(set(measured)) != len(measured):
+        raise ValueError("terminal measurement lists a qubit more than once")
+    dimension = int(densities.shape[-1])
+    reset_names = _reset_qubit_names(qcis_text)
+    if not reset_names:
+        if len(measured) == 1:
+            reset_names = [measured[0]]
+        else:
+            raise ValueError(
+                "multi-qubit density measurements require LRU/RST instructions"
+            )
+    product_qubits = _reset_product_qubits(calibration, reset_names)
+    subsystem_dims: list[int] = []
+    for qubit in product_qubits:
+        levels = _resonator_levels_for_qubit(calibration, qubit)
+        if levels is None:
+            if len(product_qubits) == 1 and dimension % 3 == 0:
+                levels = dimension // 3
+            else:
+                raise ValueError(
+                    f"qubit {qubit!r} requires resonator.levels metadata for "
+                    "multi-qubit density decoding"
+                )
+        if levels < 2:
+            raise ValueError(
+                f"qubit {qubit!r} resonator.levels must be at least 2"
+            )
+        subsystem_dims.extend([3, int(levels)])
+    expected_dimension = 1
+    for size in subsystem_dims:
+        expected_dimension *= size
+    if expected_dimension != dimension:
+        raise ValueError(
+            f"density dimension {dimension} does not match the reset product "
+            f"space dimension {expected_dimension} for qubits {product_qubits}"
+        )
+    slots = {name: index for index, name in enumerate(product_qubits)}
+    measured_slots = []
+    for qubit in measured:
+        if qubit not in slots:
+            raise ValueError(
+                f"measured qubit {qubit!r} is not in the reset qubit set "
+                f"{product_qubits}"
+            )
+        measured_slots.append(slots[qubit])
+    qubit_positions = [2 * slot for slot in range(len(product_qubits))]
+    digit_table: list[tuple[int, ...]] = []
+    for index in range(dimension):
+        rest = index
+        values = [0] * len(subsystem_dims)
+        for position in range(len(subsystem_dims) - 1, -1, -1):
+            values[position] = rest % subsystem_dims[position]
+            rest //= subsystem_dims[position]
+        digit_table.append(tuple(values))
+    outcomes = [""]
+    for _ in measured:
+        outcomes = [
+            prefix + bit
+            for prefix in outcomes
+            for bit in ("0", "1")
+        ]
+    measurements: dict[str, float] = {}
+    traces: dict[str, np.ndarray] = {}
+    for outcome in outcomes:
+        selected = [
+            index
+            for index, values in enumerate(digit_table)
+            if all(
+                values[qubit_positions[slot]] == int(bit)
+                for slot, bit in zip(measured_slots, outcome)
+            )
+        ]
+        if len(measured) == 1:
+            label = f"measurement_{measured[0]}_{int(outcome)}"
+        else:
+            label = f"measurement_{'_'.join(measured)}_{outcome}"
+        probabilities = np.asarray(
+            [
+                float(np.sum(np.real(np.diagonal(rho)[selected])))
+                for rho in densities
+            ],
+            dtype=float,
+        )
+        traces[label] = probabilities
+        measurements[label] = float(probabilities[-1])
+    return measurements, traces
+
+
 @dataclass
 class QcisResult:
     """Decoded result of one QCIS run."""
@@ -1015,10 +1377,17 @@ class QcisResult:
     evolution_key: str | None = None
     format: str = "qcis"
     target: str = "qcis"
+    densities: np.ndarray | None = None
+    final_density: np.ndarray | None = None
 
     def measurement(self, label: str) -> float:
         """Final probability stored under a measurement label."""
         return float(self.measurements[label])
+
+    @property
+    def terminal_probabilities(self) -> dict[str, float]:
+        """Backward-compatible alias for the decoded terminal probabilities."""
+        return dict(self.measurements)
 
     @property
     def source(self) -> str:
@@ -1124,6 +1493,7 @@ def run_qcis(
 
     time_points = np.asarray([], dtype=float)
     states: np.ndarray | None = None
+    densities: np.ndarray | None = None
     evolution_key: str | None = None
     for key in ("qcis_evolution", "evolution"):
         if key in values:
@@ -1143,14 +1513,35 @@ def run_qcis(
                     )
                 if decoded_states:
                     states = np.asarray(decoded_states, dtype=complex)
+                if payload.get("densities") is not None:
+                    density_points, densities = _decode_density_payload(payload)
+                    if density_points.size:
+                        time_points = density_points
+                    elif time_points.size and time_points.size != densities.shape[0]:
+                        raise ValueError(
+                            "qcis evolution time_points and densities must have "
+                            "the same length"
+                        )
                 evolution_key = key
             break
     final_state = states[-1] if states is not None and len(states) else None
-    populations = (
-        np.abs(final_state) ** 2
-        if final_state is not None
-        else None
+    final_density = (
+        densities[-1] if densities is not None and len(densities) else None
     )
+    if final_density is not None:
+        populations: np.ndarray | None = trace_populations(final_density)
+    elif final_state is not None:
+        populations = np.abs(final_state) ** 2
+    else:
+        populations = None
+    if densities is not None:
+        derived_measurements, derived_traces = _density_terminal_measurements(
+            calibration_json, qcis_text, densities
+        )
+        for label, value in derived_measurements.items():
+            measurements.setdefault(label, value)
+        for label, trace in derived_traces.items():
+            measurement_traces.setdefault(label, trace)
 
     return QcisResult(
         result=result,
@@ -1165,4 +1556,6 @@ def run_qcis(
         final_state=final_state,
         populations=populations,
         evolution_key=evolution_key,
+        densities=densities,
+        final_density=final_density,
     )

@@ -17,13 +17,19 @@ module Envelope : sig
 
   val of_json : path:string -> flux:bool -> Yojson.Safe.t -> t
   (** Parse the shared envelope schema ([shape], [duration_ns], [peak_amp],
-      optional [sigma], optional [drag_coeff]), with the shared strict
-      validation errors. When [flux] is true, a non-zero [drag_coeff] is
-      rejected. *)
+      optional [sigma], optional [drag_coeff], and required [rise_ns] for
+      shape [erf_flat_top]), with the shared strict validation errors. When
+      [flux] is true, a non-zero [drag_coeff] is rejected. *)
 
   val validate : path:string -> flux:bool -> t -> unit
   (** Re-check all envelope invariants on an already-built value, including
       shape-specific table and Slepian constraints. *)
+
+  val parse_table_points :
+    path:string -> duration_ns:float -> Yojson.Safe.t -> (float * float) array
+  (** Parse and validate a piecewise-linear sampled shape using the shared
+      Waveform table semantics: [time_ns, value] pairs with strictly increasing
+      finite times, starting at 0 and ending at [duration_ns]. *)
 
   val to_waveform : anharmonicity_ghz:float -> t -> Waveform.Envelope.t
   (** Convert a calibrated envelope to the waveform sampler's representation,

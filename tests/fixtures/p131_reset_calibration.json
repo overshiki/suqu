@@ -1,0 +1,3270 @@
+{
+  "expected_qubits": {
+    "Q01": {
+      "lru": {
+        "active_duration_ns": 100.0,
+        "duration_ns": 120.0,
+        "effective_coupling_ghz": 0.004,
+        "frequency_ghz": 1.234,
+        "padding_ns": 10.0,
+        "rise_ns": 5.0,
+        "shape": "erf_flat_top"
+      },
+      "resonator": {
+        "coupling_ghz": 0.012,
+        "frequency_ghz": 6.9,
+        "kappa_per_ns": 0.05,
+        "levels": 3
+      },
+      "rst": {
+        "e_rst": {
+          "active_duration_ns": 44.0,
+          "duration_ns": 52.0,
+          "effective_coupling_ghz": 0.0025,
+          "frequency_ghz": 1.1,
+          "padding_ns": 4.0,
+          "points": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              4.0,
+              1.0
+            ],
+            [
+              40.0,
+              1.0
+            ],
+            [
+              44.0,
+              0.0
+            ]
+          ],
+          "shape": "table"
+        },
+        "f_lru": {
+          "active_duration_ns": 44.0,
+          "duration_ns": 52.0,
+          "effective_coupling_ghz": 0.0035,
+          "frequency_ghz": 1.2,
+          "padding_ns": 4.0,
+          "rise_ns": 4.0,
+          "shape": "erf_flat_top"
+        }
+      }
+    },
+    "Q02": {
+      "lru": {
+        "active_duration_ns": 56.0,
+        "duration_ns": 64.0,
+        "effective_coupling_ghz": 0.003,
+        "frequency_ghz": 1.11,
+        "padding_ns": 4.0,
+        "points": [
+          [
+            0.0,
+            0.0
+          ],
+          [
+            8.0,
+            1.0
+          ],
+          [
+            48.0,
+            1.0
+          ],
+          [
+            56.0,
+            0.0
+          ]
+        ],
+        "shape": "table"
+      },
+      "resonator": {
+        "coupling_ghz": 0.011,
+        "frequency_ghz": 6.8,
+        "kappa_per_ns": 0.04,
+        "levels": 2
+      },
+      "rst": null
+    }
+  },
+  "invalid_cases": [
+    {
+      "calibration": {
+        "qubits": {
+          "Q01": {
+            "anharmonicity_ghz": -0.25,
+            "f01_ghz": 4.9,
+            "lru": {
+              "duration_ns": 120.0,
+              "effective_coupling_ghz": 0.004,
+              "frequency_ghz": 1.234,
+              "padding_ns": 10.0,
+              "rise_ns": 5.0,
+              "shape": "erf_flat_top"
+            },
+            "mode": 0,
+            "pi": {
+              "drag_coeff": 0.0,
+              "duration_ns": 40.0,
+              "peak_amp": 0.1,
+              "shape": "cosine"
+            },
+            "pi_half": {
+              "drag_coeff": 0.0,
+              "duration_ns": 40.0,
+              "peak_amp": 0.05,
+              "shape": "cosine"
+            },
+            "resonator": [],
+            "rst": {
+              "e_rst": {
+                "duration_ns": 64.0,
+                "effective_coupling_ghz": 0.003,
+                "frequency_ghz": 1.111,
+                "padding_ns": 4.0,
+                "points": [
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    8.0,
+                    1.0
+                  ],
+                  [
+                    48.0,
+                    1.0
+                  ],
+                  [
+                    56.0,
+                    0.0
+                  ]
+                ],
+                "shape": "table"
+              },
+              "f_lru": {
+                "duration_ns": 120.0,
+                "effective_coupling_ghz": 0.004,
+                "frequency_ghz": 1.234,
+                "padding_ns": 10.0,
+                "rise_ns": 5.0,
+                "shape": "erf_flat_top"
+              }
+            }
+          }
+        }
+      },
+      "error_contains": "must be an object",
+      "name": "resonator_not_object"
+    },
+    {
+      "calibration": {
+        "qubits": {
+          "Q01": {
+            "anharmonicity_ghz": -0.25,
+            "f01_ghz": 4.9,
+            "lru": {
+              "duration_ns": 120.0,
+              "effective_coupling_ghz": 0.004,
+              "frequency_ghz": 1.234,
+              "padding_ns": 10.0,
+              "rise_ns": 5.0,
+              "shape": "erf_flat_top"
+            },
+            "mode": 0,
+            "pi": {
+              "drag_coeff": 0.0,
+              "duration_ns": 40.0,
+              "peak_amp": 0.1,
+              "shape": "cosine"
+            },
+            "pi_half": {
+              "drag_coeff": 0.0,
+              "duration_ns": 40.0,
+              "peak_amp": 0.05,
+              "shape": "cosine"
+            },
+            "resonator": {
+              "coupling_ghz": 0.012,
+              "extra": 1,
+              "frequency_ghz": 6.9,
+              "kappa_per_ns": 0.05,
+              "levels": 3
+            },
+            "rst": {
+              "e_rst": {
+                "duration_ns": 64.0,
+                "effective_coupling_ghz": 0.003,
+                "frequency_ghz": 1.111,
+                "padding_ns": 4.0,
+                "points": [
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    8.0,
+                    1.0
+                  ],
+                  [
+                    48.0,
+                    1.0
+                  ],
+                  [
+                    56.0,
+                    0.0
+                  ]
+                ],
+                "shape": "table"
+              },
+              "f_lru": {
+                "duration_ns": 120.0,
+                "effective_coupling_ghz": 0.004,
+                "frequency_ghz": 1.234,
+                "padding_ns": 10.0,
+                "rise_ns": 5.0,
+                "shape": "erf_flat_top"
+              }
+            }
+          }
+        }
+      },
+      "error_contains": "unknown calibration field",
+      "name": "resonator_unknown_field"
+    },
+    {
+      "calibration": {
+        "qubits": {
+          "Q01": {
+            "anharmonicity_ghz": -0.25,
+            "f01_ghz": 4.9,
+            "lru": {
+              "duration_ns": 120.0,
+              "effective_coupling_ghz": 0.004,
+              "frequency_ghz": 1.234,
+              "padding_ns": 10.0,
+              "rise_ns": 5.0,
+              "shape": "erf_flat_top"
+            },
+            "mode": 0,
+            "pi": {
+              "drag_coeff": 0.0,
+              "duration_ns": 40.0,
+              "peak_amp": 0.1,
+              "shape": "cosine"
+            },
+            "pi_half": {
+              "drag_coeff": 0.0,
+              "duration_ns": 40.0,
+              "peak_amp": 0.05,
+              "shape": "cosine"
+            },
+            "resonator": {
+              "coupling_ghz": 0.012,
+              "frequency_ghz": 6.9,
+              "kappa_per_ns": 0.05
+            },
+            "rst": {
+              "e_rst": {
+                "duration_ns": 64.0,
+                "effective_coupling_ghz": 0.003,
+                "frequency_ghz": 1.111,
+                "padding_ns": 4.0,
+                "points": [
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    8.0,
+                    1.0
+                  ],
+                  [
+                    48.0,
+                    1.0
+                  ],
+                  [
+                    56.0,
+                    0.0
+                  ]
+                ],
+                "shape": "table"
+              },
+              "f_lru": {
+                "duration_ns": 120.0,
+                "effective_coupling_ghz": 0.004,
+                "frequency_ghz": 1.234,
+                "padding_ns": 10.0,
+                "rise_ns": 5.0,
+                "shape": "erf_flat_top"
+              }
+            }
+          }
+        }
+      },
+      "error_contains": "missing required calibration field",
+      "name": "resonator_missing_levels"
+    },
+    {
+      "calibration": {
+        "qubits": {
+          "Q01": {
+            "anharmonicity_ghz": -0.25,
+            "f01_ghz": 4.9,
+            "lru": {
+              "duration_ns": 120.0,
+              "effective_coupling_ghz": 0.004,
+              "frequency_ghz": 1.234,
+              "padding_ns": 10.0,
+              "rise_ns": 5.0,
+              "shape": "erf_flat_top"
+            },
+            "mode": 0,
+            "pi": {
+              "drag_coeff": 0.0,
+              "duration_ns": 40.0,
+              "peak_amp": 0.1,
+              "shape": "cosine"
+            },
+            "pi_half": {
+              "drag_coeff": 0.0,
+              "duration_ns": 40.0,
+              "peak_amp": 0.05,
+              "shape": "cosine"
+            },
+            "resonator": {
+              "coupling_ghz": 0.012,
+              "kappa_per_ns": 0.05,
+              "levels": 3
+            },
+            "rst": {
+              "e_rst": {
+                "duration_ns": 64.0,
+                "effective_coupling_ghz": 0.003,
+                "frequency_ghz": 1.111,
+                "padding_ns": 4.0,
+                "points": [
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    8.0,
+                    1.0
+                  ],
+                  [
+                    48.0,
+                    1.0
+                  ],
+                  [
+                    56.0,
+                    0.0
+                  ]
+                ],
+                "shape": "table"
+              },
+              "f_lru": {
+                "duration_ns": 120.0,
+                "effective_coupling_ghz": 0.004,
+                "frequency_ghz": 1.234,
+                "padding_ns": 10.0,
+                "rise_ns": 5.0,
+                "shape": "erf_flat_top"
+              }
+            }
+          }
+        }
+      },
+      "error_contains": "missing required calibration field",
+      "name": "resonator_missing_frequency_ghz"
+    },
+    {
+      "calibration": {
+        "qubits": {
+          "Q01": {
+            "anharmonicity_ghz": -0.25,
+            "f01_ghz": 4.9,
+            "lru": {
+              "duration_ns": 120.0,
+              "effective_coupling_ghz": 0.004,
+              "frequency_ghz": 1.234,
+              "padding_ns": 10.0,
+              "rise_ns": 5.0,
+              "shape": "erf_flat_top"
+            },
+            "mode": 0,
+            "pi": {
+              "drag_coeff": 0.0,
+              "duration_ns": 40.0,
+              "peak_amp": 0.1,
+              "shape": "cosine"
+            },
+            "pi_half": {
+              "drag_coeff": 0.0,
+              "duration_ns": 40.0,
+              "peak_amp": 0.05,
+              "shape": "cosine"
+            },
+            "resonator": {
+              "coupling_ghz": 0.012,
+              "frequency_ghz": 6.9,
+              "levels": 3
+            },
+            "rst": {
+              "e_rst": {
+                "duration_ns": 64.0,
+                "effective_coupling_ghz": 0.003,
+                "frequency_ghz": 1.111,
+                "padding_ns": 4.0,
+                "points": [
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    8.0,
+                    1.0
+                  ],
+                  [
+                    48.0,
+                    1.0
+                  ],
+                  [
+                    56.0,
+                    0.0
+                  ]
+                ],
+                "shape": "table"
+              },
+              "f_lru": {
+                "duration_ns": 120.0,
+                "effective_coupling_ghz": 0.004,
+                "frequency_ghz": 1.234,
+                "padding_ns": 10.0,
+                "rise_ns": 5.0,
+                "shape": "erf_flat_top"
+              }
+            }
+          }
+        }
+      },
+      "error_contains": "missing required calibration field",
+      "name": "resonator_missing_kappa_per_ns"
+    },
+    {
+      "calibration": {
+        "qubits": {
+          "Q01": {
+            "anharmonicity_ghz": -0.25,
+            "f01_ghz": 4.9,
+            "lru": {
+              "duration_ns": 120.0,
+              "effective_coupling_ghz": 0.004,
+              "frequency_ghz": 1.234,
+              "padding_ns": 10.0,
+              "rise_ns": 5.0,
+              "shape": "erf_flat_top"
+            },
+            "mode": 0,
+            "pi": {
+              "drag_coeff": 0.0,
+              "duration_ns": 40.0,
+              "peak_amp": 0.1,
+              "shape": "cosine"
+            },
+            "pi_half": {
+              "drag_coeff": 0.0,
+              "duration_ns": 40.0,
+              "peak_amp": 0.05,
+              "shape": "cosine"
+            },
+            "resonator": {
+              "frequency_ghz": 6.9,
+              "kappa_per_ns": 0.05,
+              "levels": 3
+            },
+            "rst": {
+              "e_rst": {
+                "duration_ns": 64.0,
+                "effective_coupling_ghz": 0.003,
+                "frequency_ghz": 1.111,
+                "padding_ns": 4.0,
+                "points": [
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    8.0,
+                    1.0
+                  ],
+                  [
+                    48.0,
+                    1.0
+                  ],
+                  [
+                    56.0,
+                    0.0
+                  ]
+                ],
+                "shape": "table"
+              },
+              "f_lru": {
+                "duration_ns": 120.0,
+                "effective_coupling_ghz": 0.004,
+                "frequency_ghz": 1.234,
+                "padding_ns": 10.0,
+                "rise_ns": 5.0,
+                "shape": "erf_flat_top"
+              }
+            }
+          }
+        }
+      },
+      "error_contains": "missing required calibration field",
+      "name": "resonator_missing_coupling_ghz"
+    },
+    {
+      "calibration": {
+        "qubits": {
+          "Q01": {
+            "anharmonicity_ghz": -0.25,
+            "f01_ghz": 4.9,
+            "lru": {
+              "duration_ns": 120.0,
+              "effective_coupling_ghz": 0.004,
+              "frequency_ghz": 1.234,
+              "padding_ns": 10.0,
+              "rise_ns": 5.0,
+              "shape": "erf_flat_top"
+            },
+            "mode": 0,
+            "pi": {
+              "drag_coeff": 0.0,
+              "duration_ns": 40.0,
+              "peak_amp": 0.1,
+              "shape": "cosine"
+            },
+            "pi_half": {
+              "drag_coeff": 0.0,
+              "duration_ns": 40.0,
+              "peak_amp": 0.05,
+              "shape": "cosine"
+            },
+            "resonator": {
+              "coupling_ghz": 0.012,
+              "frequency_ghz": 6.9,
+              "kappa_per_ns": 0.05,
+              "levels": 1
+            },
+            "rst": {
+              "e_rst": {
+                "duration_ns": 64.0,
+                "effective_coupling_ghz": 0.003,
+                "frequency_ghz": 1.111,
+                "padding_ns": 4.0,
+                "points": [
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    8.0,
+                    1.0
+                  ],
+                  [
+                    48.0,
+                    1.0
+                  ],
+                  [
+                    56.0,
+                    0.0
+                  ]
+                ],
+                "shape": "table"
+              },
+              "f_lru": {
+                "duration_ns": 120.0,
+                "effective_coupling_ghz": 0.004,
+                "frequency_ghz": 1.234,
+                "padding_ns": 10.0,
+                "rise_ns": 5.0,
+                "shape": "erf_flat_top"
+              }
+            }
+          }
+        }
+      },
+      "error_contains": "at least 2",
+      "name": "resonator_levels_less_than_two"
+    },
+    {
+      "calibration": {
+        "qubits": {
+          "Q01": {
+            "anharmonicity_ghz": -0.25,
+            "f01_ghz": 4.9,
+            "lru": {
+              "duration_ns": 120.0,
+              "effective_coupling_ghz": 0.004,
+              "frequency_ghz": 1.234,
+              "padding_ns": 10.0,
+              "rise_ns": 5.0,
+              "shape": "erf_flat_top"
+            },
+            "mode": 0,
+            "pi": {
+              "drag_coeff": 0.0,
+              "duration_ns": 40.0,
+              "peak_amp": 0.1,
+              "shape": "cosine"
+            },
+            "pi_half": {
+              "drag_coeff": 0.0,
+              "duration_ns": 40.0,
+              "peak_amp": 0.05,
+              "shape": "cosine"
+            },
+            "resonator": {
+              "coupling_ghz": 0.012,
+              "frequency_ghz": 6.9,
+              "kappa_per_ns": 0.05,
+              "levels": 2.5
+            },
+            "rst": {
+              "e_rst": {
+                "duration_ns": 64.0,
+                "effective_coupling_ghz": 0.003,
+                "frequency_ghz": 1.111,
+                "padding_ns": 4.0,
+                "points": [
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    8.0,
+                    1.0
+                  ],
+                  [
+                    48.0,
+                    1.0
+                  ],
+                  [
+                    56.0,
+                    0.0
+                  ]
+                ],
+                "shape": "table"
+              },
+              "f_lru": {
+                "duration_ns": 120.0,
+                "effective_coupling_ghz": 0.004,
+                "frequency_ghz": 1.234,
+                "padding_ns": 10.0,
+                "rise_ns": 5.0,
+                "shape": "erf_flat_top"
+              }
+            }
+          }
+        }
+      },
+      "error_contains": "must be an integer",
+      "name": "resonator_levels_not_integer"
+    },
+    {
+      "calibration": {
+        "qubits": {
+          "Q01": {
+            "anharmonicity_ghz": -0.25,
+            "f01_ghz": 4.9,
+            "lru": {
+              "duration_ns": 120.0,
+              "effective_coupling_ghz": 0.004,
+              "frequency_ghz": 1.234,
+              "padding_ns": 10.0,
+              "rise_ns": 5.0,
+              "shape": "erf_flat_top"
+            },
+            "mode": 0,
+            "pi": {
+              "drag_coeff": 0.0,
+              "duration_ns": 40.0,
+              "peak_amp": 0.1,
+              "shape": "cosine"
+            },
+            "pi_half": {
+              "drag_coeff": 0.0,
+              "duration_ns": 40.0,
+              "peak_amp": 0.05,
+              "shape": "cosine"
+            },
+            "resonator": {
+              "coupling_ghz": 0.012,
+              "frequency_ghz": 0.0,
+              "kappa_per_ns": 0.05,
+              "levels": 3
+            },
+            "rst": {
+              "e_rst": {
+                "duration_ns": 64.0,
+                "effective_coupling_ghz": 0.003,
+                "frequency_ghz": 1.111,
+                "padding_ns": 4.0,
+                "points": [
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    8.0,
+                    1.0
+                  ],
+                  [
+                    48.0,
+                    1.0
+                  ],
+                  [
+                    56.0,
+                    0.0
+                  ]
+                ],
+                "shape": "table"
+              },
+              "f_lru": {
+                "duration_ns": 120.0,
+                "effective_coupling_ghz": 0.004,
+                "frequency_ghz": 1.234,
+                "padding_ns": 10.0,
+                "rise_ns": 5.0,
+                "shape": "erf_flat_top"
+              }
+            }
+          }
+        }
+      },
+      "error_contains": "must be positive",
+      "name": "resonator_frequency_positive"
+    },
+    {
+      "calibration": {
+        "qubits": {
+          "Q01": {
+            "anharmonicity_ghz": -0.25,
+            "f01_ghz": 4.9,
+            "lru": {
+              "duration_ns": 120.0,
+              "effective_coupling_ghz": 0.004,
+              "frequency_ghz": 1.234,
+              "padding_ns": 10.0,
+              "rise_ns": 5.0,
+              "shape": "erf_flat_top"
+            },
+            "mode": 0,
+            "pi": {
+              "drag_coeff": 0.0,
+              "duration_ns": 40.0,
+              "peak_amp": 0.1,
+              "shape": "cosine"
+            },
+            "pi_half": {
+              "drag_coeff": 0.0,
+              "duration_ns": 40.0,
+              "peak_amp": 0.05,
+              "shape": "cosine"
+            },
+            "resonator": {
+              "coupling_ghz": 0.012,
+              "frequency_ghz": "6.9",
+              "kappa_per_ns": 0.05,
+              "levels": 3
+            },
+            "rst": {
+              "e_rst": {
+                "duration_ns": 64.0,
+                "effective_coupling_ghz": 0.003,
+                "frequency_ghz": 1.111,
+                "padding_ns": 4.0,
+                "points": [
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    8.0,
+                    1.0
+                  ],
+                  [
+                    48.0,
+                    1.0
+                  ],
+                  [
+                    56.0,
+                    0.0
+                  ]
+                ],
+                "shape": "table"
+              },
+              "f_lru": {
+                "duration_ns": 120.0,
+                "effective_coupling_ghz": 0.004,
+                "frequency_ghz": 1.234,
+                "padding_ns": 10.0,
+                "rise_ns": 5.0,
+                "shape": "erf_flat_top"
+              }
+            }
+          }
+        }
+      },
+      "error_contains": "must be a number",
+      "name": "resonator_frequency_type"
+    },
+    {
+      "calibration": {
+        "qubits": {
+          "Q01": {
+            "anharmonicity_ghz": -0.25,
+            "f01_ghz": 4.9,
+            "lru": {
+              "duration_ns": 120.0,
+              "effective_coupling_ghz": 0.004,
+              "frequency_ghz": 1.234,
+              "padding_ns": 10.0,
+              "rise_ns": 5.0,
+              "shape": "erf_flat_top"
+            },
+            "mode": 0,
+            "pi": {
+              "drag_coeff": 0.0,
+              "duration_ns": 40.0,
+              "peak_amp": 0.1,
+              "shape": "cosine"
+            },
+            "pi_half": {
+              "drag_coeff": 0.0,
+              "duration_ns": 40.0,
+              "peak_amp": 0.05,
+              "shape": "cosine"
+            },
+            "resonator": {
+              "coupling_ghz": 0.012,
+              "frequency_ghz": 6.9,
+              "kappa_per_ns": -0.01,
+              "levels": 3
+            },
+            "rst": {
+              "e_rst": {
+                "duration_ns": 64.0,
+                "effective_coupling_ghz": 0.003,
+                "frequency_ghz": 1.111,
+                "padding_ns": 4.0,
+                "points": [
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    8.0,
+                    1.0
+                  ],
+                  [
+                    48.0,
+                    1.0
+                  ],
+                  [
+                    56.0,
+                    0.0
+                  ]
+                ],
+                "shape": "table"
+              },
+              "f_lru": {
+                "duration_ns": 120.0,
+                "effective_coupling_ghz": 0.004,
+                "frequency_ghz": 1.234,
+                "padding_ns": 10.0,
+                "rise_ns": 5.0,
+                "shape": "erf_flat_top"
+              }
+            }
+          }
+        }
+      },
+      "error_contains": "must be positive",
+      "name": "resonator_kappa_positive"
+    },
+    {
+      "calibration": {
+        "qubits": {
+          "Q01": {
+            "anharmonicity_ghz": -0.25,
+            "f01_ghz": 4.9,
+            "lru": {
+              "duration_ns": 120.0,
+              "effective_coupling_ghz": 0.004,
+              "frequency_ghz": 1.234,
+              "padding_ns": 10.0,
+              "rise_ns": 5.0,
+              "shape": "erf_flat_top"
+            },
+            "mode": 0,
+            "pi": {
+              "drag_coeff": 0.0,
+              "duration_ns": 40.0,
+              "peak_amp": 0.1,
+              "shape": "cosine"
+            },
+            "pi_half": {
+              "drag_coeff": 0.0,
+              "duration_ns": 40.0,
+              "peak_amp": 0.05,
+              "shape": "cosine"
+            },
+            "resonator": {
+              "coupling_ghz": 0.0,
+              "frequency_ghz": 6.9,
+              "kappa_per_ns": 0.05,
+              "levels": 3
+            },
+            "rst": {
+              "e_rst": {
+                "duration_ns": 64.0,
+                "effective_coupling_ghz": 0.003,
+                "frequency_ghz": 1.111,
+                "padding_ns": 4.0,
+                "points": [
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    8.0,
+                    1.0
+                  ],
+                  [
+                    48.0,
+                    1.0
+                  ],
+                  [
+                    56.0,
+                    0.0
+                  ]
+                ],
+                "shape": "table"
+              },
+              "f_lru": {
+                "duration_ns": 120.0,
+                "effective_coupling_ghz": 0.004,
+                "frequency_ghz": 1.234,
+                "padding_ns": 10.0,
+                "rise_ns": 5.0,
+                "shape": "erf_flat_top"
+              }
+            }
+          }
+        }
+      },
+      "error_contains": "must be positive",
+      "name": "resonator_coupling_positive"
+    },
+    {
+      "calibration": {
+        "qubits": {
+          "Q01": {
+            "anharmonicity_ghz": -0.25,
+            "f01_ghz": 4.9,
+            "lru": [],
+            "mode": 0,
+            "pi": {
+              "drag_coeff": 0.0,
+              "duration_ns": 40.0,
+              "peak_amp": 0.1,
+              "shape": "cosine"
+            },
+            "pi_half": {
+              "drag_coeff": 0.0,
+              "duration_ns": 40.0,
+              "peak_amp": 0.05,
+              "shape": "cosine"
+            },
+            "resonator": {
+              "coupling_ghz": 0.012,
+              "frequency_ghz": 6.9,
+              "kappa_per_ns": 0.05,
+              "levels": 3
+            },
+            "rst": {
+              "e_rst": {
+                "duration_ns": 64.0,
+                "effective_coupling_ghz": 0.003,
+                "frequency_ghz": 1.111,
+                "padding_ns": 4.0,
+                "points": [
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    8.0,
+                    1.0
+                  ],
+                  [
+                    48.0,
+                    1.0
+                  ],
+                  [
+                    56.0,
+                    0.0
+                  ]
+                ],
+                "shape": "table"
+              },
+              "f_lru": {
+                "duration_ns": 120.0,
+                "effective_coupling_ghz": 0.004,
+                "frequency_ghz": 1.234,
+                "padding_ns": 10.0,
+                "rise_ns": 5.0,
+                "shape": "erf_flat_top"
+              }
+            }
+          }
+        }
+      },
+      "error_contains": "must be an object",
+      "name": "lru_not_object"
+    },
+    {
+      "calibration": {
+        "qubits": {
+          "Q01": {
+            "anharmonicity_ghz": -0.25,
+            "f01_ghz": 4.9,
+            "lru": {
+              "duration_ns": 120.0,
+              "effective_coupling_ghz": 0.004,
+              "extra": 1,
+              "frequency_ghz": 1.234,
+              "padding_ns": 10.0,
+              "rise_ns": 5.0,
+              "shape": "erf_flat_top"
+            },
+            "mode": 0,
+            "pi": {
+              "drag_coeff": 0.0,
+              "duration_ns": 40.0,
+              "peak_amp": 0.1,
+              "shape": "cosine"
+            },
+            "pi_half": {
+              "drag_coeff": 0.0,
+              "duration_ns": 40.0,
+              "peak_amp": 0.05,
+              "shape": "cosine"
+            },
+            "resonator": {
+              "coupling_ghz": 0.012,
+              "frequency_ghz": 6.9,
+              "kappa_per_ns": 0.05,
+              "levels": 3
+            },
+            "rst": {
+              "e_rst": {
+                "duration_ns": 64.0,
+                "effective_coupling_ghz": 0.003,
+                "frequency_ghz": 1.111,
+                "padding_ns": 4.0,
+                "points": [
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    8.0,
+                    1.0
+                  ],
+                  [
+                    48.0,
+                    1.0
+                  ],
+                  [
+                    56.0,
+                    0.0
+                  ]
+                ],
+                "shape": "table"
+              },
+              "f_lru": {
+                "duration_ns": 120.0,
+                "effective_coupling_ghz": 0.004,
+                "frequency_ghz": 1.234,
+                "padding_ns": 10.0,
+                "rise_ns": 5.0,
+                "shape": "erf_flat_top"
+              }
+            }
+          }
+        }
+      },
+      "error_contains": "unknown calibration field",
+      "name": "lru_unknown_field"
+    },
+    {
+      "calibration": {
+        "qubits": {
+          "Q01": {
+            "anharmonicity_ghz": -0.25,
+            "f01_ghz": 4.9,
+            "lru": {
+              "duration_ns": 120.0,
+              "effective_coupling_ghz": 0.004,
+              "padding_ns": 10.0,
+              "rise_ns": 5.0,
+              "shape": "erf_flat_top"
+            },
+            "mode": 0,
+            "pi": {
+              "drag_coeff": 0.0,
+              "duration_ns": 40.0,
+              "peak_amp": 0.1,
+              "shape": "cosine"
+            },
+            "pi_half": {
+              "drag_coeff": 0.0,
+              "duration_ns": 40.0,
+              "peak_amp": 0.05,
+              "shape": "cosine"
+            },
+            "resonator": {
+              "coupling_ghz": 0.012,
+              "frequency_ghz": 6.9,
+              "kappa_per_ns": 0.05,
+              "levels": 3
+            },
+            "rst": {
+              "e_rst": {
+                "duration_ns": 64.0,
+                "effective_coupling_ghz": 0.003,
+                "frequency_ghz": 1.111,
+                "padding_ns": 4.0,
+                "points": [
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    8.0,
+                    1.0
+                  ],
+                  [
+                    48.0,
+                    1.0
+                  ],
+                  [
+                    56.0,
+                    0.0
+                  ]
+                ],
+                "shape": "table"
+              },
+              "f_lru": {
+                "duration_ns": 120.0,
+                "effective_coupling_ghz": 0.004,
+                "frequency_ghz": 1.234,
+                "padding_ns": 10.0,
+                "rise_ns": 5.0,
+                "shape": "erf_flat_top"
+              }
+            }
+          }
+        }
+      },
+      "error_contains": "missing required calibration field",
+      "name": "lru_missing_frequency_ghz"
+    },
+    {
+      "calibration": {
+        "qubits": {
+          "Q01": {
+            "anharmonicity_ghz": -0.25,
+            "f01_ghz": 4.9,
+            "lru": {
+              "duration_ns": 120.0,
+              "frequency_ghz": 1.234,
+              "padding_ns": 10.0,
+              "rise_ns": 5.0,
+              "shape": "erf_flat_top"
+            },
+            "mode": 0,
+            "pi": {
+              "drag_coeff": 0.0,
+              "duration_ns": 40.0,
+              "peak_amp": 0.1,
+              "shape": "cosine"
+            },
+            "pi_half": {
+              "drag_coeff": 0.0,
+              "duration_ns": 40.0,
+              "peak_amp": 0.05,
+              "shape": "cosine"
+            },
+            "resonator": {
+              "coupling_ghz": 0.012,
+              "frequency_ghz": 6.9,
+              "kappa_per_ns": 0.05,
+              "levels": 3
+            },
+            "rst": {
+              "e_rst": {
+                "duration_ns": 64.0,
+                "effective_coupling_ghz": 0.003,
+                "frequency_ghz": 1.111,
+                "padding_ns": 4.0,
+                "points": [
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    8.0,
+                    1.0
+                  ],
+                  [
+                    48.0,
+                    1.0
+                  ],
+                  [
+                    56.0,
+                    0.0
+                  ]
+                ],
+                "shape": "table"
+              },
+              "f_lru": {
+                "duration_ns": 120.0,
+                "effective_coupling_ghz": 0.004,
+                "frequency_ghz": 1.234,
+                "padding_ns": 10.0,
+                "rise_ns": 5.0,
+                "shape": "erf_flat_top"
+              }
+            }
+          }
+        }
+      },
+      "error_contains": "missing required calibration field",
+      "name": "lru_missing_effective_coupling_ghz"
+    },
+    {
+      "calibration": {
+        "qubits": {
+          "Q01": {
+            "anharmonicity_ghz": -0.25,
+            "f01_ghz": 4.9,
+            "lru": {
+              "effective_coupling_ghz": 0.004,
+              "frequency_ghz": 1.234,
+              "padding_ns": 10.0,
+              "rise_ns": 5.0,
+              "shape": "erf_flat_top"
+            },
+            "mode": 0,
+            "pi": {
+              "drag_coeff": 0.0,
+              "duration_ns": 40.0,
+              "peak_amp": 0.1,
+              "shape": "cosine"
+            },
+            "pi_half": {
+              "drag_coeff": 0.0,
+              "duration_ns": 40.0,
+              "peak_amp": 0.05,
+              "shape": "cosine"
+            },
+            "resonator": {
+              "coupling_ghz": 0.012,
+              "frequency_ghz": 6.9,
+              "kappa_per_ns": 0.05,
+              "levels": 3
+            },
+            "rst": {
+              "e_rst": {
+                "duration_ns": 64.0,
+                "effective_coupling_ghz": 0.003,
+                "frequency_ghz": 1.111,
+                "padding_ns": 4.0,
+                "points": [
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    8.0,
+                    1.0
+                  ],
+                  [
+                    48.0,
+                    1.0
+                  ],
+                  [
+                    56.0,
+                    0.0
+                  ]
+                ],
+                "shape": "table"
+              },
+              "f_lru": {
+                "duration_ns": 120.0,
+                "effective_coupling_ghz": 0.004,
+                "frequency_ghz": 1.234,
+                "padding_ns": 10.0,
+                "rise_ns": 5.0,
+                "shape": "erf_flat_top"
+              }
+            }
+          }
+        }
+      },
+      "error_contains": "missing required calibration field",
+      "name": "lru_missing_duration_ns"
+    },
+    {
+      "calibration": {
+        "qubits": {
+          "Q01": {
+            "anharmonicity_ghz": -0.25,
+            "f01_ghz": 4.9,
+            "lru": {
+              "duration_ns": 120.0,
+              "effective_coupling_ghz": 0.004,
+              "frequency_ghz": 1.234,
+              "rise_ns": 5.0,
+              "shape": "erf_flat_top"
+            },
+            "mode": 0,
+            "pi": {
+              "drag_coeff": 0.0,
+              "duration_ns": 40.0,
+              "peak_amp": 0.1,
+              "shape": "cosine"
+            },
+            "pi_half": {
+              "drag_coeff": 0.0,
+              "duration_ns": 40.0,
+              "peak_amp": 0.05,
+              "shape": "cosine"
+            },
+            "resonator": {
+              "coupling_ghz": 0.012,
+              "frequency_ghz": 6.9,
+              "kappa_per_ns": 0.05,
+              "levels": 3
+            },
+            "rst": {
+              "e_rst": {
+                "duration_ns": 64.0,
+                "effective_coupling_ghz": 0.003,
+                "frequency_ghz": 1.111,
+                "padding_ns": 4.0,
+                "points": [
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    8.0,
+                    1.0
+                  ],
+                  [
+                    48.0,
+                    1.0
+                  ],
+                  [
+                    56.0,
+                    0.0
+                  ]
+                ],
+                "shape": "table"
+              },
+              "f_lru": {
+                "duration_ns": 120.0,
+                "effective_coupling_ghz": 0.004,
+                "frequency_ghz": 1.234,
+                "padding_ns": 10.0,
+                "rise_ns": 5.0,
+                "shape": "erf_flat_top"
+              }
+            }
+          }
+        }
+      },
+      "error_contains": "missing required calibration field",
+      "name": "lru_missing_padding_ns"
+    },
+    {
+      "calibration": {
+        "qubits": {
+          "Q01": {
+            "anharmonicity_ghz": -0.25,
+            "f01_ghz": 4.9,
+            "lru": {
+              "duration_ns": 120.0,
+              "effective_coupling_ghz": 0.004,
+              "frequency_ghz": 1.234,
+              "padding_ns": 10.0,
+              "rise_ns": 5.0
+            },
+            "mode": 0,
+            "pi": {
+              "drag_coeff": 0.0,
+              "duration_ns": 40.0,
+              "peak_amp": 0.1,
+              "shape": "cosine"
+            },
+            "pi_half": {
+              "drag_coeff": 0.0,
+              "duration_ns": 40.0,
+              "peak_amp": 0.05,
+              "shape": "cosine"
+            },
+            "resonator": {
+              "coupling_ghz": 0.012,
+              "frequency_ghz": 6.9,
+              "kappa_per_ns": 0.05,
+              "levels": 3
+            },
+            "rst": {
+              "e_rst": {
+                "duration_ns": 64.0,
+                "effective_coupling_ghz": 0.003,
+                "frequency_ghz": 1.111,
+                "padding_ns": 4.0,
+                "points": [
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    8.0,
+                    1.0
+                  ],
+                  [
+                    48.0,
+                    1.0
+                  ],
+                  [
+                    56.0,
+                    0.0
+                  ]
+                ],
+                "shape": "table"
+              },
+              "f_lru": {
+                "duration_ns": 120.0,
+                "effective_coupling_ghz": 0.004,
+                "frequency_ghz": 1.234,
+                "padding_ns": 10.0,
+                "rise_ns": 5.0,
+                "shape": "erf_flat_top"
+              }
+            }
+          }
+        }
+      },
+      "error_contains": "missing required calibration field",
+      "name": "lru_missing_shape"
+    },
+    {
+      "calibration": {
+        "qubits": {
+          "Q01": {
+            "anharmonicity_ghz": -0.25,
+            "f01_ghz": 4.9,
+            "lru": {
+              "duration_ns": 120.0,
+              "effective_coupling_ghz": 0.004,
+              "frequency_ghz": 0.0,
+              "padding_ns": 10.0,
+              "rise_ns": 5.0,
+              "shape": "erf_flat_top"
+            },
+            "mode": 0,
+            "pi": {
+              "drag_coeff": 0.0,
+              "duration_ns": 40.0,
+              "peak_amp": 0.1,
+              "shape": "cosine"
+            },
+            "pi_half": {
+              "drag_coeff": 0.0,
+              "duration_ns": 40.0,
+              "peak_amp": 0.05,
+              "shape": "cosine"
+            },
+            "resonator": {
+              "coupling_ghz": 0.012,
+              "frequency_ghz": 6.9,
+              "kappa_per_ns": 0.05,
+              "levels": 3
+            },
+            "rst": {
+              "e_rst": {
+                "duration_ns": 64.0,
+                "effective_coupling_ghz": 0.003,
+                "frequency_ghz": 1.111,
+                "padding_ns": 4.0,
+                "points": [
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    8.0,
+                    1.0
+                  ],
+                  [
+                    48.0,
+                    1.0
+                  ],
+                  [
+                    56.0,
+                    0.0
+                  ]
+                ],
+                "shape": "table"
+              },
+              "f_lru": {
+                "duration_ns": 120.0,
+                "effective_coupling_ghz": 0.004,
+                "frequency_ghz": 1.234,
+                "padding_ns": 10.0,
+                "rise_ns": 5.0,
+                "shape": "erf_flat_top"
+              }
+            }
+          }
+        }
+      },
+      "error_contains": "must be positive",
+      "name": "lru_frequency_positive"
+    },
+    {
+      "calibration": {
+        "qubits": {
+          "Q01": {
+            "anharmonicity_ghz": -0.25,
+            "f01_ghz": 4.9,
+            "lru": {
+              "duration_ns": 120.0,
+              "effective_coupling_ghz": -0.001,
+              "frequency_ghz": 1.234,
+              "padding_ns": 10.0,
+              "rise_ns": 5.0,
+              "shape": "erf_flat_top"
+            },
+            "mode": 0,
+            "pi": {
+              "drag_coeff": 0.0,
+              "duration_ns": 40.0,
+              "peak_amp": 0.1,
+              "shape": "cosine"
+            },
+            "pi_half": {
+              "drag_coeff": 0.0,
+              "duration_ns": 40.0,
+              "peak_amp": 0.05,
+              "shape": "cosine"
+            },
+            "resonator": {
+              "coupling_ghz": 0.012,
+              "frequency_ghz": 6.9,
+              "kappa_per_ns": 0.05,
+              "levels": 3
+            },
+            "rst": {
+              "e_rst": {
+                "duration_ns": 64.0,
+                "effective_coupling_ghz": 0.003,
+                "frequency_ghz": 1.111,
+                "padding_ns": 4.0,
+                "points": [
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    8.0,
+                    1.0
+                  ],
+                  [
+                    48.0,
+                    1.0
+                  ],
+                  [
+                    56.0,
+                    0.0
+                  ]
+                ],
+                "shape": "table"
+              },
+              "f_lru": {
+                "duration_ns": 120.0,
+                "effective_coupling_ghz": 0.004,
+                "frequency_ghz": 1.234,
+                "padding_ns": 10.0,
+                "rise_ns": 5.0,
+                "shape": "erf_flat_top"
+              }
+            }
+          }
+        }
+      },
+      "error_contains": "must be positive",
+      "name": "lru_effective_coupling_positive"
+    },
+    {
+      "calibration": {
+        "qubits": {
+          "Q01": {
+            "anharmonicity_ghz": -0.25,
+            "f01_ghz": 4.9,
+            "lru": {
+              "duration_ns": 0.0,
+              "effective_coupling_ghz": 0.004,
+              "frequency_ghz": 1.234,
+              "padding_ns": 10.0,
+              "rise_ns": 5.0,
+              "shape": "erf_flat_top"
+            },
+            "mode": 0,
+            "pi": {
+              "drag_coeff": 0.0,
+              "duration_ns": 40.0,
+              "peak_amp": 0.1,
+              "shape": "cosine"
+            },
+            "pi_half": {
+              "drag_coeff": 0.0,
+              "duration_ns": 40.0,
+              "peak_amp": 0.05,
+              "shape": "cosine"
+            },
+            "resonator": {
+              "coupling_ghz": 0.012,
+              "frequency_ghz": 6.9,
+              "kappa_per_ns": 0.05,
+              "levels": 3
+            },
+            "rst": {
+              "e_rst": {
+                "duration_ns": 64.0,
+                "effective_coupling_ghz": 0.003,
+                "frequency_ghz": 1.111,
+                "padding_ns": 4.0,
+                "points": [
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    8.0,
+                    1.0
+                  ],
+                  [
+                    48.0,
+                    1.0
+                  ],
+                  [
+                    56.0,
+                    0.0
+                  ]
+                ],
+                "shape": "table"
+              },
+              "f_lru": {
+                "duration_ns": 120.0,
+                "effective_coupling_ghz": 0.004,
+                "frequency_ghz": 1.234,
+                "padding_ns": 10.0,
+                "rise_ns": 5.0,
+                "shape": "erf_flat_top"
+              }
+            }
+          }
+        }
+      },
+      "error_contains": "must be positive",
+      "name": "lru_duration_positive"
+    },
+    {
+      "calibration": {
+        "qubits": {
+          "Q01": {
+            "anharmonicity_ghz": -0.25,
+            "f01_ghz": 4.9,
+            "lru": {
+              "duration_ns": 120.0,
+              "effective_coupling_ghz": 0.004,
+              "frequency_ghz": 1.234,
+              "padding_ns": -1.0,
+              "rise_ns": 5.0,
+              "shape": "erf_flat_top"
+            },
+            "mode": 0,
+            "pi": {
+              "drag_coeff": 0.0,
+              "duration_ns": 40.0,
+              "peak_amp": 0.1,
+              "shape": "cosine"
+            },
+            "pi_half": {
+              "drag_coeff": 0.0,
+              "duration_ns": 40.0,
+              "peak_amp": 0.05,
+              "shape": "cosine"
+            },
+            "resonator": {
+              "coupling_ghz": 0.012,
+              "frequency_ghz": 6.9,
+              "kappa_per_ns": 0.05,
+              "levels": 3
+            },
+            "rst": {
+              "e_rst": {
+                "duration_ns": 64.0,
+                "effective_coupling_ghz": 0.003,
+                "frequency_ghz": 1.111,
+                "padding_ns": 4.0,
+                "points": [
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    8.0,
+                    1.0
+                  ],
+                  [
+                    48.0,
+                    1.0
+                  ],
+                  [
+                    56.0,
+                    0.0
+                  ]
+                ],
+                "shape": "table"
+              },
+              "f_lru": {
+                "duration_ns": 120.0,
+                "effective_coupling_ghz": 0.004,
+                "frequency_ghz": 1.234,
+                "padding_ns": 10.0,
+                "rise_ns": 5.0,
+                "shape": "erf_flat_top"
+              }
+            }
+          }
+        }
+      },
+      "error_contains": "must be non-negative",
+      "name": "lru_padding_nonnegative"
+    },
+    {
+      "calibration": {
+        "qubits": {
+          "Q01": {
+            "anharmonicity_ghz": -0.25,
+            "f01_ghz": 4.9,
+            "lru": {
+              "duration_ns": 120.0,
+              "effective_coupling_ghz": 0.004,
+              "frequency_ghz": 1.234,
+              "padding_ns": 60.0,
+              "rise_ns": 5.0,
+              "shape": "erf_flat_top"
+            },
+            "mode": 0,
+            "pi": {
+              "drag_coeff": 0.0,
+              "duration_ns": 40.0,
+              "peak_amp": 0.1,
+              "shape": "cosine"
+            },
+            "pi_half": {
+              "drag_coeff": 0.0,
+              "duration_ns": 40.0,
+              "peak_amp": 0.05,
+              "shape": "cosine"
+            },
+            "resonator": {
+              "coupling_ghz": 0.012,
+              "frequency_ghz": 6.9,
+              "kappa_per_ns": 0.05,
+              "levels": 3
+            },
+            "rst": {
+              "e_rst": {
+                "duration_ns": 64.0,
+                "effective_coupling_ghz": 0.003,
+                "frequency_ghz": 1.111,
+                "padding_ns": 4.0,
+                "points": [
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    8.0,
+                    1.0
+                  ],
+                  [
+                    48.0,
+                    1.0
+                  ],
+                  [
+                    56.0,
+                    0.0
+                  ]
+                ],
+                "shape": "table"
+              },
+              "f_lru": {
+                "duration_ns": 120.0,
+                "effective_coupling_ghz": 0.004,
+                "frequency_ghz": 1.234,
+                "padding_ns": 10.0,
+                "rise_ns": 5.0,
+                "shape": "erf_flat_top"
+              }
+            }
+          }
+        }
+      },
+      "error_contains": "2*padding_ns < duration_ns",
+      "name": "lru_padding_fits_duration"
+    },
+    {
+      "calibration": {
+        "qubits": {
+          "Q01": {
+            "anharmonicity_ghz": -0.25,
+            "f01_ghz": 4.9,
+            "lru": {
+              "duration_ns": 120.0,
+              "effective_coupling_ghz": 0.004,
+              "frequency_ghz": 1.234,
+              "padding_ns": 10.0,
+              "rise_ns": 5.0,
+              "shape": "slepian"
+            },
+            "mode": 0,
+            "pi": {
+              "drag_coeff": 0.0,
+              "duration_ns": 40.0,
+              "peak_amp": 0.1,
+              "shape": "cosine"
+            },
+            "pi_half": {
+              "drag_coeff": 0.0,
+              "duration_ns": 40.0,
+              "peak_amp": 0.05,
+              "shape": "cosine"
+            },
+            "resonator": {
+              "coupling_ghz": 0.012,
+              "frequency_ghz": 6.9,
+              "kappa_per_ns": 0.05,
+              "levels": 3
+            },
+            "rst": {
+              "e_rst": {
+                "duration_ns": 64.0,
+                "effective_coupling_ghz": 0.003,
+                "frequency_ghz": 1.111,
+                "padding_ns": 4.0,
+                "points": [
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    8.0,
+                    1.0
+                  ],
+                  [
+                    48.0,
+                    1.0
+                  ],
+                  [
+                    56.0,
+                    0.0
+                  ]
+                ],
+                "shape": "table"
+              },
+              "f_lru": {
+                "duration_ns": 120.0,
+                "effective_coupling_ghz": 0.004,
+                "frequency_ghz": 1.234,
+                "padding_ns": 10.0,
+                "rise_ns": 5.0,
+                "shape": "erf_flat_top"
+              }
+            }
+          }
+        }
+      },
+      "error_contains": "unknown shape",
+      "name": "lru_shape_unknown"
+    },
+    {
+      "calibration": {
+        "qubits": {
+          "Q01": {
+            "anharmonicity_ghz": -0.25,
+            "f01_ghz": 4.9,
+            "lru": {
+              "duration_ns": 120.0,
+              "effective_coupling_ghz": 0.004,
+              "frequency_ghz": 1.234,
+              "padding_ns": 10.0,
+              "shape": "erf_flat_top"
+            },
+            "mode": 0,
+            "pi": {
+              "drag_coeff": 0.0,
+              "duration_ns": 40.0,
+              "peak_amp": 0.1,
+              "shape": "cosine"
+            },
+            "pi_half": {
+              "drag_coeff": 0.0,
+              "duration_ns": 40.0,
+              "peak_amp": 0.05,
+              "shape": "cosine"
+            },
+            "resonator": {
+              "coupling_ghz": 0.012,
+              "frequency_ghz": 6.9,
+              "kappa_per_ns": 0.05,
+              "levels": 3
+            },
+            "rst": {
+              "e_rst": {
+                "duration_ns": 64.0,
+                "effective_coupling_ghz": 0.003,
+                "frequency_ghz": 1.111,
+                "padding_ns": 4.0,
+                "points": [
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    8.0,
+                    1.0
+                  ],
+                  [
+                    48.0,
+                    1.0
+                  ],
+                  [
+                    56.0,
+                    0.0
+                  ]
+                ],
+                "shape": "table"
+              },
+              "f_lru": {
+                "duration_ns": 120.0,
+                "effective_coupling_ghz": 0.004,
+                "frequency_ghz": 1.234,
+                "padding_ns": 10.0,
+                "rise_ns": 5.0,
+                "shape": "erf_flat_top"
+              }
+            }
+          }
+        }
+      },
+      "error_contains": "missing required calibration field",
+      "name": "lru_erf_missing_rise_ns"
+    },
+    {
+      "calibration": {
+        "qubits": {
+          "Q01": {
+            "anharmonicity_ghz": -0.25,
+            "f01_ghz": 4.9,
+            "lru": {
+              "duration_ns": 120.0,
+              "effective_coupling_ghz": 0.004,
+              "frequency_ghz": 1.234,
+              "padding_ns": 10.0,
+              "rise_ns": 0.0,
+              "shape": "erf_flat_top"
+            },
+            "mode": 0,
+            "pi": {
+              "drag_coeff": 0.0,
+              "duration_ns": 40.0,
+              "peak_amp": 0.1,
+              "shape": "cosine"
+            },
+            "pi_half": {
+              "drag_coeff": 0.0,
+              "duration_ns": 40.0,
+              "peak_amp": 0.05,
+              "shape": "cosine"
+            },
+            "resonator": {
+              "coupling_ghz": 0.012,
+              "frequency_ghz": 6.9,
+              "kappa_per_ns": 0.05,
+              "levels": 3
+            },
+            "rst": {
+              "e_rst": {
+                "duration_ns": 64.0,
+                "effective_coupling_ghz": 0.003,
+                "frequency_ghz": 1.111,
+                "padding_ns": 4.0,
+                "points": [
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    8.0,
+                    1.0
+                  ],
+                  [
+                    48.0,
+                    1.0
+                  ],
+                  [
+                    56.0,
+                    0.0
+                  ]
+                ],
+                "shape": "table"
+              },
+              "f_lru": {
+                "duration_ns": 120.0,
+                "effective_coupling_ghz": 0.004,
+                "frequency_ghz": 1.234,
+                "padding_ns": 10.0,
+                "rise_ns": 5.0,
+                "shape": "erf_flat_top"
+              }
+            }
+          }
+        }
+      },
+      "error_contains": "must be positive",
+      "name": "lru_erf_rise_positive"
+    },
+    {
+      "calibration": {
+        "qubits": {
+          "Q01": {
+            "anharmonicity_ghz": -0.25,
+            "f01_ghz": 4.9,
+            "lru": {
+              "duration_ns": 120.0,
+              "effective_coupling_ghz": 0.004,
+              "frequency_ghz": 1.234,
+              "padding_ns": 10.0,
+              "rise_ns": 50.0,
+              "shape": "erf_flat_top"
+            },
+            "mode": 0,
+            "pi": {
+              "drag_coeff": 0.0,
+              "duration_ns": 40.0,
+              "peak_amp": 0.1,
+              "shape": "cosine"
+            },
+            "pi_half": {
+              "drag_coeff": 0.0,
+              "duration_ns": 40.0,
+              "peak_amp": 0.05,
+              "shape": "cosine"
+            },
+            "resonator": {
+              "coupling_ghz": 0.012,
+              "frequency_ghz": 6.9,
+              "kappa_per_ns": 0.05,
+              "levels": 3
+            },
+            "rst": {
+              "e_rst": {
+                "duration_ns": 64.0,
+                "effective_coupling_ghz": 0.003,
+                "frequency_ghz": 1.111,
+                "padding_ns": 4.0,
+                "points": [
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    8.0,
+                    1.0
+                  ],
+                  [
+                    48.0,
+                    1.0
+                  ],
+                  [
+                    56.0,
+                    0.0
+                  ]
+                ],
+                "shape": "table"
+              },
+              "f_lru": {
+                "duration_ns": 120.0,
+                "effective_coupling_ghz": 0.004,
+                "frequency_ghz": 1.234,
+                "padding_ns": 10.0,
+                "rise_ns": 5.0,
+                "shape": "erf_flat_top"
+              }
+            }
+          }
+        }
+      },
+      "error_contains": "2*rise_ns < duration_ns - 2*padding_ns",
+      "name": "lru_erf_rise_fits_active_window"
+    },
+    {
+      "calibration": {
+        "qubits": {
+          "Q01": {
+            "anharmonicity_ghz": -0.25,
+            "f01_ghz": 4.9,
+            "lru": {
+              "duration_ns": 120.0,
+              "effective_coupling_ghz": 0.004,
+              "frequency_ghz": 1.234,
+              "padding_ns": 10.0,
+              "points": [],
+              "rise_ns": 5.0,
+              "shape": "erf_flat_top"
+            },
+            "mode": 0,
+            "pi": {
+              "drag_coeff": 0.0,
+              "duration_ns": 40.0,
+              "peak_amp": 0.1,
+              "shape": "cosine"
+            },
+            "pi_half": {
+              "drag_coeff": 0.0,
+              "duration_ns": 40.0,
+              "peak_amp": 0.05,
+              "shape": "cosine"
+            },
+            "resonator": {
+              "coupling_ghz": 0.012,
+              "frequency_ghz": 6.9,
+              "kappa_per_ns": 0.05,
+              "levels": 3
+            },
+            "rst": {
+              "e_rst": {
+                "duration_ns": 64.0,
+                "effective_coupling_ghz": 0.003,
+                "frequency_ghz": 1.111,
+                "padding_ns": 4.0,
+                "points": [
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    8.0,
+                    1.0
+                  ],
+                  [
+                    48.0,
+                    1.0
+                  ],
+                  [
+                    56.0,
+                    0.0
+                  ]
+                ],
+                "shape": "table"
+              },
+              "f_lru": {
+                "duration_ns": 120.0,
+                "effective_coupling_ghz": 0.004,
+                "frequency_ghz": 1.234,
+                "padding_ns": 10.0,
+                "rise_ns": 5.0,
+                "shape": "erf_flat_top"
+              }
+            }
+          }
+        }
+      },
+      "error_contains": "only valid for shape",
+      "name": "lru_erf_points_rejected"
+    },
+    {
+      "calibration": {
+        "qubits": {
+          "Q01": {
+            "anharmonicity_ghz": -0.25,
+            "f01_ghz": 4.9,
+            "lru": {
+              "duration_ns": 64.0,
+              "effective_coupling_ghz": 0.003,
+              "frequency_ghz": 1.111,
+              "padding_ns": 4.0,
+              "shape": "table"
+            },
+            "mode": 0,
+            "pi": {
+              "drag_coeff": 0.0,
+              "duration_ns": 40.0,
+              "peak_amp": 0.1,
+              "shape": "cosine"
+            },
+            "pi_half": {
+              "drag_coeff": 0.0,
+              "duration_ns": 40.0,
+              "peak_amp": 0.05,
+              "shape": "cosine"
+            },
+            "resonator": {
+              "coupling_ghz": 0.012,
+              "frequency_ghz": 6.9,
+              "kappa_per_ns": 0.05,
+              "levels": 3
+            },
+            "rst": {
+              "e_rst": {
+                "duration_ns": 64.0,
+                "effective_coupling_ghz": 0.003,
+                "frequency_ghz": 1.111,
+                "padding_ns": 4.0,
+                "points": [
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    8.0,
+                    1.0
+                  ],
+                  [
+                    48.0,
+                    1.0
+                  ],
+                  [
+                    56.0,
+                    0.0
+                  ]
+                ],
+                "shape": "table"
+              },
+              "f_lru": {
+                "duration_ns": 120.0,
+                "effective_coupling_ghz": 0.004,
+                "frequency_ghz": 1.234,
+                "padding_ns": 10.0,
+                "rise_ns": 5.0,
+                "shape": "erf_flat_top"
+              }
+            }
+          }
+        }
+      },
+      "error_contains": "missing required calibration field",
+      "name": "lru_table_missing_points"
+    },
+    {
+      "calibration": {
+        "qubits": {
+          "Q01": {
+            "anharmonicity_ghz": -0.25,
+            "f01_ghz": 4.9,
+            "lru": {
+              "duration_ns": 64.0,
+              "effective_coupling_ghz": 0.003,
+              "frequency_ghz": 1.111,
+              "padding_ns": 4.0,
+              "points": [
+                [
+                  0.0,
+                  0.0
+                ],
+                [
+                  8.0,
+                  1.0
+                ],
+                [
+                  48.0,
+                  1.0
+                ],
+                [
+                  56.0,
+                  0.0
+                ]
+              ],
+              "rise_ns": 2.0,
+              "shape": "table"
+            },
+            "mode": 0,
+            "pi": {
+              "drag_coeff": 0.0,
+              "duration_ns": 40.0,
+              "peak_amp": 0.1,
+              "shape": "cosine"
+            },
+            "pi_half": {
+              "drag_coeff": 0.0,
+              "duration_ns": 40.0,
+              "peak_amp": 0.05,
+              "shape": "cosine"
+            },
+            "resonator": {
+              "coupling_ghz": 0.012,
+              "frequency_ghz": 6.9,
+              "kappa_per_ns": 0.05,
+              "levels": 3
+            },
+            "rst": {
+              "e_rst": {
+                "duration_ns": 64.0,
+                "effective_coupling_ghz": 0.003,
+                "frequency_ghz": 1.111,
+                "padding_ns": 4.0,
+                "points": [
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    8.0,
+                    1.0
+                  ],
+                  [
+                    48.0,
+                    1.0
+                  ],
+                  [
+                    56.0,
+                    0.0
+                  ]
+                ],
+                "shape": "table"
+              },
+              "f_lru": {
+                "duration_ns": 120.0,
+                "effective_coupling_ghz": 0.004,
+                "frequency_ghz": 1.234,
+                "padding_ns": 10.0,
+                "rise_ns": 5.0,
+                "shape": "erf_flat_top"
+              }
+            }
+          }
+        }
+      },
+      "error_contains": "only valid for shape",
+      "name": "lru_table_rise_rejected"
+    },
+    {
+      "calibration": {
+        "qubits": {
+          "Q01": {
+            "anharmonicity_ghz": -0.25,
+            "f01_ghz": 4.9,
+            "lru": {
+              "duration_ns": 120.0,
+              "effective_coupling_ghz": 0.004,
+              "frequency_ghz": 1.234,
+              "padding_ns": 10.0,
+              "rise_ns": 5.0,
+              "shape": "table"
+            },
+            "mode": 0,
+            "pi": {
+              "drag_coeff": 0.0,
+              "duration_ns": 40.0,
+              "peak_amp": 0.1,
+              "shape": "cosine"
+            },
+            "pi_half": {
+              "drag_coeff": 0.0,
+              "duration_ns": 40.0,
+              "peak_amp": 0.05,
+              "shape": "cosine"
+            },
+            "resonator": {
+              "coupling_ghz": 0.012,
+              "frequency_ghz": 6.9,
+              "kappa_per_ns": 0.05,
+              "levels": 3
+            },
+            "rst": {
+              "e_rst": {
+                "duration_ns": 64.0,
+                "effective_coupling_ghz": 0.003,
+                "frequency_ghz": 1.111,
+                "padding_ns": 4.0,
+                "points": [
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    8.0,
+                    1.0
+                  ],
+                  [
+                    48.0,
+                    1.0
+                  ],
+                  [
+                    56.0,
+                    0.0
+                  ]
+                ],
+                "shape": "table"
+              },
+              "f_lru": {
+                "duration_ns": 120.0,
+                "effective_coupling_ghz": 0.004,
+                "frequency_ghz": 1.234,
+                "padding_ns": 10.0,
+                "rise_ns": 5.0,
+                "shape": "erf_flat_top"
+              }
+            }
+          }
+        }
+      },
+      "error_contains": "only valid for",
+      "name": "lru_table_shape_table"
+    },
+    {
+      "calibration": {
+        "qubits": {
+          "Q01": {
+            "anharmonicity_ghz": -0.25,
+            "f01_ghz": 4.9,
+            "lru": {
+              "duration_ns": 64.0,
+              "effective_coupling_ghz": 0.003,
+              "frequency_ghz": 1.111,
+              "padding_ns": 4.0,
+              "points": [
+                [
+                  0.0,
+                  0.0
+                ],
+                [
+                  8.0,
+                  1.0
+                ],
+                [
+                  50.0,
+                  0.0
+                ]
+              ],
+              "shape": "table"
+            },
+            "mode": 0,
+            "pi": {
+              "drag_coeff": 0.0,
+              "duration_ns": 40.0,
+              "peak_amp": 0.1,
+              "shape": "cosine"
+            },
+            "pi_half": {
+              "drag_coeff": 0.0,
+              "duration_ns": 40.0,
+              "peak_amp": 0.05,
+              "shape": "cosine"
+            },
+            "resonator": {
+              "coupling_ghz": 0.012,
+              "frequency_ghz": 6.9,
+              "kappa_per_ns": 0.05,
+              "levels": 3
+            },
+            "rst": {
+              "e_rst": {
+                "duration_ns": 64.0,
+                "effective_coupling_ghz": 0.003,
+                "frequency_ghz": 1.111,
+                "padding_ns": 4.0,
+                "points": [
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    8.0,
+                    1.0
+                  ],
+                  [
+                    48.0,
+                    1.0
+                  ],
+                  [
+                    56.0,
+                    0.0
+                  ]
+                ],
+                "shape": "table"
+              },
+              "f_lru": {
+                "duration_ns": 120.0,
+                "effective_coupling_ghz": 0.004,
+                "frequency_ghz": 1.234,
+                "padding_ns": 10.0,
+                "rise_ns": 5.0,
+                "shape": "erf_flat_top"
+              }
+            }
+          }
+        }
+      },
+      "error_contains": "must end at duration_ns",
+      "name": "lru_table_points_wrong_end"
+    },
+    {
+      "calibration": {
+        "qubits": {
+          "Q01": {
+            "anharmonicity_ghz": -0.25,
+            "f01_ghz": 4.9,
+            "lru": {
+              "duration_ns": 64.0,
+              "effective_coupling_ghz": 0.003,
+              "frequency_ghz": 1.111,
+              "padding_ns": 4.0,
+              "points": [
+                [
+                  1.0,
+                  0.0
+                ],
+                [
+                  8.0,
+                  1.0
+                ],
+                [
+                  56.0,
+                  0.0
+                ]
+              ],
+              "shape": "table"
+            },
+            "mode": 0,
+            "pi": {
+              "drag_coeff": 0.0,
+              "duration_ns": 40.0,
+              "peak_amp": 0.1,
+              "shape": "cosine"
+            },
+            "pi_half": {
+              "drag_coeff": 0.0,
+              "duration_ns": 40.0,
+              "peak_amp": 0.05,
+              "shape": "cosine"
+            },
+            "resonator": {
+              "coupling_ghz": 0.012,
+              "frequency_ghz": 6.9,
+              "kappa_per_ns": 0.05,
+              "levels": 3
+            },
+            "rst": {
+              "e_rst": {
+                "duration_ns": 64.0,
+                "effective_coupling_ghz": 0.003,
+                "frequency_ghz": 1.111,
+                "padding_ns": 4.0,
+                "points": [
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    8.0,
+                    1.0
+                  ],
+                  [
+                    48.0,
+                    1.0
+                  ],
+                  [
+                    56.0,
+                    0.0
+                  ]
+                ],
+                "shape": "table"
+              },
+              "f_lru": {
+                "duration_ns": 120.0,
+                "effective_coupling_ghz": 0.004,
+                "frequency_ghz": 1.234,
+                "padding_ns": 10.0,
+                "rise_ns": 5.0,
+                "shape": "erf_flat_top"
+              }
+            }
+          }
+        }
+      },
+      "error_contains": "must start at 0 ns",
+      "name": "lru_table_points_wrong_start"
+    },
+    {
+      "calibration": {
+        "qubits": {
+          "Q01": {
+            "anharmonicity_ghz": -0.25,
+            "f01_ghz": 4.9,
+            "lru": {
+              "duration_ns": 64.0,
+              "effective_coupling_ghz": 0.003,
+              "frequency_ghz": 1.111,
+              "padding_ns": 4.0,
+              "points": [
+                [
+                  0.0,
+                  0.0
+                ],
+                [
+                  8.0,
+                  1.0
+                ],
+                [
+                  8.0,
+                  0.5
+                ],
+                [
+                  56.0,
+                  0.0
+                ]
+              ],
+              "shape": "table"
+            },
+            "mode": 0,
+            "pi": {
+              "drag_coeff": 0.0,
+              "duration_ns": 40.0,
+              "peak_amp": 0.1,
+              "shape": "cosine"
+            },
+            "pi_half": {
+              "drag_coeff": 0.0,
+              "duration_ns": 40.0,
+              "peak_amp": 0.05,
+              "shape": "cosine"
+            },
+            "resonator": {
+              "coupling_ghz": 0.012,
+              "frequency_ghz": 6.9,
+              "kappa_per_ns": 0.05,
+              "levels": 3
+            },
+            "rst": {
+              "e_rst": {
+                "duration_ns": 64.0,
+                "effective_coupling_ghz": 0.003,
+                "frequency_ghz": 1.111,
+                "padding_ns": 4.0,
+                "points": [
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    8.0,
+                    1.0
+                  ],
+                  [
+                    48.0,
+                    1.0
+                  ],
+                  [
+                    56.0,
+                    0.0
+                  ]
+                ],
+                "shape": "table"
+              },
+              "f_lru": {
+                "duration_ns": 120.0,
+                "effective_coupling_ghz": 0.004,
+                "frequency_ghz": 1.234,
+                "padding_ns": 10.0,
+                "rise_ns": 5.0,
+                "shape": "erf_flat_top"
+              }
+            }
+          }
+        }
+      },
+      "error_contains": "strictly increasing",
+      "name": "lru_table_points_not_increasing"
+    },
+    {
+      "calibration": {
+        "qubits": {
+          "Q01": {
+            "anharmonicity_ghz": -0.25,
+            "f01_ghz": 4.9,
+            "lru": {
+              "duration_ns": 64.0,
+              "effective_coupling_ghz": 0.003,
+              "frequency_ghz": 1.111,
+              "padding_ns": 4.0,
+              "points": [
+                [
+                  0.0,
+                  0.0
+                ],
+                [
+                  8.0
+                ],
+                [
+                  56.0,
+                  0.0
+                ]
+              ],
+              "shape": "table"
+            },
+            "mode": 0,
+            "pi": {
+              "drag_coeff": 0.0,
+              "duration_ns": 40.0,
+              "peak_amp": 0.1,
+              "shape": "cosine"
+            },
+            "pi_half": {
+              "drag_coeff": 0.0,
+              "duration_ns": 40.0,
+              "peak_amp": 0.05,
+              "shape": "cosine"
+            },
+            "resonator": {
+              "coupling_ghz": 0.012,
+              "frequency_ghz": 6.9,
+              "kappa_per_ns": 0.05,
+              "levels": 3
+            },
+            "rst": {
+              "e_rst": {
+                "duration_ns": 64.0,
+                "effective_coupling_ghz": 0.003,
+                "frequency_ghz": 1.111,
+                "padding_ns": 4.0,
+                "points": [
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    8.0,
+                    1.0
+                  ],
+                  [
+                    48.0,
+                    1.0
+                  ],
+                  [
+                    56.0,
+                    0.0
+                  ]
+                ],
+                "shape": "table"
+              },
+              "f_lru": {
+                "duration_ns": 120.0,
+                "effective_coupling_ghz": 0.004,
+                "frequency_ghz": 1.234,
+                "padding_ns": 10.0,
+                "rise_ns": 5.0,
+                "shape": "erf_flat_top"
+              }
+            }
+          }
+        }
+      },
+      "error_contains": "array of two finite numbers",
+      "name": "lru_table_points_wrong_entry"
+    },
+    {
+      "calibration": {
+        "qubits": {
+          "Q01": {
+            "anharmonicity_ghz": -0.25,
+            "f01_ghz": 4.9,
+            "lru": {
+              "duration_ns": 120.0,
+              "effective_coupling_ghz": 0.004,
+              "frequency_ghz": 1.234,
+              "padding_ns": 10.0,
+              "rise_ns": 5.0,
+              "shape": "erf_flat_top"
+            },
+            "mode": 0,
+            "pi": {
+              "drag_coeff": 0.0,
+              "duration_ns": 40.0,
+              "peak_amp": 0.1,
+              "shape": "cosine"
+            },
+            "pi_half": {
+              "drag_coeff": 0.0,
+              "duration_ns": 40.0,
+              "peak_amp": 0.05,
+              "shape": "cosine"
+            },
+            "resonator": {
+              "coupling_ghz": 0.012,
+              "frequency_ghz": 6.9,
+              "kappa_per_ns": 0.05,
+              "levels": 3
+            },
+            "rst": []
+          }
+        }
+      },
+      "error_contains": "must be an object",
+      "name": "rst_not_object"
+    },
+    {
+      "calibration": {
+        "qubits": {
+          "Q01": {
+            "anharmonicity_ghz": -0.25,
+            "f01_ghz": 4.9,
+            "lru": {
+              "duration_ns": 120.0,
+              "effective_coupling_ghz": 0.004,
+              "frequency_ghz": 1.234,
+              "padding_ns": 10.0,
+              "rise_ns": 5.0,
+              "shape": "erf_flat_top"
+            },
+            "mode": 0,
+            "pi": {
+              "drag_coeff": 0.0,
+              "duration_ns": 40.0,
+              "peak_amp": 0.1,
+              "shape": "cosine"
+            },
+            "pi_half": {
+              "drag_coeff": 0.0,
+              "duration_ns": 40.0,
+              "peak_amp": 0.05,
+              "shape": "cosine"
+            },
+            "resonator": {
+              "coupling_ghz": 0.012,
+              "frequency_ghz": 6.9,
+              "kappa_per_ns": 0.05,
+              "levels": 3
+            },
+            "rst": {
+              "e_rst": {
+                "duration_ns": 64.0,
+                "effective_coupling_ghz": 0.003,
+                "frequency_ghz": 1.111,
+                "padding_ns": 4.0,
+                "points": [
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    8.0,
+                    1.0
+                  ],
+                  [
+                    48.0,
+                    1.0
+                  ],
+                  [
+                    56.0,
+                    0.0
+                  ]
+                ],
+                "shape": "table"
+              },
+              "extra": 1,
+              "f_lru": {
+                "duration_ns": 120.0,
+                "effective_coupling_ghz": 0.004,
+                "frequency_ghz": 1.234,
+                "padding_ns": 10.0,
+                "rise_ns": 5.0,
+                "shape": "erf_flat_top"
+              }
+            }
+          }
+        }
+      },
+      "error_contains": "unknown calibration field",
+      "name": "rst_unknown_field"
+    },
+    {
+      "calibration": {
+        "qubits": {
+          "Q01": {
+            "anharmonicity_ghz": -0.25,
+            "f01_ghz": 4.9,
+            "lru": {
+              "duration_ns": 120.0,
+              "effective_coupling_ghz": 0.004,
+              "frequency_ghz": 1.234,
+              "padding_ns": 10.0,
+              "rise_ns": 5.0,
+              "shape": "erf_flat_top"
+            },
+            "mode": 0,
+            "pi": {
+              "drag_coeff": 0.0,
+              "duration_ns": 40.0,
+              "peak_amp": 0.1,
+              "shape": "cosine"
+            },
+            "pi_half": {
+              "drag_coeff": 0.0,
+              "duration_ns": 40.0,
+              "peak_amp": 0.05,
+              "shape": "cosine"
+            },
+            "resonator": {
+              "coupling_ghz": 0.012,
+              "frequency_ghz": 6.9,
+              "kappa_per_ns": 0.05,
+              "levels": 3
+            },
+            "rst": {
+              "e_rst": {
+                "duration_ns": 64.0,
+                "effective_coupling_ghz": 0.003,
+                "frequency_ghz": 1.111,
+                "padding_ns": 4.0,
+                "points": [
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    8.0,
+                    1.0
+                  ],
+                  [
+                    48.0,
+                    1.0
+                  ],
+                  [
+                    56.0,
+                    0.0
+                  ]
+                ],
+                "shape": "table"
+              }
+            }
+          }
+        }
+      },
+      "error_contains": "missing required calibration field",
+      "name": "rst_missing_f_lru"
+    },
+    {
+      "calibration": {
+        "qubits": {
+          "Q01": {
+            "anharmonicity_ghz": -0.25,
+            "f01_ghz": 4.9,
+            "lru": {
+              "duration_ns": 120.0,
+              "effective_coupling_ghz": 0.004,
+              "frequency_ghz": 1.234,
+              "padding_ns": 10.0,
+              "rise_ns": 5.0,
+              "shape": "erf_flat_top"
+            },
+            "mode": 0,
+            "pi": {
+              "drag_coeff": 0.0,
+              "duration_ns": 40.0,
+              "peak_amp": 0.1,
+              "shape": "cosine"
+            },
+            "pi_half": {
+              "drag_coeff": 0.0,
+              "duration_ns": 40.0,
+              "peak_amp": 0.05,
+              "shape": "cosine"
+            },
+            "resonator": {
+              "coupling_ghz": 0.012,
+              "frequency_ghz": 6.9,
+              "kappa_per_ns": 0.05,
+              "levels": 3
+            },
+            "rst": {
+              "f_lru": {
+                "duration_ns": 120.0,
+                "effective_coupling_ghz": 0.004,
+                "frequency_ghz": 1.234,
+                "padding_ns": 10.0,
+                "rise_ns": 5.0,
+                "shape": "erf_flat_top"
+              }
+            }
+          }
+        }
+      },
+      "error_contains": "missing required calibration field",
+      "name": "rst_missing_e_rst"
+    },
+    {
+      "calibration": {
+        "qubits": {
+          "Q01": {
+            "anharmonicity_ghz": -0.25,
+            "f01_ghz": 4.9,
+            "lru": {
+              "duration_ns": 120.0,
+              "effective_coupling_ghz": 0.004,
+              "frequency_ghz": 1.234,
+              "padding_ns": 10.0,
+              "rise_ns": 5.0,
+              "shape": "erf_flat_top"
+            },
+            "mode": 0,
+            "pi": {
+              "drag_coeff": 0.0,
+              "duration_ns": 40.0,
+              "peak_amp": 0.1,
+              "shape": "cosine"
+            },
+            "pi_half": {
+              "drag_coeff": 0.0,
+              "duration_ns": 40.0,
+              "peak_amp": 0.05,
+              "shape": "cosine"
+            },
+            "resonator": {
+              "coupling_ghz": 0.012,
+              "frequency_ghz": 6.9,
+              "kappa_per_ns": 0.05,
+              "levels": 3
+            },
+            "rst": {
+              "e_rst": {
+                "duration_ns": 64.0,
+                "effective_coupling_ghz": 0.003,
+                "frequency_ghz": 0.0,
+                "padding_ns": 4.0,
+                "points": [
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    8.0,
+                    1.0
+                  ],
+                  [
+                    48.0,
+                    1.0
+                  ],
+                  [
+                    56.0,
+                    0.0
+                  ]
+                ],
+                "shape": "table"
+              },
+              "f_lru": {
+                "duration_ns": 120.0,
+                "effective_coupling_ghz": 0.004,
+                "frequency_ghz": 1.234,
+                "padding_ns": 10.0,
+                "rise_ns": 5.0,
+                "shape": "erf_flat_top"
+              }
+            }
+          }
+        }
+      },
+      "error_contains": "must be positive",
+      "name": "rst_e_rst_invalid_sideband"
+    }
+  ],
+  "legacy_calibration": {
+    "frame": "rotating",
+    "qubits": {
+      "Q01": {
+        "anharmonicity_ghz": -0.25,
+        "f01_ghz": 4.9,
+        "mode": 0,
+        "pi": {
+          "drag_coeff": 0.0,
+          "duration_ns": 40.0,
+          "peak_amp": 0.1,
+          "shape": "cosine"
+        },
+        "pi_half": {
+          "drag_coeff": 0.0,
+          "duration_ns": 40.0,
+          "peak_amp": 0.05,
+          "shape": "cosine"
+        }
+      }
+    }
+  },
+  "provenance": {
+    "imports_pysuqu": false,
+    "imports_qutip": false,
+    "imports_qutip_test_stub": false,
+    "method": "hand-authored strict calibration schema cases for P131 (resonator and LRU/RST sideband descriptors)",
+    "reference_class": "independent_numpy_scipy",
+    "uses_engine_output_as_reference": false
+  },
+  "schema": "suqu.p131.reset_calibration.v1",
+  "tolerance": {
+    "absolute": 1e-12,
+    "relative": 1e-12
+  },
+  "valid_calibration": {
+    "frame": "rotating",
+    "qubits": {
+      "Q01": {
+        "anharmonicity_ghz": -0.25,
+        "f01_ghz": 4.9,
+        "lru": {
+          "duration_ns": 120.0,
+          "effective_coupling_ghz": 0.004,
+          "frequency_ghz": 1.234,
+          "padding_ns": 10.0,
+          "rise_ns": 5.0,
+          "shape": "erf_flat_top"
+        },
+        "mode": 0,
+        "pi": {
+          "drag_coeff": 0.0,
+          "duration_ns": 40.0,
+          "peak_amp": 0.1,
+          "shape": "cosine"
+        },
+        "pi_half": {
+          "drag_coeff": 0.0,
+          "duration_ns": 40.0,
+          "peak_amp": 0.05,
+          "shape": "cosine"
+        },
+        "resonator": {
+          "coupling_ghz": 0.012,
+          "frequency_ghz": 6.9,
+          "kappa_per_ns": 0.05,
+          "levels": 3
+        },
+        "rst": {
+          "e_rst": {
+            "duration_ns": 52.0,
+            "effective_coupling_ghz": 0.0025,
+            "frequency_ghz": 1.1,
+            "padding_ns": 4.0,
+            "points": [
+              [
+                0.0,
+                0.0
+              ],
+              [
+                4.0,
+                1.0
+              ],
+              [
+                40.0,
+                1.0
+              ],
+              [
+                44.0,
+                0.0
+              ]
+            ],
+            "shape": "table"
+          },
+          "f_lru": {
+            "duration_ns": 52.0,
+            "effective_coupling_ghz": 0.0035,
+            "frequency_ghz": 1.2,
+            "padding_ns": 4.0,
+            "rise_ns": 4.0,
+            "shape": "erf_flat_top"
+          }
+        }
+      },
+      "Q02": {
+        "anharmonicity_ghz": -0.24,
+        "f01_ghz": 4.7,
+        "lru": {
+          "duration_ns": 64.0,
+          "effective_coupling_ghz": 0.003,
+          "frequency_ghz": 1.11,
+          "padding_ns": 4.0,
+          "points": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              8.0,
+              1.0
+            ],
+            [
+              48.0,
+              1.0
+            ],
+            [
+              56.0,
+              0.0
+            ]
+          ],
+          "shape": "table"
+        },
+        "mode": 1,
+        "pi": {
+          "drag_coeff": 0.0,
+          "duration_ns": 40.0,
+          "peak_amp": 0.1,
+          "shape": "cosine"
+        },
+        "pi_half": {
+          "drag_coeff": 0.0,
+          "duration_ns": 40.0,
+          "peak_amp": 0.05,
+          "shape": "cosine"
+        },
+        "resonator": {
+          "coupling_ghz": 0.011,
+          "frequency_ghz": 6.8,
+          "kappa_per_ns": 0.04,
+          "levels": 2
+        }
+      }
+    }
+  }
+}

@@ -1,9 +1,34 @@
-(** Shared QCIS lowering helpers: sampling checks, pulse grids, drive
-    quadrature/carrier transforms, measurement outcome enumeration and base
-    program setup used by both compact single-mode and general multi-mode
-    lowering. *)
+(** Shared QCIS lowering helpers and the common lowering signature.
+
+    Each lowering (single-mode, multi-mode, reset product space) is a module
+    implementing [S]; [Qcis_compile] owns the shared front half and picks one.
+
+    Helpers cover sampling checks, pulse grids, drive quadrature/carrier
+    transforms, measurement outcome enumeration and base program setup. *)
+
+module type S = sig
+  val compile :
+    ?frame:Calibration.frame ->
+    ?sample_dt:float ->
+    ?virtual_z_ops:Pulse_schedule.virtual_z_op list ->
+    Hamiltonian.t ->
+    Calibration.Table.t ->
+    Qcis.program ->
+    Ir.program
+
+  val synthesize_model :
+    Calibration.Table.t -> Qcis.program -> Hamiltonian.t
+end
+
+val evolution_label : string
+(** Result label under which every lowering stores the final evolution (or
+    zero-duration state). *)
 
 val two_pi : float
+
+val transmon_ec_ej : Calibration.qubit -> float * float
+(** [(ec, ej)] in radians for a calibration-only transmon: Ec from the
+    negative anharmonicity, Ej = (2*pi*f01 + Ec)^2 / (8 Ec). *)
 
 val validate_sample_dt : float option -> unit
 
@@ -58,6 +83,10 @@ val emit_single_qubit_measurements :
   dim:int ->
   qubit_names:string list ->
   unit
+
+val reject_reset_lowering : Qcis.program -> unit
+(** Reject [LRU]/[RST] in the closed-system compiler until the sideband
+    Lindblad lowering is used; reports the instruction line and qubit. *)
 
 val start_program : Hamiltonian.t -> Ir_emit.builder * Hamiltonian.result * int
 (** [start_program model] builds the static/base Hamiltonian program, appends

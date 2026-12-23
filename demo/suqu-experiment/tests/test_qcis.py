@@ -461,6 +461,54 @@ def test_flux_table_and_slepian_envelopes():
         build_calibration(device, default_shape="table")
 
 
+def test_erf_flat_top_envelope_and_integral():
+    envelope = make_envelope("erf_flat_top", 40.0, 0.7, rise_ns=4.0)
+    assert envelope == {
+        "shape": "erf_flat_top",
+        "duration_ns": 40.0,
+        "peak_amp": 0.7,
+        "drag_coeff": 0.0,
+        "rise_ns": 4.0,
+    }
+    device = make_device()
+    calibration = build_calibration(device, pi=envelope, pi_half=envelope)
+    assert calibration["qubits"]["Q01"]["pi"]["rise_ns"] == pytest.approx(4.0)
+    assert calibration["qubits"]["Q01"]["pi_half"]["shape"] == "erf_flat_top"
+
+    def shape_at(t: float) -> float:
+        rise = 4.0
+        width = 0.2123 * math.sqrt(2.0) * rise
+        return 0.5 * (
+            math.erf((t - rise / 2.0) / width)
+            - math.erf((t - 40.0 + rise / 2.0) / width)
+        )
+
+    steps = 4000
+    dt = 40.0 / steps
+    quadrature = dt * (
+        0.5 * (shape_at(0.0) + shape_at(40.0))
+        + sum(shape_at(i * dt) for i in range(1, steps))
+    )
+    assert qcis.envelope_integral(envelope) == pytest.approx(quadrature, rel=1e-7)
+
+    with pytest.raises(ValueError, match="requires rise_ns"):
+        make_envelope("erf_flat_top", 40.0, 0.7)
+    with pytest.raises(ValueError, match="positive"):
+        make_envelope("erf_flat_top", 40.0, 0.7, rise_ns=0.0)
+    with pytest.raises(ValueError, match=r"2\*rise_ns < duration_ns"):
+        make_envelope("erf_flat_top", 10.0, 0.7, rise_ns=5.0)
+    with pytest.raises(ValueError, match="only valid for shape"):
+        make_envelope("cosine", 40.0, 0.7, rise_ns=4.0)
+    with pytest.raises(ValueError, match="only valid for shape"):
+        make_envelope(
+            "table",
+            40.0,
+            0.7,
+            points=[[0.0, 0.0], [40.0, 0.0]],
+            rise_ns=4.0,
+        )
+
+
 @pytest.mark.parametrize("flux_kind", ["table", "slepian"])
 def test_cz_with_sampled_flux_envelope_runs(flux_kind):
     device = make_device()
@@ -763,6 +811,118 @@ def test_calibrated_two_qubit_cz_matches_hand_built_program():
             value = value[-1]
         actual = complex(value["re"], value["im"]) if isinstance(value, dict) else complex(value)
         assert result.measurements[label] == pytest.approx(float(actual.real), abs=2e-3)
+
+
+def test_p132_lru_rst_syntax_builder_and_calibration():
+    assert "LRU" in qcis.QCIS_GATES
+    assert "RST" in qcis.QCIS_GATES
+    assert "R" in qcis.QCIS_DEFERRED_OPCODES
+    assert format_qcis(["LRU Q01", "RST Q02"]) == "LRU Q01\nRST Q02\n"
+    assert QcisProgram().lru("Q01").rst("Q02").text() == "LRU Q01\nRST Q02\n"
+    assert (
+        QcisProgram().gate("LRU", "Q01").gate("RST", "Q02").text()
+        == "LRU Q01\nRST Q02\n"
+    )
+    with pytest.raises(QcisFormatError):
+        format_qcis(["LRU"])
+    with pytest.raises(QcisFormatError):
+        format_qcis(["LRU Q01 Q02"])
+    with pytest.raises(QcisFormatError):
+        format_qcis(["RST G01"])
+    with pytest.raises(QcisFormatError):
+        format_qcis(["R Q01"])
+    with pytest.raises(QcisFormatError):
+        QcisProgram().lru("G01")
+    with pytest.raises(QcisFormatError):
+        format_qcis(["M Q01", "LRU Q01"])
+
+    resonator = {
+        "levels": 3,
+        "frequency_ghz": 6.9,
+        "kappa_per_ns": 0.05,
+        "coupling_ghz": 0.012,
+    }
+    lru = {
+        "frequency_ghz": 1.2,
+        "effective_coupling_ghz": 0.004,
+        "duration_ns": 40.0,
+        "padding_ns": 2.0,
+        "shape": "erf_flat_top",
+        "rise_ns": 4.0,
+    }
+    rst = {
+        "f_lru": {
+            "frequency_ghz": 1.2,
+            "effective_coupling_ghz": 0.004,
+            "duration_ns": 20.0,
+            "padding_ns": 2.0,
+            "shape": "erf_flat_top",
+            "rise_ns": 2.0,
+        },
+        "e_rst": {
+            "frequency_ghz": 0.8,
+            "effective_coupling_ghz": 0.006,
+            "duration_ns": 20.0,
+            "padding_ns": 2.0,
+            "shape": "erf_flat_top",
+            "rise_ns": 2.0,
+        },
+    }
+    device = make_device()
+    calibration = build_calibration(
+        device,
+        resonators={"Q01": resonator},
+        lru={"Q01": lru},
+        rst={"Q01": rst},
+    )
+    assert calibration["qubits"]["Q01"]["resonator"] == resonator
+    assert calibration["qubits"]["Q01"]["lru"]["duration_ns"] == pytest.approx(40.0)
+    assert calibration["qubits"]["Q01"]["rst"]["e_rst"]["duration_ns"] == pytest.approx(20.0)
+    with pytest.raises(ValueError, match="unknown qubit"):
+        build_calibration(device, lru={"Q02": lru})
+
+    missing = build_calibration(device)
+    with pytest.raises(CircuitError) as exc:
+        run_qcis("LRU Q01\n", calibration=missing)
+    assert "line 1" in str(exc.value)
+    assert 'missing calibration field "resonator"' in str(exc.value)
+
+
+def test_p135_density_result_decoding():
+    fixture = json.loads(
+        (
+            Path(__file__).resolve().parents[3]
+            / "tests"
+            / "fixtures"
+            / "p134_reset_lowering.json"
+        ).read_text(encoding="utf-8")
+    )
+    calibration = fixture["calibration"]
+    result = run_qcis("RST Q01\nB Q01\nM Q01\n", calibration=calibration)
+    assert result.evolution_key == "qcis_evolution"
+    assert result.states is None
+    assert result.final_state is None
+    assert result.densities is not None
+    assert result.final_density is not None
+    assert result.densities.shape == (len(result.time_points), 9, 9)
+    assert result.final_density.shape == (9, 9)
+    np.testing.assert_allclose(
+        result.final_density, result.final_density.conj().T, atol=1e-8
+    )
+    assert np.trace(result.final_density) == pytest.approx(1.0, abs=1e-8)
+    np.testing.assert_allclose(
+        result.populations, np.real(np.diag(result.final_density)), atol=1e-8
+    )
+    probabilities = result.measurements
+    assert probabilities["measurement_Q01_0"] == pytest.approx(1.0, abs=1e-6)
+    assert probabilities["measurement_Q01_1"] == pytest.approx(0.0, abs=1e-6)
+    assert result.terminal_probabilities == probabilities
+    for label in ("measurement_Q01_0", "measurement_Q01_1"):
+        assert label in result.measurement_traces
+        assert len(result.measurement_traces[label]) == len(result.time_points)
+        assert result.measurement_traces[label][-1] == pytest.approx(
+            probabilities[label], abs=1e-6
+        )
 
 
 def test_qcis_rejections_and_cli_errors():

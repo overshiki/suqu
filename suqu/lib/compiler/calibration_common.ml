@@ -136,6 +136,12 @@ module Envelope = struct
           ~duration_ns:envelope.duration_ns points
     | Waveform.Shape.Slepian { terms; time_bandwidth } ->
         validate_slepian ~path ~terms ~time_bandwidth
+    | Waveform.Shape.Erf_flat_top { rise_ns } ->
+        ensure_positive ~path:(field_path path "rise_ns") rise_ns;
+        if not (2.0 *. rise_ns < envelope.duration_ns) then
+          input_error
+            "calibration field %S must satisfy 2*rise_ns < duration_ns (got rise_ns %g ns, duration_ns %g ns)"
+            (field_path path "rise_ns") rise_ns envelope.duration_ns
     | Waveform.Shape.Gaussian
     | Waveform.Shape.Cosine
     | Waveform.Shape.Square
@@ -171,6 +177,7 @@ module Envelope = struct
         "points";
         "time_bandwidth";
         "terms";
+        "rise_ns";
       ]
     in
     reject_unknown_fields ~path fields allowed;
@@ -210,6 +217,7 @@ module Envelope = struct
       | "table" ->
           reject_field ~field:"time_bandwidth" ~expected_shape:"slepian";
           reject_field ~field:"terms" ~expected_shape:"slepian";
+          reject_field ~field:"rise_ns" ~expected_shape:"erf_flat_top";
           let points_path = field_path path "points" in
           let points_json =
             match present "points" with
@@ -221,6 +229,7 @@ module Envelope = struct
             (parse_table_points ~path:points_path ~duration_ns points_json)
       | "slepian" ->
           reject_field ~field:"points" ~expected_shape:"table";
+          reject_field ~field:"rise_ns" ~expected_shape:"erf_flat_top";
           let time_bandwidth_path = field_path path "time_bandwidth" in
           let terms_path = field_path path "terms" in
           let time_bandwidth =
@@ -239,14 +248,27 @@ module Envelope = struct
                   input_error "missing required calibration field %S" terms_path)
           in
           Waveform.Shape.Slepian { terms; time_bandwidth }
+      | "erf_flat_top" ->
+          reject_field ~field:"points" ~expected_shape:"table";
+          reject_field ~field:"time_bandwidth" ~expected_shape:"slepian";
+          reject_field ~field:"terms" ~expected_shape:"slepian";
+          let rise_path = field_path path "rise_ns" in
+          let rise_ns =
+            match present "rise_ns" with
+            | Some value -> parse_positive_float ~path:rise_path value
+            | None ->
+                input_error "missing required calibration field %S" rise_path
+          in
+          Waveform.Shape.Erf_flat_top { rise_ns }
       | other ->
           reject_field ~field:"points" ~expected_shape:"table";
           reject_field ~field:"time_bandwidth" ~expected_shape:"slepian";
           reject_field ~field:"terms" ~expected_shape:"slepian";
+          reject_field ~field:"rise_ns" ~expected_shape:"erf_flat_top";
           (try Waveform.Shape.of_string other
            with Invalid_argument _ ->
              input_error
-               "calibration field %S has unknown shape %S (expected gaussian, cosine, square, triangle, table, or slepian)"
+               "calibration field %S has unknown shape %S (expected gaussian, cosine, square, triangle, erf_flat_top, table, or slepian)"
                shape_path other)
     in
     let peak_amp =

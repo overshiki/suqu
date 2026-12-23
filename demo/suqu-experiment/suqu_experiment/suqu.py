@@ -35,8 +35,10 @@ from .qcis import (
     build_calibration,
     format_qcis,
     make_envelope,
+    _decode_density_payload,
     _decode_scalar,
     _decode_trace,
+    _density_terminal_measurements,
     _measurement_float,
 )
 from .run import Engine, SuquError, SuquResult, find_compiler
@@ -561,12 +563,13 @@ def _decode_result(
     evolution_key: str | None = None
     time_points = None
     states = None
+    densities = None
     for key in ("ashn_evolution", "qcis_evolution", "evolution"):
         payload = values.get(key)
         if not isinstance(payload, Mapping):
             continue
         kind = payload.get("kind")
-        if kind is not None and kind != "evolution":
+        if kind is not None and kind not in ("evolution", "density_evolution"):
             continue
         points = payload.get("time_points")
         raw_states = payload.get("states")
@@ -591,10 +594,38 @@ def _decode_result(
                     )
             if decoded_states:
                 states = np.asarray(decoded_states, dtype=complex)
+        if payload.get("densities") is not None:
+            density_points, densities = _decode_density_payload(payload)
+            if density_points.size:
+                time_points = density_points
+            elif time_points is not None and time_points.size != densities.shape[0]:
+                raise ValueError(
+                    "evolution time_points and densities must have the same length"
+                )
         evolution_key = key
         break
     final_state = states[-1] if states is not None and len(states) else None
-    populations = np.abs(final_state) ** 2 if final_state is not None else None
+    final_density = (
+        densities[-1] if densities is not None and len(densities) else None
+    )
+    if final_density is not None:
+        diagonal = np.real(np.diag(final_density))
+        total = float(np.sum(diagonal))
+        if total <= 0.0:
+            raise ValueError("final density matrix has zero trace")
+        populations = diagonal / total
+    elif final_state is not None:
+        populations = np.abs(final_state) ** 2
+    else:
+        populations = None
+    if densities is not None and compiled.format == "qcis" and compiled.target == "qcis":
+        derived_measurements, derived_traces = _density_terminal_measurements(
+            compiled.calibration, compiled.source, densities
+        )
+        for label, value in derived_measurements.items():
+            measurements.setdefault(label, value)
+        for label, trace in derived_traces.items():
+            measurement_traces.setdefault(label, trace.tolist())
     return QcisResult(
         result=result,
         program=compiled.ir,
@@ -610,6 +641,8 @@ def _decode_result(
         evolution_key=evolution_key,
         format=compiled.format,
         target=compiled.target,
+        densities=densities,
+        final_density=final_density,
     )
 
 

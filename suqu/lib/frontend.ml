@@ -336,6 +336,9 @@ let parse_drive_json json =
   let sigma = match field "sigma" with
     | `Null -> None | `Float v -> Some v | `Int v -> Some (float_of_int v)
     | _ -> input_error "drive field \"sigma\" must be a number" in
+  let rise_ns = match field "rise_ns" with
+    | `Null -> None | `Float v -> Some v | `Int v -> Some (float_of_int v)
+    | _ -> input_error "drive field \"rise_ns\" must be a number" in
   let drag_coeff = float_field "drag_coeff" 0.0 in
   let carrier_ghz = float_field "carrier_ghz" 0.0 in
   let phase = float_field "phase" 0.0 in
@@ -357,8 +360,33 @@ let parse_drive_json json =
         (1.0 /. (min_samples_per_period *. carrier_ghz)));
   let sample_count = int_of_float (Float.round (duration /. sample_dt)) + 1 in
   let time_points = Array.init sample_count (fun i -> float_of_int i *. sample_dt) in
+  let waveform_shape =
+    match shape with
+    | "erf_flat_top" ->
+        let rise_ns =
+          match rise_ns with
+          | Some value -> value
+          | None -> input_error "drive shape \"erf_flat_top\" requires rise_ns"
+        in
+        if not (Float.is_finite rise_ns) || rise_ns <= 0.0 then
+          input_error "drive rise_ns must be positive and finite";
+        if not (2.0 *. rise_ns < duration) then
+          input_error
+            "drive rise_ns must satisfy 2*rise_ns < duration (got rise_ns %g ns, duration %g ns)"
+            rise_ns duration;
+        Waveform.Shape.Erf_flat_top { rise_ns }
+    | other ->
+        (match rise_ns with
+        | Some _ ->
+            input_error
+              "drive field \"rise_ns\" is only valid for shape \"erf_flat_top\""
+        | None -> ());
+        (try Waveform.Shape.of_string other
+         with Invalid_argument message ->
+           input_error "drive field \"shape\": %s" message)
+  in
   let envelope = {
-    Waveform.Envelope.shape = Waveform.Shape.of_string shape;
+    Waveform.Envelope.shape = waveform_shape;
     duration; peak_amp; sigma; drag_coeff; anharmonicity = -0.25;
   } in
   let drive_samples = Waveform.Envelope.samples envelope time_points in

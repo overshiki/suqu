@@ -45,6 +45,8 @@ or tabs.
 | `CZ Gnnnn` | calibrated two-qubit CZ on coupler `Gnnnn` (flux envelope from calibration) |
 | `CNOT Qcontrol Qtarget` | `H(target)`–`CZ`–`H(target)` on the unique calibrated coupler joining the qubits, with residual local Z cancelled |
 | `I Qnn <ns>` | idle on qubit `Qnn` for a positive duration in nanoseconds |
+| `LRU Qnn` | calibrated f-LRU direct-qubit reset sideband pulse on qubit `Qnn` |
+| `RST Qnn` | calibrated sequential f-LRU then e-RST reset on qubit `Qnn` |
 | `B <target> ...` | barrier naming one or more targets (`Qnn`, `Gnnnn`, or `Rnn`) |
 | `M <Qnn> ...`, `MEASURE <Qnn> ...` | terminal measurement of one or more qubits (`MEASURE` is an exact alias for `M`) |
 | `# ...` | full-line comment |
@@ -57,6 +59,9 @@ must appear at most once, with at least one distinct qubit, must be the only
 instruction in its block (separate preceding instructions with `B`), and must
 be the last instruction; instructions after measurement and repeated
 measurement targets are rejected.
+
+`LRU Qnn` and `RST Qnn` require exactly one `Qnn` target; `R` remains an
+explicitly deferred readout opcode, separate from reset.
 
 The following opcodes are explicit v1 non-goals and are rejected with a
 line-qualified `Input_error` saying they are not implemented in the QCIS v1
@@ -82,8 +87,31 @@ The scheduler splits the program into **blocks** at every `B` line.
   but can run concurrently with gates on other qubits/couplers.
 - A gate or CZ occupies its channel for the duration of its calibration
   envelope. Idle instructions occupy the qubit channel for exactly `<ns>`.
-  Because scheduling only tracks declared channels, an operation on a qubit and
-  a CZ on a coupler can coincide in one block unless you put `B` between them.
+  `LRU Qnn` occupies the qubit channel for the calibrated `lru.duration_ns`
+  (including padding), and `RST Qnn` occupies it for the sum of the calibrated
+  `rst.f_lru.duration_ns` and `rst.e_rst.duration_ns` windows with no hidden
+  idle between them; the padding is part of the instruction, not scheduler
+  idle. A reset requires the qubit's `resonator` metadata and matching
+  `lru`/`rst` descriptor, rejects overlap with another instruction on the same
+  qubit in a block, and allows only one `LRU`/`RST` instruction per block
+  (separate resets with `B`). Because scheduling only tracks declared
+  channels, an operation on a qubit and a CZ on a coupler can coincide in one
+  block unless you put `B` between them.
+- Programs containing `LRU`/`RST` use the product-space Lindblad lowering:
+  one `evolve` op on the ordered tensor product of the reset qubits'
+  qutrit⊗resonator subsystems, zero interaction-frame static Hamiltonian,
+  initial state `|g,0⟩⊗…`, sampled real sideband coupling drives, and one
+  root-κ resonator collapse operator per reset qubit; `qcis_evolution` is a
+  `density_evolution`. Each qubit contributes its own explicitly calibrated
+  resonator truncation (`resonator.levels`, not implicitly padded), and reset
+  programs support up to four reset qubits and product dimension 256 (with
+  duplicate/missing modes or sorted mode ordering validated). Those programs
+  may contain only `LRU`/`RST`, `I`, barriers, virtual-Z, and a terminal `M`
+  over the reset qubits; ordinary gates or rotations, CZ/CNOT, resets
+  overlapping on a channel, measurements outside the reset qubits,
+  uncalibrated qubits/modes, and `frame=lab` are rejected with
+  line-qualified errors. Programs without `LRU`/`RST` take the unchanged
+  closed-system path and are byte-for-byte identical.
 - Blocks containing only a barrier (or no schedulable instructions) are
   discarded; an empty program compiles to `{ "ops": [] }`.
 
@@ -246,6 +274,24 @@ Fields:
     multi-qubit model requires a negative value; DRAG uses it as the
     denominator and rejects `drag_coeff != 0` when it is zero).
   - `pi` and `pi_half`: required gate envelopes.
+  - `resonator` (optional object): per-qubit readout/reset resonator
+    metadata, requiring integer `levels` (`≥ 2`), positive
+    `frequency_ghz` (ordinary GHz), positive `kappa_per_ns` (resonator
+    collapse rate in ns⁻¹; ringdown time `1 / kappa_per_ns`), and positive
+    `coupling_ghz` (base qubit–resonator coupling `g_qr` in ordinary GHz).
+  - `lru` (optional sideband descriptor): calibrated direct-qubit reset
+    (`f-LRU`) pulse.
+  - `rst` (optional object): calibrated two-pulse reset sequence with both
+    `f_lru` and `e_rst` sideband descriptors in that order. All resonator and
+    sideband fields are optional at the table level so existing calibration
+    files remain valid; programs using reset instructions require the
+    relevant fields to be present.
+  - `flux_modulation` (optional object): selects the full flux-modulated
+    transmon-resonator model for this qubit's reset pulses instead of the
+    default effective RWA exchange model. Requires positive finite
+    `ec_ghz` and `ej0_ghz`, finite `flux_bias_phi0`, and positive finite
+    `modulation_amplitude_phi0`; the static bias and the pulse trajectory must
+    not reach a Josephson node (`Phi/Phi0 = 0.5 + k`).
 - `couplers` (optional object): keys must be `Gnnnn` tokens. Each value
   requires:
   - `qubits`: pair of configured `Qnn` names;
@@ -273,6 +319,11 @@ anharmonicity). Allowed shapes are:
 - `cosine`: `peak_amp · ½(1 − cos(2π t / duration_ns))`;
 - `triangle`: linear rise and fall reaching `peak_amp` at the midpoint;
 - `gaussian`: `peak_amp · exp(−½ ((t − duration_ns/2) / sigma)²)`;
+- `erf_flat_top`: the paper's error-function flat-top pulse, with required
+  positive `rise_ns` satisfying `2 · rise_ns < duration_ns`. The baseband
+  shape is plateau-normalized to 1:
+  `½ (erf((t − rise_ns/2)/(0.2123√2 rise_ns)) − erf((t − duration_ns + rise_ns/2)/(0.2123√2 rise_ns)))`,
+  multiplied by `peak_amp`; `rise_ns` is rejected for every other shape;
 - `table` (flux envelopes only): required `points`, an array of at least two
   `[time_ns, amplitude]` pairs with finite numbers, strictly increasing times
   starting at `0.0` and ending at `duration_ns`. The baseband waveform is the
@@ -286,7 +337,131 @@ anharmonicity). Allowed shapes are:
 
 The `table` and `slepian` shapes are accepted only for a coupler's `flux`
 envelope; they reject `sigma` and require `drag_coeff` to be `0`/omitted.
-Qubit `pi`/`pi_half` envelopes must use one of the four scalar shapes.
+Qubit `pi`/`pi_half` envelopes must use one of the five scalar shapes.
+
+A **sideband descriptor** (used by `lru`, `rst.f_lru`, and `rst.e_rst`)
+requires positive `frequency_ghz` (calibrated dressed sideband frequency in
+ordinary GHz), positive `effective_coupling_ghz` (calibrated effective
+coupling `g̃` in ordinary GHz, including modulation factors; no hardware
+constant is assumed), positive `duration_ns` (total window including
+padding), non-negative `padding_ns` (padding on each side, satisfying
+`2 · padding_ns < duration_ns`), and `shape`:
+
+- `erf_flat_top`: requires positive `rise_ns` satisfying
+  `2 · rise_ns < duration_ns − 2 · padding_ns` (the active window);
+- `table`: requires `points`, validated with the Waveform table semantics
+  above over the active window `[0, duration_ns − 2 · padding_ns]` (the
+  piecewise-linear shape spans that active window, with padding outside it).
+
+All sideband numbers are user calibration inputs; `rise_ns` is rejected for
+`table`, `points` is rejected for `erf_flat_top`, and unknown fields are
+rejected.
+
+**Effective RWA sideband model (`Qcis_sideband`).** The single-qubit reset
+model uses the product basis `|q,r>` with qutrit level `q ∈ {g,e,f}` (indices
+0, 1, 2) and resonator occupation `r = 0 … levels−1`; the qubit is the slow
+subsystem, so index `= q·levels + r` and `dim = 3·levels` (`levels ≥ 2`, so
+`|f,0⟩`, `|e,1⟩`, `|e,0⟩`, and `|g,1⟩` all exist). For small multi-qubit
+reset programs the model is the ordered tensor product of the reset qubits'
+subsystems (sorted by calibrated mode, subsystem order
+`qutrit_0, resonator_0, qutrit_1, resonator_1, …`), with each qubit's
+`resonator.levels` used as the explicit truncation, total dimension
+`∏_i (3·levels_i)`, lifted exchange operators, and independent
+`√κ_i (I ⊗ b_i)` collapse operators; programs exceeding 4 qubits or product
+dimension 256, reusing a mode, or mixing incompatible reset combinations are
+rejected with input errors. All frequencies in the
+calibration JSON are ordinary GHz and are converted by `2π` to rad/ns; times
+are ns. The free qutrit⊗resonator Hamiltonian is diagonal with entries
+`E_q + r·ω_r`, where `E_e = ω01`, `E_f = 2ω01 + ω_anh`, and
+`ω_anh = 2π·anharmonicity_ghz`. In the calibrated effective sideband
+interaction frame the free Hamiltonian is removed and `static_hamiltonian` is
+zero. Each pulse contributes the interaction term
+`H(t) = g̃·Ω(t)·E_kind`, with `g̃ = 2π·effective_coupling_ghz` in rad/ns,
+`Ω(t)` the dimensionless erf-flat-top or table envelope on its active window
+(`t' = t − padding_ns ∈ [0, duration_ns − 2·padding_ns]`, zero in both
+padding intervals), and exchange operators
+`E_f-LRU = |f,0⟩⟨e,1| + h.c.`,
+`E_e-RST = |e,0⟩⟨g,1| + h.c.`
+(the calibrated `frequency_ghz` is retained as converted rad/ns metadata;
+the effective RWA coupling is assumed already resonant at that calibrated
+dressed frequency). With constant `Ω`, this gives Rabi angular frequency
+`2g̃`, population exchange `sin²(g̃ Ω τ)` between the two coupled states, and
+the first Rabi minimum at `g̃ Ω τ = π/2`. Resonator ringdown is the single
+Lindblad collapse operator `L = √κ_r · (I_qutrit ⊗ b)`, where
+`b|r⟩ = √r |r−1⟩` and `κ_r` is the calibrated `kappa_per_ns` (ns⁻¹).
+`RST` is the sequential list `[f-LRU, e-RST]` on a shared contiguous time
+grid with no hidden idle; pulse windows include their own padding. Sampling
+defaults to `min(0.05 ns, duration_ns/20)` per pulse unless an explicit
+`sample_dt` is supplied; invalid resonator levels, non-positive or
+non-finite frequencies/couplings/durations/κ, negative or oversized padding,
+bad erf rise times, malformed tables, empty/overlapping/gapped pulse
+sequences, and non-positive sample steps are rejected with input errors.
+
+**Full flux-modulated alternative model (`Qcis_flux`).** When a reset qubit
+carries `flux_modulation`, that qubit uses the full transmon-resonator model
+instead of the RWA exchange model; qubits without that object keep the
+default path unchanged. The transmon Hamiltonian is built in the fixed
+11-dimensional harmonic-oscillator workspace with
+`H = sqrt(8 Ec Ej) N - Ej/24 phi^4 + Ej/720 phi^6 - Ej/40320 phi^8` in
+rad/ns, where `phi = sqrt(4 Ec / sqrt(8 Ec Ej)) (a + a†)` and
+`Ej(Phi/Phi0) = ej0_ghz |cos(pi Phi/Phi0)|`; the first three eigenstates at
+the static bias define the qutrit basis and the four projected operators
+(number and phase^4/6/8) are lifted onto the qutrit⊗resonator product space
+ordered like the RWA model. The static local Hamiltonian includes the
+transmon bias energy, resonator frequency, and fixed charge coupling
+`2π·coupling_ghz·(2 n)⊗(b + b†)`; the free Hamiltonian omits that coupling.
+A pulse modulates the reduced flux as
+`Phi(t)/Phi0 = flux_bias_phi0 + modulation_amplitude_phi0·Ω(t)·cos(2π f t)`
+on its active window (zero in padding). The difference between the four
+transmon coefficients at `Ej(Phi(t))` and their static-bias values is emitted
+as four time-dependent IR `drive_operators` (the projected operators) with
+sampled `drive_samples`; `effective_coupling_ghz` remains validated metadata
+but is unused by this model. The resonator collapse operator is unchanged.
+The model is strictly table-driven (no chip-specific constants), applied per
+qubit, and mixed RWA/flux product models lift each qubit's terms into the
+same ordered product space.
+
+**Reset model validation.** `tests/fixtures/p136_reset_physics.json` is
+generated independently by `scripts/export_p136_reset_physics_fixtures.py`
+using a NumPy/SciPy Lindblad master-equation integrator (never QuTiP and never
+the `suqu` engine). It covers single `f`-LRU from `|f,0⟩`, `e`-RST from
+`|e,0⟩`, sequential RST from `|g,0⟩`, `|e,0⟩`, and `|f,0⟩`, low- and high-`κ`
+LRU, truncation at resonator levels 2, 3, and 4 with the 3-vs-4 population
+difference bounded by the fixture tolerance, the supplementary Eq. (2)
+analytic underdamped and overdamped population curves, and malformed
+calibration, program, and density payloads. `tests/test_p136_reset_physics.ml`
+validates the fixture provenance, calibration metadata, sideband operators,
+sampled drives, densities, truncation/analytic checks, and input-rejection
+paths; the demo test `demo/suqu-experiment/tests/test_p136_reset_physics.py`
+executes the same fixture through the real compiler and C++ engine. Rejection
+coverage includes non-finite or inconsistent reset calibration metadata, reset
+after terminal `M`, unsupported gates or frames in a reset program,
+multi-qubit measurement in a reset program, and malformed density payloads.
+
+**Multi-mode/multi-qubit reset validation.** `tests/fixtures/p137_multimode_reset.json`
+is generated by `scripts/export_p137_multimode_reset_fixtures.py` with
+independent NumPy construction of the ordered product-space operators and
+explicit resonator truncation cases (including mixed levels 2 and 4),
+sampled drive/window checks, multi-qubit density terminal `Tr(Πρ)` decoding,
+and strict rejection cases (uncalibrated qubits/modes, overlapping resets,
+idle outside reset, measurement outside reset qubits, ordinary gates mixed
+with reset, too many qubits, dimension limit, duplicate mode, missing
+resonator metadata). `tests/test_p137_multimode_reset.ml` and
+`demo/suqu-experiment/tests/test_p137_multimode_reset.py` verify the product
+model, IR lowering, rejections, and real compiler/engine density decoding.
+
+**Flux-modulated reset validation.** `tests/fixtures/p138_flux_modulated_reset.json`
+is generated independently by `scripts/export_p138_flux_modulated_reset_fixtures.py`
+with NumPy/SciPy first-principles transmon workspace projection, product
+operators, sampled flux-modulated drive coefficients, independent Lindblad
+density integration, and default-RWA regression checks. The fixture also
+includes rejection cases for missing resonator metadata, non-positive `Ec`,
+a static Josephson node, and a runtime trajectory reaching a node.
+`tests/test_p138_flux_modulated_reset.ml` checks the model matrices, sampled
+drives, default RWA preservation, and rejections;
+`demo/suqu-experiment/tests/test_p138_flux_modulated_reset.py` runs the
+fixture through the real compiler and engine and compares densities and
+terminal measurement probabilities.
 
 Coupler mapping: a `CZ Gnnnn` uses the coupler's `flux` envelope and targets
 `target_mode`; the compiler forms the drive as the derivative of the circuit
@@ -354,6 +529,17 @@ the engine result). The Python `run_qcis` decodes:
 - `result.time_points`, `result.states`, `result.final_state`;
 - `result.populations`: `|final_state|²` across all retained levels (not just
   the measured 0/1 outcomes).
+
+For programs containing `LRU`/`RST`, `qcis_evolution` carries a density
+evolution (`{kind: "density_evolution", time_points: [...], densities: [...]}`)
+instead of kets. The engine result includes density snapshots, the final
+density, and terminal measurement traces. `run_qcis` decodes
+`result.densities`, `result.final_density` (validated Hermitian, trace 1),
+`result.populations` as the diagonal of the final density over the full
+qutrit⊗resonator space, and `result.measurements` as the terminal
+`Tr(Πρ)` Born probabilities over the measured qubit computational subspace
+(levels 0 and 1, traced over resonator and higher qutrit levels); closed-system
+programs retain the ket decoding above.
 
 ## CLI usage
 
@@ -515,6 +701,53 @@ Without `circuit=`, a multi-qubit program containing `CZ` is rejected:
 multi-qubit QCIS with CZ requires a positional circuit JSON because the
 calibration table does not define static inter-mode coupling.
 
+### Worked example 4: single-qubit reset (Python)
+
+```python
+import suqu_experiment as sx
+
+device = sx.Transmon(ec=sx.Frequency(0.22), ej=sx.Frequency(15.0),
+                     el=sx.Frequency(1e-6), levels=3)
+reset_envelope = {
+    "frequency_ghz": 1.82,
+    "effective_coupling_ghz": 0.03,
+    "duration_ns": 100.0,
+    "padding_ns": 5.0,
+    "shape": "erf_flat_top",
+    "rise_ns": 10.0,
+}
+cal = sx.build_qcis_calibration(
+    device,
+    default_duration_ns=200.0,
+    resonators={"Q01": {
+        "levels": 3,
+        "frequency_ghz": 6.5,
+        "coupling_ghz": 0.02,
+        "kappa_per_ns": 0.05,
+    }},
+    lru={"Q01": reset_envelope},
+    rst={"Q01": {
+        "f_lru": reset_envelope,
+        "e_rst": {**reset_envelope, "frequency_ghz": 1.57},
+    }},
+)
+result = sx.run_qcis(
+    "RST Q01\nB Q01\nM Q01\n",
+    calibration=cal,
+    circuit=sx.circuit_from_terms(0.22, 15.0, 1e-6),
+)
+print(result.final_density.shape)    # (9, 9) for 3 qutrit x 3 resonator levels
+print(result.populations)            # diagonal of final_density
+print(result.measurements)           # terminal Tr(Pi_0 rho) / Tr(Pi_1 rho)
+```
+
+Reset programs lower to one Lindblad `Evolve` with the sampled sideband
+coupling drives and resonator collapse operator; `result.final_density`,
+`result.densities`, `result.populations`, and `result.measurements` are
+decoded from the density evolution. All reset frequencies, couplings,
+durations, and κ are explicit calibration inputs; nothing is inferred from a
+specific chip.
+
 ### Offline CZ calibration and verification helper
 
 `suqu_experiment.cz_calibration` (and the command-line wrappers
@@ -593,7 +826,13 @@ two-mode schema).
 
 These are deliberately out of scope; see `docs/known-differences.md`:
 
-- mid-circuit measurement, reset, feedforward, or conditional execution;
+- mid-circuit measurement, reset after a terminal measurement, classical
+  feedforward, or conditional execution;
+- reset beyond the small multi-qubit `LRU`/`RST` product-space programs
+  above: coupler reset, reset interleaved with ordinary gates or rotations,
+  more than four reset qubits or product dimension above 256, and
+  multi-mode flux dynamics outside the explicit per-qubit
+  `flux_modulation` model;
 - arbitrary-angle single-qubit rotations beyond `H`/`RX`/`RY`/`RXY`, or
   arbitrary pulse shapes beyond the calibrated `pi`/`pi_half` envelopes, the
   azimuth-driven `XY`/`XY2P`/`XY2M` forms, and the zero-duration virtual-Z

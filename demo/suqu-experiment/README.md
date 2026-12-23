@@ -59,19 +59,21 @@ same two frames for sweeps.
 
 `sx.run_qcis` drives the OCaml `suquc --qcis --calibration` path. Emit QCIS v1
 text with a string, a list of lines, or `sx.QcisProgram` (`gate`, `cz`,
-`cnot`, `barrier`, `idle`, `measure`, `text`). `gate` accepts every implemented
+`cnot`, `lru`, `rst`, `barrier`, `idle`, `measure`, `text`). `gate` accepts every implemented
 single-qubit opcode from `sx.QCIS_GATES` (fixed `X`/`Y`/`X2P`/`X2M`/`Y2P`/`Y2M`,
 azimuth-bearing `XY`/`XY2P`/`XY2M`, virtual-Z `Z`/`S`/`SD`/`T`/`TD`/`RZ`, and
 rotation macros `H`/`RX`/`RY`/`RXY`) with its required angle/azimuth arguments
 in radians; `cnot(control, target)` emits `CNOT`; and
 `measure(*qubits, opcode="MEASURE")` can emit the exact `MEASURE` alias for
-`M`. Python line validation mirrors the compiler's messages, including explicit
-rejections for deferred opcodes (`SET`/`CMT`, `SWP`/`ISWP`/`SISWP`/`FSIM`,
-`CP`, `X12`/`X23`, `AXY`/`DTN`/`PLS`/`PLSXY`, and readout `R`). Build the
-matching calibration JSON from
+`M`, while `lru(qubit)` and `rst(qubit)` emit the single-qubit reset
+instructions. Python line validation mirrors the compiler's messages, including
+explicit rejections for deferred opcodes (`SET`/`CMT`, `SWP`/`ISWP`/`SISWP`/
+`FSIM`, `CP`, `X12`/`X23`, `AXY`/`DTN`/`PLS`/`PLSXY`, and readout `R`). Build
+the matching calibration JSON from
 demo device parameters with `sx.build_qcis_calibration(device)` (or a mapping
-`{"Q01": d0, "Q02": d1}` plus `couplers=[sx.QcisCoupler(...)]`); then compile
-and run in one call:
+`{"Q01": d0, "Q02": d1}` plus `couplers=[sx.QcisCoupler(...)]`; optional
+`resonators=`, `lru=`, and `rst=` mappings attach reset-sideband metadata to
+the matching qubit); then compile and run in one call:
 
 ```python
 device = sx.Transmon(ec=sx.Frequency(0.22), ej=sx.Frequency(15.0), levels=3)
@@ -92,6 +94,46 @@ coupling); override `pi`/`pi_half` or `default_duration_ns` for other pulse
 shapes. Because the model is truncated, level-2 population shows up as
 `measurement_..._0 + ..._1 < 1`; `result.populations` holds the full
 eigenbasis probability vector.
+
+Reset programs (`LRU`/`RST` before a terminal `M`, no ordinary gates) lower to
+one Lindblad evolution on the ordered qutrit⊗resonator product space of the
+reset qubits (up to four qubits, dimension 256, explicit per-qubit resonator
+truncation); calibration must include `resonators` and `lru` (or `rst`)
+metadata. `build_qcis_calibration(..., flux_modulations={"Q01": {...}})`
+attaches explicit per-qubit `flux_modulation` metadata (`ec_ghz`, `ej0_ghz`,
+`flux_bias_phi0`, `modulation_amplitude_phi0`) to select the full
+time-dependent `Ej(Phi(t))` model for that qubit instead of the default RWA
+model. For example:
+
+```python
+device = sx.Transmon(ec=sx.Frequency(0.22), ej=sx.Frequency(15.0),
+                     el=sx.Frequency(1e-6), levels=3)
+cal = sx.build_qcis_calibration(
+    device,
+    resonators={"Q01": {"levels": 3, "frequency_ghz": 6.5,
+                        "coupling_ghz": 0.02, "kappa_per_ns": 0.05}},
+    rst={"Q01": {
+        "f_lru": {"frequency_ghz": 1.82, "effective_coupling_ghz": 0.03,
+                  "duration_ns": 100.0, "padding_ns": 5.0,
+                  "shape": "erf_flat_top", "rise_ns": 10.0},
+        "e_rst": {"frequency_ghz": 1.57, "effective_coupling_ghz": 0.03,
+                  "duration_ns": 100.0, "padding_ns": 5.0,
+                  "shape": "erf_flat_top", "rise_ns": 10.0},
+    }},
+)
+result = sx.run_qcis(
+    "RST Q01\nB Q01\nM Q01\n",
+    calibration=cal,
+    circuit=sx.circuit_from_terms(0.22, 15.0, 1e-6),
+)
+print(result.final_density.shape)             # (9, 9): 3 qutrit × 3 resonator
+print(result.measurements)                    # Tr(Π_0 ρ), Tr(Π_1 ρ)
+```
+
+For density evolutions, `run_qcis` validates and exposes `result.densities`,
+`result.final_density` (Hermitian, trace 1), `result.populations` (diagonal of
+the final density), and terminal `M` probabilities as `Tr(Πρ)` over the
+measured qubit computational subspace; unitary programs keep the ket fields.
 
 `run_qcis` accepts rotating (default) or `frame="lab"`, returns final
 measurement outcome probabilities keyed like `measurement_Q01_1` (joint labels

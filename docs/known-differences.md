@@ -182,10 +182,27 @@ The following are deliberate non-goals of v1 (rather than bugs):
 
 - **Mid-circuit measurement and classical feedforward.** `M` (and its exact
   alias `MEASURE`) is terminal only (at most one measurement block, no
-  instructions after it); measurement outcomes do not condition later
-  operations. Classical control and feedforward opcodes `SET`/`CMT` remain
-  explicit rejections (`unsupported QCIS instruction ... (not implemented in
-  the QCIS v1 subset)`).
+  instructions after it), so reset after a terminal measurement is not
+  expressible. Measurement outcomes do not condition later operations.
+  Classical control and feedforward opcodes `SET`/`CMT` remain explicit
+  rejections (`unsupported QCIS instruction ... (not implemented in the QCIS
+  v1 subset)`).
+- **Reset scope.** `LRU Qnn` and `RST Qnn` are accepted in reset-only
+  programs (resets, virtual-Z, `I`, barriers, and one terminal `M` over the
+  reset qubits), lowered to one Lindblad `Evolve` on the ordered
+  qutrit⊗resonator product space of up to four reset qubits (product
+  dimension ≤ 256) using each qubit's explicitly calibrated resonator
+  truncation and the default RWA sideband model; optional per-qubit
+  `flux_modulation` metadata selects the full time-dependent
+  `Ej(Phi(t))` transmon-resonator model without changing that default.
+  Coupler reset, overlapping resets, reset interleaved with ordinary gates or
+  rotations, and lab-frame reset programs remain non-goals. Reset metadata
+  (`resonator`, `lru`, `rst`, optional `flux_modulation`) is explicit user
+  calibration, never chip-specific defaults; the models are validated against
+  independent NumPy/SciPy Lindblad fixtures in
+  `tests/fixtures/p136_reset_physics.json`,
+  `tests/fixtures/p137_multimode_reset.json`, and
+  `tests/fixtures/p138_flux_modulated_reset.json`.
 - **Custom arbitrary-angle rotations beyond the fixed set.** Fixed-amplitude
   `X`, `Y`, `X2P`, `X2M`, `Y2P`, `Y2M` gates, `XY`/`XY2P`/`XY2M Qnn <azimuth>`
   forms, zero-duration virtual-Z gates `Z`, `S`, `SD`, `T`, `TD`,
@@ -198,8 +215,8 @@ The following are deliberate non-goals of v1 (rather than bugs):
 - **Deferred two-qubit/unitary opcodes.** `SWP`/`ISWP`/`SISWP`, `FSIM`, `CP`,
   `X12`/`X23`, and the pulse/control opcodes `AXY`/`DTN`/`PLS`/`PLSXY` are
   explicit rejections rather than silently ignored; only the documented
-  single-qubit gates, virtual-Z, `CZ`, `CNOT`, idle, barrier, and terminal
-  `M`/`MEASURE` are accepted in v1.
+  single-qubit gates, virtual-Z, `CZ`, `CNOT`, idle, barrier, single-qubit
+  `LRU`/`RST`, and terminal `M`/`MEASURE` are accepted in v1.
 - **Dynamical-decoupling extensions** such as CPMG, XY, or XYYX sequences
   beyond writing the explicit `I`/`X`/`Y` lines in QCIS text.
 - **General flux gates beyond the calibrated `CZ`/`CNOT`.** `CZ Gnnnn` and
@@ -208,8 +225,10 @@ The following are deliberate non-goals of v1 (rather than bugs):
   circuits) a positional circuit JSON; arbitrary flux waveforms or parametric
   two-qubit gates are not supported.
 - **Engine/IR changes.** QCIS does not add frame-aware or QCIS-specific engine
-  operations; rotating/lab lowering, virtual-Z phases, and terminal
-  measurement probabilities are realized by the existing IR v1 operations.
+  operations; rotating/lab lowering, virtual-Z phases, terminal measurement
+  probabilities, and reset dynamics are realized by the existing IR v1
+  operations (reset programs use the IR v1 Lindblad `Evolve` collapse
+  fields).
 
 ## AshN compilation target and `suqu` namespace
 

@@ -42,7 +42,9 @@ let used_names (program : Qcis.program) =
       | Qcis.Gate { qubit; _ }
       | Qcis.Rotation { qubit; _ }
       | Qcis.Virtual_z { qubit; _ }
-      | Qcis.Idle { qubit; _ } -> add_qubit qubit
+      | Qcis.Idle { qubit; _ }
+      | Qcis.Lru { qubit; _ }
+      | Qcis.Rst { qubit; _ } -> add_qubit qubit
       | Qcis.Measure { qubits = measured; _ } -> List.iter add_qubit measured
       | Qcis.Cz { coupler; _ } -> add_coupler coupler
       | Qcis.Cnot { control; target; _ } ->
@@ -882,25 +884,6 @@ let append_measurement_projectors builder ~(frame : Calibration.frame)
 let compile ?frame ?sample_dt ?virtual_z_ops (model : Hamiltonian.t)
     (calibration : Calibration.Table.t) (program : Qcis.program) =
   validate_sample_dt sample_dt;
-  let program, boundary_map = Qcis_synth.expand_program calibration program in
-  let virtual_z_ops =
-    match virtual_z_ops with
-    | None -> None
-    | Some ops ->
-        let count_original = Array.length boundary_map - 1 in
-        let map_index index =
-          if index <= count_original then boundary_map.(index)
-          else boundary_map.(count_original) + (index - count_original)
-        in
-        Some
-          (List.map
-             (fun (op : Pulse_schedule.virtual_z_op) ->
-               {
-                 op with
-                 at_instruction_index = map_index op.at_instruction_index;
-               })
-             ops)
-  in
   let frame = Option.value frame ~default:calibration.frame in
   let used_qubits, used_couplers = used_names program in
   if used_qubits = [] && used_couplers = [] then { Ir.ops = [] }
@@ -910,6 +893,7 @@ let compile ?frame ?sample_dt ?virtual_z_ops (model : Hamiltonian.t)
     let schedule =
       Pulse_schedule.schedule ?virtual_z_ops program calibration
     in
+    Qcis_lowering.reject_reset_lowering program;
     validate_multi_inputs ~model calibration program schedule;
     (* Lab-frame sample density against the fastest driven carrier. *)
     validate_lab_sampling ~sample_dt ~frame
@@ -1026,7 +1010,6 @@ let compile ?frame ?sample_dt ?virtual_z_ops (model : Hamiltonian.t)
     let full_dim =
       List.fold_left (fun product dim -> product * dim) 1 model.nlevel
     in
-    let evolution_label = "qcis_evolution" in
     let measurements = schedule.measurements in
     let has_positive_duration = schedule.total_duration_ns > 0.0 in
     if has_positive_duration then begin
@@ -1072,7 +1055,7 @@ let compile ?frame ?sample_dt ?virtual_z_ops (model : Hamiltonian.t)
    transmon (Ej from f01 and anharmonicity) with no static coupling.  CZ
    programs are rejected because the calibration table has no circuit-level
    inductance/capacitance coupling. *)
-let synthesize_model_multi (calibration : Calibration.Table.t) (program : Qcis.program) =
+let synthesize_model (calibration : Calibration.Table.t) (program : Qcis.program) =
   let used_qubits, used_couplers = used_names program in
   let has_cnot =
     List.exists
@@ -1116,18 +1099,7 @@ let synthesize_model_multi (calibration : Calibration.Table.t) (program : Qcis.p
              multi-mode synthesis"
             mode
       | Some (qubit : Calibration.qubit) ->
-          let anharmonicity = qubit.anharmonicity_ghz in
-          if not (Float.is_finite anharmonicity) || anharmonicity >= 0.0 then
-            input_error
-              "qubit %s must have a negative finite anharmonicity_ghz for \
-               calibration-only multi-mode synthesis"
-              qubit.name;
-          let ec_value = -.two_pi *. anharmonicity in
-          let harmonic = two_pi *. qubit.f01_ghz in
-          let ej_value =
-            ((harmonic +. ec_value) *. (harmonic +. ec_value))
-            /. (8.0 *. ec_value)
-          in
+          let ec_value, ej_value = transmon_ec_ej qubit in
           ec.(mode).(mode) <- ec_value;
           ej.(mode).(mode) <- ej_value)
     assignment;

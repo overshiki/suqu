@@ -3,8 +3,8 @@
     This module owns the QCIS ISA semantics: native gates (X, Y, X2P, X2M,
     Y2P, Y2M and azimuth-bearing XY/XY2P/XY2M), virtual-Z phase gates (Z, S,
     SD, T, TD, RZ), rotation macros (H, RX, RY, RXY), CZ on G couplers, CNOT,
-    idle, barrier and terminal measurement (M or its exact alias MEASURE);
-    target naming rules; phase conventions; and conversion to/from the
+    idle, reset instructions (LRU, RST), barrier and terminal measurement (M or
+    its exact alias MEASURE); target naming rules; phase conventions; and conversion to/from the
     format-neutral [Compilation] mixed-circuit representation.  Syntax lives
     in [Qcis_format] and calibration/scheduling live in their own modules. *)
 
@@ -99,6 +99,8 @@ type instruction =
   | Cz of { line : int; coupler : string }
   | Cnot of { line : int; control : string; target : string }
   | Idle of { line : int; qubit : string; duration_ns : float }
+  | Lru of { line : int; qubit : string }
+  | Rst of { line : int; qubit : string }
   | Measure of { line : int; qubits : string list }
   | Barrier of barrier
 
@@ -310,6 +312,18 @@ let resolve_instruction (operation : Qcis_format.operation) =
               Idle { line; qubit; duration_ns = value }
           | _ ->
               error line "instruction %S takes a Q target and a duration in ns" opcode)
+      | "LRU" -> (
+          match arguments with
+          | [ token ] ->
+              let qubit = require_qubit line ~role:"qubit target" token in
+              Lru { line; qubit }
+          | _ -> error line "instruction \"LRU\" takes exactly one Q target")
+      | "RST" -> (
+          match arguments with
+          | [ token ] ->
+              let qubit = require_qubit line ~role:"qubit target" token in
+              Rst { line; qubit }
+          | _ -> error line "instruction \"RST\" takes exactly one Q target")
       | "M" | "MEASURE" -> (
           match arguments with
           | [] -> error line "measurement M requires at least one Q target"
@@ -376,6 +390,8 @@ let validate_instruction (instruction : instruction) =
         error line "idle duration must be a positive finite number of nanoseconds"
       else if duration_ns <= 0.0 then
         error line "idle duration %g must be positive" duration_ns
+  | Lru { line; qubit } | Rst { line; qubit } ->
+      ignore (require_qubit line ~role:"qubit target" qubit)
   | Measure { line; qubits } ->
       if qubits = [] then
         error line "measurement M requires at least one Q target";
@@ -405,7 +421,8 @@ let validate_program (program : program) =
           seen_measure := true
       | Barrier _ -> ()
       | Gate { line; _ } | Rotation { line; _ } | Virtual_z { line; _ }
-      | Cz { line; _ } | Cnot { line; _ } | Idle { line; _ } ->
+      | Cz { line; _ } | Cnot { line; _ } | Idle { line; _ }
+      | Lru { line; _ } | Rst { line; _ } ->
           if !seen_measure then
             error line "instruction after terminal measurement M")
     program.instructions
@@ -461,6 +478,8 @@ let physical_of_instruction (instruction : instruction) =
     | Cz { line; _ }
     | Cnot { line; _ }
     | Idle { line; _ }
+    | Lru { line; _ }
+    | Rst { line; _ }
     | Measure { line; _ }
     | Barrier { line; _ } ->
         Some (location_of_line line)
@@ -519,6 +538,12 @@ let physical_of_instruction (instruction : instruction) =
           ~targets:[ qubit ]
           ~parameters:[ ("duration_ns", Compilation.Physical_op.Parameter.Float duration_ns) ]
           ()
+    | Lru { qubit; _ } ->
+        Compilation.Physical_op.make ~isa:"qcis" ~name:"LRU"
+          ~targets:[ qubit ] ()
+    | Rst { qubit; _ } ->
+        Compilation.Physical_op.make ~isa:"qcis" ~name:"RST"
+          ~targets:[ qubit ] ()
     | Measure { qubits; _ } ->
         Compilation.Physical_op.make ~isa:"qcis" ~name:"M" ~targets:qubits ()
     | Barrier { targets; _ } ->
@@ -656,6 +681,18 @@ let instruction_of_physical (operation : Compilation.located_operation) =
                   error line
                     "QCIS physical operation I requires one qubit target and a \
                      float duration_ns parameter")
+          | "LRU" -> (
+              match targets with
+              | [ qubit ] -> Lru { line; qubit }
+              | _ ->
+                  error line
+                    "QCIS physical operation LRU requires exactly one qubit target")
+          | "RST" -> (
+              match targets with
+              | [ qubit ] -> Rst { line; qubit }
+              | _ ->
+                  error line
+                    "QCIS physical operation RST requires exactly one qubit target")
           | "M" | "MEASURE" -> Measure { line; qubits = targets }
           | "B" -> Barrier { line; targets }
           | _ ->

@@ -22,7 +22,8 @@
     CP, X12/X23, AXY/DTN/PLS/PLSXY and readout R), malformed targets, bad
     arity, non-positive or non-finite idle durations, duplicate targets,
     barrier legality, and terminal-measurement legality are rejected here with
-    line-numbered errors.
+    line-numbered errors.  LRU and RST are one-target reset instructions with
+    calibration-owned durations.
 
     Couplers map to qubit pairs through calibration, never by parsing names. *)
 
@@ -79,6 +80,10 @@ type instruction =
   | Cz of { line : int; coupler : string }
   | Cnot of { line : int; control : string; target : string }
   | Idle of { line : int; qubit : string; duration_ns : float }
+  | Lru of { line : int; qubit : string }
+      (** One f-LRU sideband reset pulse on [qubit]. *)
+  | Rst of { line : int; qubit : string }
+      (** Sequential f-LRU then e-RST reset pulse on [qubit]. *)
   | Measure of { line : int; qubits : string list }
   | Barrier of barrier
 

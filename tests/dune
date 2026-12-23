@@ -325,3 +325,115 @@
  (deps ../scripts/export_p126_qcis_aliases_fixtures.py ../scripts/export_p118_flux_table_fixtures.py ../scripts/export_p125_cnot_fixtures.py fixtures/p126_qcis_aliases.json)
  (action
   (run python3 ../scripts/export_p126_qcis_aliases_fixtures.py --check --output fixtures/p126_qcis_aliases.json)))
+
+(test
+ (name test_p130_erf_flat_top)
+ (libraries suqu ounit2 yojson)
+ (deps fixtures/p130_erf_flat_top.json)
+ (action
+  (setenv SUQU_P130_ERF_FLAT_TOP_FIXTURE fixtures/p130_erf_flat_top.json
+    (run %{test} -runner sequential -no-cache-filename))))
+
+(rule
+ (alias fixtures)
+ (deps ../scripts/export_p130_erf_flat_top_fixtures.py ../scripts/fixture_provenance.py fixtures/p130_erf_flat_top.json)
+ (action
+  (run python3 ../scripts/export_p130_erf_flat_top_fixtures.py --check --output fixtures/p130_erf_flat_top.json)))
+
+(test
+ (name test_p131_reset_calibration)
+ (libraries suqu ounit2 yojson)
+ (deps fixtures/p131_reset_calibration.json)
+ (action
+  (setenv SUQU_P131_RESET_CALIBRATION_FIXTURE fixtures/p131_reset_calibration.json
+    (run %{test} -runner sequential -no-cache-filename))))
+
+(rule
+ (alias fixtures)
+ (deps ../scripts/export_p131_reset_calibration_fixtures.py ../scripts/fixture_provenance.py fixtures/p131_reset_calibration.json)
+ (action
+  (run python3 ../scripts/export_p131_reset_calibration_fixtures.py --check --output fixtures/p131_reset_calibration.json)))
+
+(test
+ (name test_p132_reset_syntax)
+ (libraries suqu ounit2 yojson)
+ (deps fixtures/p132_reset_syntax.json)
+ (action
+  (setenv SUQU_P132_RESET_SYNTAX_FIXTURE fixtures/p132_reset_syntax.json
+    (run %{test} -runner sequential -no-cache-filename))))
+
+(rule
+ (alias fixtures)
+ (deps ../scripts/export_p132_reset_syntax_fixtures.py ../scripts/fixture_provenance.py fixtures/p132_reset_syntax.json)
+ (action
+  (run python3 ../scripts/export_p132_reset_syntax_fixtures.py --check --output fixtures/p132_reset_syntax.json)))
+
+(test
+ (name test_p133_sideband_model)
+ (libraries suqu ounit2 yojson)
+ (deps fixtures/p133_sideband_model.json)
+ (action
+  (setenv SUQU_P133_SIDEBAND_MODEL_FIXTURE fixtures/p133_sideband_model.json
+    (run %{test} -runner sequential -no-cache-filename))))
+
+(rule
+ (alias fixtures)
+ (deps ../scripts/export_p133_sideband_fixtures.py ../scripts/fixture_provenance.py fixtures/p133_sideband_model.json)
+ (action
+  (run python3 ../scripts/export_p133_sideband_fixtures.py --check --output fixtures/p133_sideband_model.json)))
+
+(test
+ (name test_p134_reset_lowering)
+ (libraries suqu ounit2 yojson)
+ (deps fixtures/p134_reset_lowering.json)
+ (action
+  (setenv SUQU_P134_RESET_LOWERING_FIXTURE fixtures/p134_reset_lowering.json
+    (run %{test} -runner sequential -no-cache-filename))))
+
+(rule
+ (alias fixtures)
+ (deps ../scripts/export_p134_reset_lowering_fixtures.py ../scripts/fixture_provenance.py fixtures/p134_reset_lowering.json)
+ (action
+  (run python3 ../scripts/export_p134_reset_lowering_fixtures.py --check --output fixtures/p134_reset_lowering.json)))
+
+(test
+ (name test_p136_reset_physics)
+ (libraries suqu ounit2 yojson)
+ (deps fixtures/p136_reset_physics.json)
+ (action
+  (setenv SUQU_P136_RESET_PHYSICS_FIXTURE fixtures/p136_reset_physics.json
+    (run %{test} -runner sequential -no-cache-filename))))
+
+(rule
+ (alias fixtures)
+ (deps ../scripts/export_p136_reset_physics_fixtures.py ../scripts/fixture_provenance.py fixtures/p136_reset_physics.json)
+ (action
+  (run python3 ../scripts/export_p136_reset_physics_fixtures.py --check --output fixtures/p136_reset_physics.json)))
+
+(test
+ (name test_p137_multimode_reset)
+ (libraries suqu ounit2 yojson)
+ (deps fixtures/p137_multimode_reset.json)
+ (action
+  (setenv SUQU_P137_MULTIMODE_RESET_FIXTURE fixtures/p137_multimode_reset.json
+    (run %{test} -runner sequential -no-cache-filename))))
+
+(test
+ (name test_p138_flux_modulated_reset)
+ (libraries suqu ounit2 yojson)
+ (deps fixtures/p138_flux_modulated_reset.json)
+ (action
+  (setenv SUQU_P138_FLUX_MODULATED_RESET_FIXTURE fixtures/p138_flux_modulated_reset.json
+    (run %{test} -runner sequential -no-cache-filename))))
+
+(rule
+ (alias fixtures)
+ (deps ../scripts/export_p138_flux_modulated_reset_fixtures.py ../scripts/fixture_provenance.py fixtures/p138_flux_modulated_reset.json)
+ (action
+  (run python3 ../scripts/export_p138_flux_modulated_reset_fixtures.py --check --output fixtures/p138_flux_modulated_reset.json)))
+
+(rule
+ (alias fixtures)
+ (deps ../scripts/export_p137_multimode_reset_fixtures.py ../scripts/fixture_provenance.py fixtures/p137_multimode_reset.json)
+ (action
+  (run python3 ../scripts/export_p137_multimode_reset_fixtures.py --check --output fixtures/p137_multimode_reset.json)))

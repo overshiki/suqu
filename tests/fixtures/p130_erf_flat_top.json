@@ -1,0 +1,198 @@
+{
+  "envelope_cases": [
+    {
+      "envelope": {
+        "drag_coeff": 0.0,
+        "duration_ns": 40.0,
+        "peak_amp": 0.7,
+        "rise_ns": 4.0,
+        "shape": "erf_flat_top"
+      },
+      "expected_values": [
+        0.006480194551693191,
+        0.0836375843316021,
+        0.35,
+        0.6935198054483068,
+        0.6999999999994397,
+        0.7,
+        0.6999999999994397,
+        0.6935198054483068,
+        0.35,
+        0.0836375843316021,
+        0.006480194551693191
+      ],
+      "name": "erf_flat_top_standard",
+      "sample_times_ns": [
+        0.0,
+        1.0,
+        2.0,
+        4.0,
+        8.0,
+        20.0,
+        32.0,
+        36.0,
+        38.0,
+        39.0,
+        40.0
+      ]
+    },
+    {
+      "envelope": {
+        "drag_coeff": 0.0,
+        "duration_ns": 12.0,
+        "peak_amp": 1.0,
+        "rise_ns": 1.5,
+        "shape": "erf_flat_top"
+      },
+      "expected_values": [
+        0.00925742078813313,
+        0.21621136505292443,
+        0.9907425792118669,
+        0.9999999999991996,
+        1.0,
+        0.9999999999991996,
+        0.9907425792118669,
+        0.00925742078813313
+      ],
+      "name": "erf_flat_top_short_rise",
+      "sample_times_ns": [
+        0.0,
+        0.5,
+        1.5,
+        3.0,
+        6.0,
+        9.0,
+        10.5,
+        12.0
+      ]
+    }
+  ],
+  "invalid_envelopes": [
+    {
+      "envelope": {
+        "drag_coeff": 0.0,
+        "duration_ns": 40.0,
+        "peak_amp": 0.7,
+        "shape": "erf_flat_top"
+      },
+      "error_contains": "rise_ns",
+      "name": "erf_missing_rise_ns"
+    },
+    {
+      "envelope": {
+        "drag_coeff": 0.0,
+        "duration_ns": 40.0,
+        "peak_amp": 0.7,
+        "rise_ns": 0.0,
+        "shape": "erf_flat_top"
+      },
+      "error_contains": "positive",
+      "name": "erf_zero_rise_ns"
+    },
+    {
+      "envelope": {
+        "drag_coeff": 0.0,
+        "duration_ns": 40.0,
+        "peak_amp": 0.7,
+        "rise_ns": -1.0,
+        "shape": "erf_flat_top"
+      },
+      "error_contains": "positive",
+      "name": "erf_negative_rise_ns"
+    },
+    {
+      "envelope": {
+        "drag_coeff": 0.0,
+        "duration_ns": 10.0,
+        "peak_amp": 0.7,
+        "rise_ns": 5.0,
+        "shape": "erf_flat_top"
+      },
+      "error_contains": "2*rise_ns",
+      "name": "erf_rise_too_large"
+    },
+    {
+      "envelope": {
+        "drag_coeff": 0.0,
+        "duration_ns": 40.0,
+        "peak_amp": 0.7,
+        "points": [
+          [
+            0.0,
+            0.0
+          ],
+          [
+            40.0,
+            0.0
+          ]
+        ],
+        "rise_ns": 4.0,
+        "shape": "erf_flat_top"
+      },
+      "error_contains": "only valid for shape",
+      "name": "erf_points_rejected"
+    },
+    {
+      "envelope": {
+        "drag_coeff": 0.0,
+        "duration_ns": 40.0,
+        "extra_field": 1.0,
+        "peak_amp": 0.7,
+        "rise_ns": 4.0,
+        "shape": "erf_flat_top"
+      },
+      "error_contains": "unknown calibration field",
+      "name": "erf_unknown_field"
+    },
+    {
+      "envelope": {
+        "drag_coeff": 0.0,
+        "duration_ns": 10.0,
+        "peak_amp": 0.1,
+        "rise_ns": 1.0,
+        "shape": "cosine"
+      },
+      "error_contains": "only valid for shape",
+      "name": "rise_on_cosine"
+    },
+    {
+      "envelope": {
+        "drag_coeff": 0.0,
+        "duration_ns": 10.0,
+        "peak_amp": 0.1,
+        "points": [
+          [
+            0.0,
+            0.0
+          ],
+          [
+            5.0,
+            1.0
+          ],
+          [
+            10.0,
+            0.0
+          ]
+        ],
+        "rise_ns": 1.0,
+        "shape": "table"
+      },
+      "error_contains": "only valid for shape",
+      "flux": true,
+      "name": "rise_on_table"
+    }
+  ],
+  "provenance": {
+    "imports_pysuqu": false,
+    "imports_qutip": false,
+    "imports_qutip_test_stub": false,
+    "method": "independent Python math.erf samples of the supplementary Eq. (5) normalized erf flat-top envelope",
+    "reference_class": "independent_numpy_scipy",
+    "uses_engine_output_as_reference": false
+  },
+  "schema": "suqu.p130.erf_flat_top.v1",
+  "tolerance": {
+    "absolute": 1e-12,
+    "relative": 1e-12
+  }
+}

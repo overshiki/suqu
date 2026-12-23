@@ -21,6 +21,152 @@ let frame_of_string = function
 
 let frame_to_string = function Rotating -> "rotating" | Lab -> "lab"
 
+type resonator = {
+  levels : int;
+  frequency_ghz : float;
+  kappa_per_ns : float;
+  coupling_ghz : float;
+}
+
+module Sideband = struct
+  type shape =
+    | Erf_flat_top of { rise_ns : float }
+    | Table of (float * float) array
+
+  type t = {
+    frequency_ghz : float;
+    effective_coupling_ghz : float;
+    duration_ns : float;
+    padding_ns : float;
+    shape : shape;
+  }
+
+  let active_duration_ns (sideband : t) =
+    sideband.duration_ns -. (2.0 *. sideband.padding_ns)
+
+  let to_waveform (sideband : t) : Waveform.Envelope.t =
+    let shape =
+      match sideband.shape with
+      | Erf_flat_top { rise_ns } -> Waveform.Shape.Erf_flat_top { rise_ns }
+      | Table points -> Waveform.Shape.Table points
+    in
+    {
+      Waveform.Envelope.shape;
+      duration = active_duration_ns sideband;
+      peak_amp = 1.0;
+      sigma = None;
+      drag_coeff = 0.0;
+      anharmonicity = 0.0;
+    }
+
+  let of_json ~path json =
+    let fields = object_fields ~path json in
+    let allowed =
+      [
+        "frequency_ghz";
+        "effective_coupling_ghz";
+        "duration_ns";
+        "padding_ns";
+        "shape";
+        "rise_ns";
+        "points";
+      ]
+    in
+    reject_unknown_fields ~path fields allowed;
+    let required key = required_field fields path key in
+    let present key =
+      match lookup fields key with
+      | None | Some `Null -> None
+      | Some value -> Some value
+    in
+    let frequency_ghz =
+      parse_positive_float ~path:(field_path path "frequency_ghz")
+        (required "frequency_ghz")
+    in
+    let effective_coupling_ghz =
+      parse_positive_float ~path:(field_path path "effective_coupling_ghz")
+        (required "effective_coupling_ghz")
+    in
+    let duration_ns =
+      parse_positive_float ~path:(field_path path "duration_ns")
+        (required "duration_ns")
+    in
+    let padding_path = field_path path "padding_ns" in
+    let padding_ns = parse_float ~path:padding_path (required "padding_ns") in
+    if padding_ns < 0.0 then
+      input_error "calibration field %S must be non-negative (got %s)" padding_path
+        (json_value (`Float padding_ns));
+    let active_duration_ns = duration_ns -. (2.0 *. padding_ns) in
+    if not (active_duration_ns > 0.0) then
+      input_error
+        "calibration field %S must satisfy 2*padding_ns < duration_ns (got padding_ns %g ns, duration_ns %g ns)"
+        padding_path padding_ns duration_ns;
+    let shape_path = field_path path "shape" in
+    let shape_name =
+      parse_string ~path:shape_path (required "shape")
+    in
+    let reject_field ~field ~expected_shape =
+      match present field with
+      | None -> ()
+      | Some _ ->
+          input_error
+            "calibration field %S is only valid for shape %S (got shape %S)"
+            (field_path path field) expected_shape shape_name
+    in
+    let shape =
+      match shape_name with
+      | "erf_flat_top" ->
+          reject_field ~field:"points" ~expected_shape:"table";
+          let rise_path = field_path path "rise_ns" in
+          let rise_ns =
+            match present "rise_ns" with
+            | Some value -> parse_positive_float ~path:rise_path value
+            | None ->
+                input_error "missing required calibration field %S" rise_path
+          in
+          if not (2.0 *. rise_ns < active_duration_ns) then
+            input_error
+              "calibration field %S must satisfy 2*rise_ns < duration_ns - 2*padding_ns (active_duration_ns %g ns; got rise_ns %g ns)"
+              rise_path active_duration_ns rise_ns;
+          Erf_flat_top { rise_ns }
+      | "table" ->
+          reject_field ~field:"rise_ns" ~expected_shape:"erf_flat_top";
+          let points_path = field_path path "points" in
+          let points_json =
+            match present "points" with
+            | Some value -> value
+            | None ->
+                input_error "missing required calibration field %S" points_path
+          in
+          Table
+            (Calibration_common.Envelope.parse_table_points ~path:points_path
+               ~duration_ns:active_duration_ns points_json)
+      | other ->
+          input_error
+            "calibration field %S has unknown shape %S (expected erf_flat_top or table)"
+            shape_path other
+    in
+    {
+      frequency_ghz;
+      effective_coupling_ghz;
+      duration_ns;
+      padding_ns;
+      shape;
+    }
+end
+
+type rst = {
+  f_lru : Sideband.t;
+  e_rst : Sideband.t;
+}
+
+type flux_modulation = {
+  ec_ghz : float;
+  ej0_ghz : float;
+  flux_bias_phi0 : float;
+  modulation_amplitude_phi0 : float;
+}
+
 type qubit = {
   name : string;
   mode : int;
@@ -28,6 +174,10 @@ type qubit = {
   anharmonicity_ghz : float;
   pi : Calibration_common.Envelope.t;
   pi_half : Calibration_common.Envelope.t;
+  resonator : resonator option;
+  lru : Sideband.t option;
+  rst : rst option;
+  flux_modulation : flux_modulation option;
 }
 
 type coupler = {
@@ -61,6 +211,80 @@ module Table = struct
           path count value
     | _ -> ()
 
+  let parse_resonator ~path json =
+    let fields = object_fields ~path json in
+    let allowed = [ "levels"; "frequency_ghz"; "kappa_per_ns"; "coupling_ghz" ] in
+    reject_unknown_fields ~path fields allowed;
+    let required key = required_field fields path key in
+    let levels_path = field_path path "levels" in
+    let levels = parse_int ~path:levels_path (required "levels") in
+    if levels < 2 then
+      input_error "calibration field %S must be at least 2 (got %d)" levels_path
+        levels;
+    let frequency_ghz =
+      parse_positive_float ~path:(field_path path "frequency_ghz")
+        (required "frequency_ghz")
+    in
+    let kappa_per_ns =
+      parse_positive_float ~path:(field_path path "kappa_per_ns")
+        (required "kappa_per_ns")
+    in
+    let coupling_ghz =
+      parse_positive_float ~path:(field_path path "coupling_ghz")
+        (required "coupling_ghz")
+    in
+    { levels; frequency_ghz; kappa_per_ns; coupling_ghz }
+
+  let parse_rst ~path json =
+    let fields = object_fields ~path json in
+    let allowed = [ "f_lru"; "e_rst" ] in
+    reject_unknown_fields ~path fields allowed;
+    let required key = required_field fields path key in
+    let f_lru =
+      Sideband.of_json ~path:(field_path path "f_lru") (required "f_lru")
+    in
+    let e_rst =
+      Sideband.of_json ~path:(field_path path "e_rst") (required "e_rst")
+    in
+    { f_lru; e_rst }
+
+  let parse_flux_modulation ~path json =
+    let fields = object_fields ~path json in
+    let allowed =
+      [
+        "ec_ghz";
+        "ej0_ghz";
+        "flux_bias_phi0";
+        "modulation_amplitude_phi0";
+      ]
+    in
+    reject_unknown_fields ~path fields allowed;
+    let required key = required_field fields path key in
+    let ec_ghz =
+      parse_positive_float ~path:(field_path path "ec_ghz") (required "ec_ghz")
+    in
+    let ej0_ghz =
+      parse_positive_float ~path:(field_path path "ej0_ghz")
+        (required "ej0_ghz")
+    in
+    let flux_bias_phi0 =
+      parse_float ~path:(field_path path "flux_bias_phi0")
+        (required "flux_bias_phi0")
+    in
+    let modulation_amplitude_phi0 =
+      parse_positive_float
+        ~path:(field_path path "modulation_amplitude_phi0")
+        (required "modulation_amplitude_phi0")
+    in
+    let ej_bias = ej0_ghz *. abs_float (cos (Float.pi *. flux_bias_phi0)) in
+    if ej_bias <= 1.0e-12 then
+      input_error
+        "calibration field %S selects a Josephson node (ej0_ghz %g times \
+         |cos(pi*flux_bias_phi0)| is zero); choose a finite non-node flux bias"
+        (field_path path "flux_bias_phi0")
+        ej0_ghz;
+    { ec_ghz; ej0_ghz; flux_bias_phi0; modulation_amplitude_phi0 }
+
   (* One calibrated qubit: unique mode index, positive f01, finite
      anharmonicity, and required pi/pi_half envelopes.  DRAG requires a non-zero
      anharmonicity because the quadrature amplitude divides by it. *)
@@ -71,7 +295,17 @@ module Table = struct
         name;
     let fields = object_fields ~path json in
     let allowed =
-      [ "mode"; "f01_ghz"; "anharmonicity_ghz"; "pi"; "pi_half" ]
+      [
+        "mode";
+        "f01_ghz";
+        "anharmonicity_ghz";
+        "pi";
+        "pi_half";
+        "resonator";
+        "lru";
+        "rst";
+        "flux_modulation";
+      ]
     in
     reject_unknown_fields ~path fields allowed;
     let required key =
@@ -102,7 +336,29 @@ module Table = struct
             (path ^ "." ^ key ^ ".drag_coeff") (path ^ ".anharmonicity_ghz")
             (json_value (`Float anharmonicity_ghz)))
       [ ("pi", pi); ("pi_half", pi_half) ];
-    { name; mode; f01_ghz; anharmonicity_ghz; pi; pi_half }
+    let optional_object key parse =
+      match lookup fields key with
+      | None | Some `Null -> None
+      | Some value -> Some (parse ~path:(field_path path key) value)
+    in
+    let resonator = optional_object "resonator" parse_resonator in
+    let lru = optional_object "lru" Sideband.of_json in
+    let rst = optional_object "rst" parse_rst in
+    let flux_modulation =
+      optional_object "flux_modulation" parse_flux_modulation
+    in
+    {
+      name;
+      mode;
+      f01_ghz;
+      anharmonicity_ghz;
+      pi;
+      pi_half;
+      resonator;
+      lru;
+      rst;
+      flux_modulation;
+    }
 
   (* One calibrated coupler: two distinct configured qubits, a target mode, and
      a flux envelope (flux envelopes may not carry DRAG). *)

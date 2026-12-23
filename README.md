@@ -291,9 +291,13 @@ Example circuits shipped in `examples/`:
 ### QCIS front end
 
 `suquc --qcis program.qcis --calibration cal.json` compiles a line-oriented
-QCIS v1 program (`X`/`Y`/`X2P`/`X2M`/`Y2P`/`Y2M`, `CZ`, `I`, `B`, terminal `M`)
-against a strict calibration JSON into the existing IR v1, then runs through
-the same engine. `--frame rotating` (default) uses the rotating-wave lowering;
+QCIS v1 program (`X`/`Y`/`X2P`/`X2M`/`Y2P`/`Y2M`, virtual-Z, `CZ`, `CNOT`,
+single-qubit `LRU`/`RST`, `I`, `B`, terminal `M`) against a strict calibration
+JSON into the existing IR v1, then runs through the same engine. Reset
+programs lower to the IR's Lindblad evolution and return density matrices
+instead of kets; optional per-qubit `flux_modulation` calibration metadata
+selects the full time-dependent `Ej(Phi(t))` transmon-resonator model while
+leaving the default RWA model unchanged. `--frame rotating` (default) uses the rotating-wave lowering;
 `--frame lab` samples the explicit carrier. In Python,
 `suqu_experiment.run_qcis` wraps the same path. Syntax, calibration schema,
 timing/virtual-Z semantics, frame choice, and non-goals are in `docs/qcis.md`.
@@ -379,9 +383,10 @@ Output is `{"version":1,"programs":[ … one IR program per entry … ]}`.
 #### 4. `--drive drive.json` — driven evolution of one mode
 
 Fields: `duration` (ns), `sample_dt` (ns), `shape` (`cosine`/`gaussian`/
-`square`/`triangle`), `peak_amp`, optional `sigma` (gaussian; default
-`duration/4`), `drag_coeff`, `observable` (`number`/`phase`/`charge`), and the
-carrier/frame fields below. `time_points` is generated as
+`square`/`triangle`/`erf_flat_top`), `peak_amp`, optional `sigma` (gaussian;
+default `duration/4`), required `rise_ns` for `erf_flat_top`
+(`2*rise_ns < duration`), `drag_coeff`, `observable`
+(`number`/`phase`/`charge`), and the carrier/frame fields below. `time_points` is generated as
 `0, sample_dt, 2*sample_dt, …` up to `duration`.
 
 | Field | Meaning |
@@ -458,8 +463,12 @@ a single qubit and required for `CZ`.
 ```
 
 Result keys are `measurement_<Q>_<bit>` per measured outcome, plus
-`qcis_evolution`. Idle `I`, barrier `B`, virtual-Z phases, the full calibration
-schema, and worked examples are in `docs/qcis.md`.
+`qcis_evolution` (ket evolution for unitary programs, density evolution for
+reset programs). In Python, `run_qcis` decodes both forms; reset results expose
+`densities`, `final_density`, diagonal `populations`, and terminal `Tr(Πρ)`
+measurement probabilities. Idle `I`, barrier `B`, virtual-Z phases, reset
+calibration, the full calibration schema, and worked examples are in
+`docs/qcis.md`.
 
 ## Layout
 
