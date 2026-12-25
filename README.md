@@ -131,7 +131,9 @@ Selected medians from the [full benchmark report](demo/suqu-experiment/benchmark
 
 **In short:** batch GPU is a big win for sweeps — from about 2× at 8
 trajectories up to 13× at 512 — while tiny eigensolves (d ≤ 32) stay on the CPU
-automatically. Open-system runs benefit further from the Lindblad fast path
+automatically. Open-system runs benefit further from the Lindblad fast path,
+and QCIS/AshN programs (including reset sweeps) batch the same way, with
+oversize Lindblad cases (d > 64) falling back to the CPU engine
 (see `docs/known-differences.md` for details and limits).
 
 To reproduce (see `demo/suqu-experiment/benchmark/README.md` for options):
@@ -143,6 +145,11 @@ python3 scripts/benchmark_backends.py run --gpu 5
 Pair-factorised 9- and 36-qubit AshN B/SU(4) compilation + simulation
 benchmarks against the QCIS path are recorded in
 `demo/suqu-experiment/benchmark/results/ashn-compilation-2026-12-21/ashn_compilation.md`.
+The Zuchongzhi Fig. 2 panel-(b) e-RST sweep (flux-modulated QCIS reset,
+196-point grid) runs **9.6× faster** as one batched GPU launch than as
+sequential CPU engine calls, at identical accuracy (max final-density diff
+`3.9e-15`); per-point data and protocol are in
+`demo/suqu-experiment/benchmark/results/fig2-panel-b-gpu-batch-2026-12-25/`.
 
 ## Python experiments (`demo/suqu-experiment`)
 

@@ -519,8 +519,9 @@ void flush_density_group(std::vector<PendingEvolve>& group, bool use_cuda) {
   std::string error;
   int structured_cases = 0;
   auto t0 = std::chrono::steady_clock::now();
-  bool ok = use_cuda && d <= max_density_dimension() &&
-            launch_density_batch(d, inputs, output, error, &structured_cases);
+  // launch_density_batch rejects d > kMaxDensityDim with an "exceeds GPU"
+  // error so the fallback below routes oversize cases to the CPU engine.
+  bool ok = use_cuda && launch_density_batch(d, inputs, output, error, &structured_cases);
   auto t1 = std::chrono::steady_clock::now();
   if (use_cuda && !ok && error.find("exceeds GPU") == std::string::npos) {
     throw std::runtime_error(error);

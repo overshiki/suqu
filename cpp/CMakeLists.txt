@@ -306,6 +306,20 @@ if(BUILD_TESTING)
         )
         set_tests_properties(cuda_carrier_validation PROPERTIES TIMEOUT 240)
         add_test(
+          NAME cuda_qcis_validation
+          COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_qcis_validation.py
+                  ${SUQU_COMPILER_EXECUTABLE} $<TARGET_FILE:suqu_engine_cuda>
+                  ${CMAKE_CURRENT_SOURCE_DIR}/../tests/fixtures/qcis_v1.json
+        )
+        set_tests_properties(cuda_qcis_validation PROPERTIES TIMEOUT 300)
+        add_test(
+          NAME cuda_ashn_lowering_validation
+          COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_ashn_validation.py
+                  ${SUQU_COMPILER_EXECUTABLE} $<TARGET_FILE:suqu_engine_cuda>
+                  ${CMAKE_CURRENT_SOURCE_DIR}/../tests/fixtures/p110_ashn_lowering.json
+        )
+        set_tests_properties(cuda_ashn_lowering_validation PROPERTIES TIMEOUT 600)
+        add_test(
           NAME cuda_public_workflow_sweep
           COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_p7_workflow.py
                   ${SUQU_COMPILER_EXECUTABLE} $<TARGET_FILE:suqu_engine_cuda>

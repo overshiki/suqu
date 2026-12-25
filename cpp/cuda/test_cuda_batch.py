@@ -454,6 +454,37 @@ def test_carrier_frame_dataflow(engine: str, suquc: str) -> None:
     print("PASS carrier/frame dataflow (rotating --drive/--gate, basis_operands, phase_shift_rad, initial_state_operand, batched RWA grid)")
 
 
+def test_density_oversize_fallback(engine: str, rng: np.random.Generator) -> None:
+    # d = 81 exceeds kMaxDensityDim (64): the CUDA engine must fall back to
+    # the CPU Lindblad path instead of failing with an empty error.
+    d = 81
+    h0 = np.diag(np.linspace(-1.0, 1.0, d)).astype(complex)
+    drive = np.zeros((d, d), dtype=complex)
+    drive[0, 1] = drive[1, 0] = 0.5
+    collapse = np.zeros((d, d), dtype=complex)
+    collapse[0, 1] = np.sqrt(0.001)
+    times = [0.0, 0.5, 1.0]
+    operations = [
+        op(0, "literal_matrix", matrix=encode_matrix(h0)),
+        op(1, "literal_matrix", matrix=encode_matrix(drive)),
+        op(2, "evolve", static_hamiltonian=None, static_hamiltonian_operand=0,
+           drive_operators=[], drive_operands=[1],
+           drive_samples=[[encode_scalar(v) for v in (0.0, 0.05, 0.0)]],
+           time_points=times, initial_state=[encode_scalar(1.0)] + [0.0] * (d - 1),
+           collapse_operators=[encode_matrix(collapse)], collapse_operands=[]),
+        op(3, "store_result", label="rho", operand=2),
+    ]
+    program = {"version": 1, "operations": operations}
+    gpu, stats = run_engine(engine, program, "cuda")
+    assert "gpu_density_cases=0" in stats, stats
+    assert "cpu_density_cases=1" in stats, stats
+    cpu, _ = run_engine(engine, program, "cpu")
+    got = np.array([decode_matrix(r) for r in gpu["rho"]["densities"]])
+    ref = np.array([decode_matrix(r) for r in cpu["rho"]["densities"]])
+    np.testing.assert_allclose(got, ref, atol=1e-11, rtol=1e-11)
+    print("PASS density d>64 CPU fallback (empty-error regression)")
+
+
 def main() -> None:
     if len(sys.argv) != 3:
         raise SystemExit("usage: test_cuda_batch.py <suqu_engine_cuda> <suquc>")
@@ -462,6 +493,7 @@ def main() -> None:
     test_batched_jacobi(engine, rng)
     test_load_balanced_heterogeneous_batch(engine, rng)
     test_structured_lindblad(engine, rng)
+    test_density_oversize_fallback(engine, rng)
     test_serve_and_compiler_grid(engine, suquc, rng)
     test_carrier_frame_dataflow(engine, suquc)
 
