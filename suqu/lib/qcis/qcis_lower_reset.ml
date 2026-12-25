@@ -1,4 +1,4 @@
-(** Product-space QCIS v1 LRU/RST lowering to IR v1.
+(** Product-space QCIS v1 LRU/RST/ERST lowering to IR v1.
 
     Each reset qubit is modeled as a calibrated sideband product space
     (qutrit coupled to a resonator or other calibrated mode); all reset qubits
@@ -11,7 +11,7 @@ open Qcis_lowering
 
 let is_reset_program (program : Qcis.program) =
   List.exists
-    (function Qcis.Lru _ | Qcis.Rst _ -> true | _ -> false)
+    (function Qcis.Lru _ | Qcis.Rst _ | Qcis.Erst _ -> true | _ -> false)
     program.Qcis.instructions
 
 let reset_qubit_entries (program : Qcis.program) =
@@ -20,7 +20,9 @@ let reset_qubit_entries (program : Qcis.program) =
   List.iter
     (fun (instruction : Qcis.instruction) ->
       match instruction with
-      | Qcis.Lru { line; qubit } | Qcis.Rst { line; qubit } ->
+      | Qcis.Lru { line; qubit }
+      | Qcis.Rst { line; qubit }
+      | Qcis.Erst { line; qubit } ->
           if not (Hashtbl.mem seen qubit) then begin
             Hashtbl.add seen qubit ();
             entries := (line, qubit) :: !entries
@@ -65,7 +67,7 @@ let validate_reset_program_scope (program : Qcis.program) =
                 "QCIS line %d: ordinary rotation is not modeled by the \
                  effective sideband product-space LRU/RST lowering"
                 line
-          | Qcis.Lru _ | Qcis.Rst _ -> ()
+          | Qcis.Lru _ | Qcis.Rst _ | Qcis.Erst _ -> ()
           | Qcis.Idle { line; qubit; duration_ns = _ }
           | Qcis.Virtual_z { line; qubit; phase = _ } ->
               if not (is_reset_qubit qubit) then
@@ -106,6 +108,7 @@ let reset_pulses_for_event (product : Qcis_sideband.product)
   match event.kind with
   | Pulse_schedule.Lru -> [ Qcis_sideband.lru_pulse pq.pq_model ]
   | Pulse_schedule.Rst -> Qcis_sideband.rst_pulses pq.pq_model
+  | Pulse_schedule.Erst -> [ Qcis_sideband.erst_pulse pq.pq_model ]
   | Pulse_schedule.Idle
   | Pulse_schedule.Virtual_z _
   | Pulse_schedule.Measure
@@ -144,7 +147,8 @@ let build_reset_time_points ?sample_dt (schedule : Pulse_schedule.t)
           (fun (event : Pulse_schedule.event) ->
             match event.kind with
             | Pulse_schedule.Lru
-            | Pulse_schedule.Rst ->
+            | Pulse_schedule.Rst
+            | Pulse_schedule.Erst ->
                 let qubit_name = reset_event_qubit event in
                 let pulses = reset_pulses_for_event product event in
                 if pulses <> [] then begin

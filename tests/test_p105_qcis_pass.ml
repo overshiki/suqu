@@ -116,7 +116,7 @@ let reconstruct_qcis_with ~qubits ~pulse_matrix (program : Qcis.program)
           result := Linalg.matrix_mul cz_matrix !result
       | Qcis.Cnot _ -> assert_failure "CNOT must be lowered before synthesis"
       | Qcis.Rotation _ | Qcis.Idle _ | Qcis.Virtual_z _ | Qcis.Measure _
-      | Qcis.Lru _ | Qcis.Rst _ | Qcis.Barrier _ -> ())
+      | Qcis.Lru _ | Qcis.Rst _ | Qcis.Erst _ | Qcis.Barrier _ -> ())
     program.instructions;
   apply_ops (List.length program.instructions);
   !result

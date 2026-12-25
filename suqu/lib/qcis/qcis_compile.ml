@@ -4,7 +4,7 @@
     [Qcis_synth.expand_program] lowering, virtual-Z index remap and the merge
     of calibrated coupler residual Z phases.  Then one lowering implementing
     [Qcis_lowering.S] is selected:
-    - programs with [LRU]/[RST] use [Qcis_lower_reset];
+    - programs with [LRU]/[RST]/[ERST] use [Qcis_lower_reset];
     - one mode and no [CZ] use [Qcis_lower_single];
     - everything else uses [Qcis_lower_multi]. *)
 
@@ -120,7 +120,8 @@ let program_qubit_names (program : Qcis.program) =
       | Qcis.Virtual_z { qubit; _ }
       | Qcis.Idle { qubit; _ }
       | Qcis.Lru { qubit; _ }
-      | Qcis.Rst { qubit; _ } -> add qubit
+      | Qcis.Rst { qubit; _ }
+      | Qcis.Erst { qubit; _ } -> add qubit
       | Qcis.Measure { qubits; _ } -> List.iter add qubits
       | Qcis.Cnot { control; target; _ } ->
           add control;

@@ -59,14 +59,14 @@ same two frames for sweeps.
 
 `sx.run_qcis` drives the OCaml `suquc --qcis --calibration` path. Emit QCIS v1
 text with a string, a list of lines, or `sx.QcisProgram` (`gate`, `cz`,
-`cnot`, `lru`, `rst`, `barrier`, `idle`, `measure`, `text`). `gate` accepts every implemented
+`cnot`, `lru`, `rst`, `erst`, `barrier`, `idle`, `measure`, `text`). `gate` accepts every implemented
 single-qubit opcode from `sx.QCIS_GATES` (fixed `X`/`Y`/`X2P`/`X2M`/`Y2P`/`Y2M`,
 azimuth-bearing `XY`/`XY2P`/`XY2M`, virtual-Z `Z`/`S`/`SD`/`T`/`TD`/`RZ`, and
 rotation macros `H`/`RX`/`RY`/`RXY`) with its required angle/azimuth arguments
 in radians; `cnot(control, target)` emits `CNOT`; and
 `measure(*qubits, opcode="MEASURE")` can emit the exact `MEASURE` alias for
-`M`, while `lru(qubit)` and `rst(qubit)` emit the single-qubit reset
-instructions. Python line validation mirrors the compiler's messages, including
+`M`, while `lru(qubit)`, `rst(qubit)`, and `erst(qubit)` emit the single-qubit
+reset instructions (`ERST` uses the `rst.e_rst` descriptor alone). Python line validation mirrors the compiler's messages, including
 explicit rejections for deferred opcodes (`SET`/`CMT`, `SWP`/`ISWP`/`SISWP`/
 `FSIM`, `CP`, `X12`/`X23`, `AXY`/`DTN`/`PLS`/`PLSXY`, and readout `R`). Build
 the matching calibration JSON from
@@ -95,11 +95,11 @@ shapes. Because the model is truncated, level-2 population shows up as
 `measurement_..._0 + ..._1 < 1`; `result.populations` holds the full
 eigenbasis probability vector.
 
-Reset programs (`LRU`/`RST` before a terminal `M`, no ordinary gates) lower to
-one Lindblad evolution on the ordered qutrit⊗resonator product space of the
-reset qubits (up to four qubits, dimension 256, explicit per-qubit resonator
-truncation); calibration must include `resonators` and `lru` (or `rst`)
-metadata. `build_qcis_calibration(..., flux_modulations={"Q01": {...}})`
+Reset programs (`LRU`/`RST`/`ERST` before a terminal `M`, no ordinary gates)
+lower to one Lindblad evolution on the ordered qutrit⊗resonator product space
+of the reset qubits (up to four qubits, dimension 256, explicit per-qubit
+resonator truncation); calibration must include `resonators` and `lru` (or
+`rst`; `ERST` uses `rst.e_rst`) metadata. `build_qcis_calibration(..., flux_modulations={"Q01": {...}})`
 attaches explicit per-qubit `flux_modulation` metadata (`ec_ghz`, `ej0_ghz`,
 `flux_bias_phi0`, `modulation_amplitude_phi0`) to select the full
 time-dependent `Ej(Phi(t))` model for that qubit instead of the default RWA
@@ -128,6 +128,10 @@ result = sx.run_qcis(
 )
 print(result.final_density.shape)             # (9, 9): 3 qutrit × 3 resonator
 print(result.measurements)                    # Tr(Π_0 ρ), Tr(Π_1 ρ)
+
+# Standalone e-RST with the same rst.e_rst entry:
+result = sx.run_qcis("ERST Q01\nB Q01\nM Q01\n", calibration=cal,
+                     circuit=sx.circuit_from_terms(0.22, 15.0, 1e-6))
 ```
 
 For density evolutions, `run_qcis` validates and exposes `result.densities`,
@@ -293,6 +297,7 @@ python3 demo/suqu-experiment/scripts/ramsey_scan.py --points 200 \
 | `ramsey_scan.py` | a detuning from the fringe period (`1e3/period` MHz) and T2 from the envelope |
 | `dispersive_shift.py` | χ vs qubit–resonator detuning, against `g²α/(Δ(Δ+α))` |
 | `ac_stark_shift.py` | AC Stark shift vs drive amplitude, against second-order theory |
+| `zuchongzhi_fig2.py` | Zuchongzhi Fig. 2(a)/(b): f-LRU and e-RST flux-modulation resonance maps, quadratic ac-Stark fits, fine sweeps |
 
 Each takes `--points` (sweep size; defaults 25, 41, 21 and 15) and `--out`
 (default `imgs/`). The Rabi and Ramsey figures are real engine runs; the
@@ -300,6 +305,80 @@ dispersive and Stark figures diagonalise a two-mode / RWA model in numpy built
 from the package's own device energies, so they need no binaries.
 `tests/test_scripts.py` re-runs all four at reduced point counts and checks the
 headline numbers.
+
+### Zuchongzhi Fig. 2 (`zuchongzhi_fig2.py`)
+
+`scripts/zuchongzhi_fig2.py` runs panels (a) f-LRU and (b) e-RST of Fig. 2 in
+`.ref/rqkg-dw31.pdf` from an explicit JSON profile. It requires the Suqu
+binaries and takes `--profile`, `--out` (default `imgs/`), `--panels a,b`
+(or `f_lru,e_rst`), `--coarse-only`, `--write-data`, `--compiler`,
+`--engine` and `--quiet`:
+
+```sh
+python3 demo/suqu-experiment/scripts/zuchongzhi_fig2.py \
+  --profile tests/fixtures/p142_zuchongzhi_fig2.json --out /tmp/fig2
+```
+
+The JSON profile has explicit `qubit`, `transmon`, `resonator`, `pi`,
+`pi_half`, `f_lru`, `e_rst`, `flux_bias_phi0`, `panel_a` and `panel_b` fields,
+plus optional `ancilla_f_lru` (a second sideband descriptor used for the RST
+lowering when it differs from the data-qubit f-LRU; see
+`suqu_experiment/zuchongzhi/fig2.py`; a fixture wrapper containing a `profile`
+key is also accepted). `f_lru`/`e_rst` are sideband descriptors in the QCIS
+calibration schema; `panel_a`/`panel_b` each carry `coarse_frequencies_ghz`,
+`coarse_amplitudes_phi0` and `fine_amplitudes_phi0` linear grids (`start`,
+`stop`, `count`). No Zuchongzhi constants are embedded in the library or
+script: the paper's reference profile
+(`profiles/zuchongzhi_fig2_paper.json`) is an input with transmon maximum
+frequency 5 GHz, anharmonicity −250 MHz, flux bias 0.125 Φ₀ and 0.034 Φ₀ in
+the amplitude sweep, matching the printed Fig. 2 frequency windows
+(1.75–1.85 GHz for f-LRU and 1.47–1.68 GHz for e-RST) and amplitude axis
+(41 frequency × 41 amplitude coarse points and a 41-point fine sweep). Its
+data f-LRU is the paper's 496 ns pulse in a 544 ns window (24 ns padding each
+side, 16 ns erf flat-top rise/fall); the ancilla f-LRU and e-RST are 44 ns
+pulses in 48 ns windows (2 ns padding each side, 4 ns erf rise/fall) whose
+96 ns RST window includes the paper's 4 ns sequence padding. The supplement's
+simulation example targets a 1 GHz sideband transition with a 5 GHz qubit and
+−250 MHz anharmonicity; the measured Fig. 2 panels sweep the sideband drive
+near 1.8 GHz (f-LRU) and 1.55 GHz (e-RST) as printed.
+
+Conventions: frequencies are cyclic GHz, drive amplitudes and flux bias are
+Φ₀, and `flux_modulation` (`ec_ghz`, `ej0_ghz`, `flux_bias_phi0`,
+`modulation_amplitude_phi0`) selects the full time-dependent `Ej(Φ(t))`
+Lindblad model; the default RWA model is not used by this script. Panel (a)
+prepares |f,0> and sweeps `LRU Q01` (f-LRU), plotting and fitting the residual
+`P_f`; panel (b) prepares |e,0> and sweeps `ERST Q01` (e-RST), plotting and
+fitting `P_e`. The initial state is injected by patching the compiled
+`evolve` op's `initial_state` through a deep-copied IR program, using the
+ordered qutrit⊗resonator index `level*resonator.levels + resonator_level`.
+Both `P_g`, `P_e` and `P_f` are saved; the supplement's Fig. S6 caption
+mentions |f⟩ depletion while the panel (b) procedure mirrors with |e⟩, so
+both populations are exposed and the signal is `P_e`. Row resonances are the
+discrete argmin with deterministic tie breaking and out-of-window flags
+(linear interpolation is deliberately not used); `ω*(A) = ω₀ + c A²` is a
+least-squares fit to those resonance frequencies, and the fine sweep samples
+the fitted resonance. The engine evolves 200 RK4 substeps per interval and
+takes about 0.6 s per 44 ns point (≈0.008 s compile + ≈0.62 s engine) and
+about 7 s per 496 ns point sequentially, so a 30×30 ancilla-scale map is
+≈10 min and a 30×30 data-scale map is ≈1.5 h plus the fine sweep.
+
+The paper-resolution profile `profiles/zuchongzhi_fig2_paper.json` (41×41
+coarse grids and 41-point fine sweeps per panel, 1681+41 points per panel) was
+run end to end; measured active runtime was `15341.1 s` (≈4.3 h, 1681+41
+points per panel) and it wrote only the three PNGs to `imgs/`. Measured fit summary:
+
+| panel | signal | ω₀ (GHz) | c (GHz/Φ₀²) | RMS residual (GHz) | best fine amplitude (Φ₀) | best fine signal |
+| --- | --- | --- | --- | --- | --- | --- |
+| a (f-LRU) | P_f | 1.8019 | 6.73063 | 0.000682056 | 0.061 | 0.0372098 |
+| b (e-RST) | P_e | 1.5569 | 5.95292 | 0.00200733 | 0.061 | 0.924999 |
+
+By default `--out` receives only PNG figures: `zuchongzhi_fig2.png` (combined
+panels) and per-panel `zuchongzhi_fig2_panel_a.png`/`_panel_b.png`. Pass
+`--write-data` to additionally write `zuchongzhi_fig2_results.npz`
+(coarse/fine arrays, populations, resonances, fit parameters),
+`zuchongzhi_fig2_panel_{a,b}_coarse.csv`, `_resonances.csv`, `_fine.csv`, and
+`zuchongzhi_fig2_summary.json`. The returned summary dict always contains the
+panel data, and the printed summary table is unchanged either way.
 
 ## Known limitations
 

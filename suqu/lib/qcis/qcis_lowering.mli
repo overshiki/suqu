@@ -85,8 +85,9 @@ val emit_single_qubit_measurements :
   unit
 
 val reject_reset_lowering : Qcis.program -> unit
-(** Reject [LRU]/[RST] in the closed-system compiler until the sideband
-    Lindblad lowering is used; reports the instruction line and qubit. *)
+(** Reject [LRU]/[RST]/[ERST] in the closed-system compiler until the
+    sideband Lindblad lowering is used; reports the instruction line and
+    qubit. *)
 
 val start_program : Hamiltonian.t -> Ir_emit.builder * Hamiltonian.result * int
 (** [start_program model] builds the static/base Hamiltonian program, appends

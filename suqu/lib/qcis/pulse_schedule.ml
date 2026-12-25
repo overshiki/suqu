@@ -15,6 +15,7 @@ type event_kind =
   | Idle
   | Lru
   | Rst
+  | Erst
   | Measure
 
 type event = (channel, event_kind) Pulse_schedule_core.event
@@ -149,7 +150,8 @@ let check_terminal_structure table instructions =
       | Qcis.Cnot { line; _ }
       | Qcis.Idle { line; _ }
       | Qcis.Lru { line; _ }
-      | Qcis.Rst { line; _ } ->
+      | Qcis.Rst { line; _ }
+      | Qcis.Erst { line; _ } ->
           if !seen_measure then
             input_error "line %d: instruction after terminal measurement M" line)
     instructions
@@ -207,6 +209,7 @@ let schedule ?(virtual_z_ops = []) program (table : Calibration.Table.t) =
           | Qcis.Idle { line; _ }
           | Qcis.Lru { line; _ }
           | Qcis.Rst { line; _ }
+          | Qcis.Erst { line; _ }
           | Qcis.Measure { line; _ }
           | Qcis.Barrier { line; _ } -> line);
       barrier_of =
@@ -298,6 +301,27 @@ let schedule ?(virtual_z_ops = []) program (table : Calibration.Table.t) =
                   spec_virtual_z_rad = Some (virtual_z qubit);
                 };
               ]
+          | Qcis.Erst { line; qubit } ->
+              let entry = require_qubit_line table ~line qubit in
+              ignore
+                (require_resonator_calibration ~line ~what:"ERST" qubit entry);
+              let rst =
+                require_sideband_calibration ~line ~what:"ERST" ~field:"rst"
+                  qubit entry.Calibration.rst
+              in
+              let duration =
+                reset_duration_ns ~line ~what:"ERST e_rst pulse duration"
+                  rst.Calibration.e_rst
+              in
+              [
+                {
+                  Pulse_schedule_core.spec_channel = Qubit qubit;
+                  spec_kind = Erst;
+                  spec_duration_ns = duration;
+                  spec_phase_rad = None;
+                  spec_virtual_z_rad = Some (virtual_z qubit);
+                };
+              ]
           | Qcis.Cz { line; coupler } ->
               let entry = require_coupler_line table ~line coupler in
               validate_coupler_pair table ~line entry;
@@ -364,7 +388,9 @@ let schedule ?(virtual_z_ops = []) program (table : Calibration.Table.t) =
           let reset_items =
             List.filter
               (fun (item : (channel, event_kind) Pulse_schedule_core.item) ->
-                match item.item_kind with Lru | Rst -> true | _ -> false)
+                match item.item_kind with
+                | Lru | Rst | Erst -> true
+                | _ -> false)
               items
           in
           (match reset_items with

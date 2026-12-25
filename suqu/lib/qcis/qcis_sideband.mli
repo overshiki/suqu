@@ -1,5 +1,5 @@
 (** Effective rotating-wave single-qubit sideband model for QCIS reset
-    instructions ([LRU] and [RST]).
+    instructions ([LRU], [RST], and [ERST]).
 
     The paper's [f-LRU] and [e-RST] pulses are modelled as effective
     parametric sideband exchanges between the qubit qutrit
@@ -111,6 +111,11 @@ val rst_pulses : t -> pulse list
     the end of the first total window (no hidden idle); raises [Input_error]
     when the qubit has no [rst] descriptor. *)
 
+val erst_pulse : t -> pulse
+(** One standalone [E_rst] pulse starting at 0 using the calibration's
+    [rst.e_rst] descriptor; raises [Input_error] when the qubit has no [rst]
+    descriptor. *)
+
 val default_sample_dt : float
 (** Default upper bound on the sample spacing in ns (0.05 ns); each pulse
     also gets at least 20 intervals. *)
@@ -134,10 +139,10 @@ val sample_pulses :
 (** {1 Small multi-qubit / multi-resonator product spaces} *)
 
 val max_product_qubits : int
-(** Maximum number of calibrated qubits in one LRU/RST product space (4). *)
+(** Maximum number of calibrated qubits in one reset product space (4). *)
 
 val max_product_dim : int
-(** Maximum Hilbert-space dimension of an LRU/RST product space (256).  The
+(** Maximum Hilbert-space dimension of a reset product space (256).  The
     truncation dimension is therefore explicit: each qubit contributes its
     fixed three qutrit levels {![g,e,f]} and its resonator contributes
     [resonator.levels] from the calibration JSON, so

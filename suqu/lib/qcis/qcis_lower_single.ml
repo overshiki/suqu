@@ -46,7 +46,8 @@ let validate_single_qubit (program : Qcis.program) =
           end
       | Qcis.Idle { line; qubit; duration_ns = _ }
       | Qcis.Lru { line; qubit }
-      | Qcis.Rst { line; qubit } ->
+      | Qcis.Rst { line; qubit }
+      | Qcis.Erst { line; qubit } ->
           if not (Hashtbl.mem seen qubit) then begin
             Hashtbl.add seen qubit ();
             match !first_qubit with

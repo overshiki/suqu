@@ -292,7 +292,7 @@ Example circuits shipped in `examples/`:
 
 `suquc --qcis program.qcis --calibration cal.json` compiles a line-oriented
 QCIS v1 program (`X`/`Y`/`X2P`/`X2M`/`Y2P`/`Y2M`, virtual-Z, `CZ`, `CNOT`,
-single-qubit `LRU`/`RST`, `I`, `B`, terminal `M`) against a strict calibration
+single-qubit `LRU`/`RST`/`ERST`, `I`, `B`, terminal `M`) against a strict calibration
 JSON into the existing IR v1, then runs through the same engine. Reset
 programs lower to the IR's Lindblad evolution and return density matrices
 instead of kets; optional per-qubit `flux_modulation` calibration metadata

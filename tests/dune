@@ -432,6 +432,20 @@
  (action
   (run python3 ../scripts/export_p138_flux_modulated_reset_fixtures.py --check --output fixtures/p138_flux_modulated_reset.json)))
 
+(test
+ (name test_p141_erst)
+ (libraries suqu ounit2 yojson)
+ (deps fixtures/p141_erst.json)
+ (action
+  (setenv SUQU_P141_ERST_FIXTURE fixtures/p141_erst.json
+    (run %{test} -runner sequential -no-cache-filename))))
+
+(rule
+ (alias fixtures)
+ (deps ../scripts/export_p141_erst_fixtures.py ../scripts/fixture_provenance.py fixtures/p141_erst.json)
+ (action
+  (run python3 ../scripts/export_p141_erst_fixtures.py --check --output fixtures/p141_erst.json)))
+
 (rule
  (alias fixtures)
  (deps ../scripts/export_p137_multimode_reset_fixtures.py ../scripts/fixture_provenance.py fixtures/p137_multimode_reset.json)

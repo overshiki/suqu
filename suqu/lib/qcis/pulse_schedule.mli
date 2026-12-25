@@ -33,12 +33,14 @@ type event_kind =
   | Idle
   | Lru
   | Rst
+  | Erst
   | Measure
 
 type event = (channel, event_kind) Pulse_schedule_core.event
 (** [index] is the instruction index in [Qcis.program.instructions]
     (barriers included). [pulse_duration_ns] is the calibrated envelope
-    duration or explicit idle (for [Lru]/[Rst], the full calibrated window); [idle_after_ns] is the remainder of the block
+    duration or explicit idle (for [Lru]/[Rst]/[Erst], the full calibrated
+    window); [idle_after_ns] is the remainder of the block
     after this channel ends; [drive_phase_rad] is present for [Gate] (base
     phase plus virtual-Z); [virtual_z_rad] is present for qubit-channel
     events. *)
@@ -81,10 +83,11 @@ val schedule :
     number for unknown calibration entries, pair-mismatched couplers,
     overlapping channels in one block, non-terminal or duplicate measurements,
     instructions after a measurement, duplicate qubits in [M], invalid idle
-    durations, missing resonator/LRU/RST calibration, reset block conflicts,
-    or malformed virtual-Z insertions.  [Lru] and [Rst] events have the total
-    calibrated pulse duration including padding; [Rst] is the sum of the
-    sequential f-LRU and e-RST windows. *)
+    durations, missing resonator/LRU/RST/ERST calibration, reset block
+    conflicts, or malformed virtual-Z insertions.  [Lru], [Rst], and [Erst]
+    events have the total calibrated pulse duration including padding; [Rst]
+    is the sum of the sequential f-LRU and e-RST windows, and [Erst] is the
+    calibrated e-RST window alone. *)
 
 val virtual_z_of : t -> string -> float
 val events_on : t -> channel -> event list

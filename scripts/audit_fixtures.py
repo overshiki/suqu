@@ -77,6 +77,8 @@ EXPORTERS = [
     "export_p136_reset_physics_fixtures.py",
     "export_p137_multimode_reset_fixtures.py",
     "export_p138_flux_modulated_reset_fixtures.py",
+    "export_p141_erst_fixtures.py",
+    "export_p142_zuchongzhi_fig2_fixtures.py",
 ]
 
 

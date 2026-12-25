@@ -89,6 +89,9 @@ let instruction_matches expected actual =
   | "Rst", Qcis.Rst { line = actual_line; qubit } ->
       actual_line = line
       && qubit = json_string "qubit" expected
+  | "Erst", Qcis.Erst { line = actual_line; qubit } ->
+      actual_line = line
+      && qubit = json_string "qubit" expected
   | "Barrier", Qcis.Barrier { line = actual_line; _ } -> actual_line = line
   | _ -> false
 
@@ -114,6 +117,7 @@ let event_kind_name = function
   | Pulse_schedule.Idle -> "Idle"
   | Pulse_schedule.Lru -> "Lru"
   | Pulse_schedule.Rst -> "Rst"
+  | Pulse_schedule.Erst -> "Erst"
   | Pulse_schedule.Measure -> "Measure"
 
 let test_provenance _ =

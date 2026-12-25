@@ -1,4 +1,4 @@
-(** Effective RWA single-qubit sideband model for QCIS LRU/RST. *)
+(** Effective RWA single-qubit sideband model for QCIS LRU/RST/ERST. *)
 
 let input_error = Frontend.input_error
 let two_pi = 2.0 *. Float.pi
@@ -279,6 +279,15 @@ let lru_pulse (model : t) =
       input_error
         "qubit %S is missing calibration field \"lru\" required by LRU sideband model"
         model.qubit_name
+
+let erst_pulse (model : t) =
+  match model.rst with
+  | None ->
+      input_error
+        "qubit %S is missing calibration field \"rst\" required by ERST \
+         sideband model"
+        model.qubit_name
+  | Some rst -> pulse_of_sideband ~kind:E_rst ~start_ns:0.0 rst.e_rst
 
 let rst_pulses (model : t) =
   match model.rst with

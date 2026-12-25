@@ -155,6 +155,12 @@ let reject_reset_lowering (program : Qcis.program) =
              single-qubit product-space Lindblad lowering, not multi-mode \
              lowering"
             line qubit
+      | Qcis.Erst { line; qubit } ->
+          Frontend.input_error
+            "QCIS line %d: ERST on qubit %S is only supported by the \
+             single-qubit product-space Lindblad lowering, not multi-mode \
+             lowering"
+            line qubit
       | _ -> ())
     program.Qcis.instructions
 

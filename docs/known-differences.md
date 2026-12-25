@@ -187,9 +187,9 @@ The following are deliberate non-goals of v1 (rather than bugs):
   Classical control and feedforward opcodes `SET`/`CMT` remain explicit
   rejections (`unsupported QCIS instruction ... (not implemented in the QCIS
   v1 subset)`).
-- **Reset scope.** `LRU Qnn` and `RST Qnn` are accepted in reset-only
-  programs (resets, virtual-Z, `I`, barriers, and one terminal `M` over the
-  reset qubits), lowered to one Lindblad `Evolve` on the ordered
+- **Reset scope.** `LRU Qnn`, `RST Qnn`, and `ERST Qnn` are accepted in
+  reset-only programs (resets, virtual-Z, `I`, barriers, and one terminal `M`
+  over the reset qubits), lowered to one Lindblad `Evolve` on the ordered
   qutrit⊗resonator product space of up to four reset qubits (product
   dimension ≤ 256) using each qubit's explicitly calibrated resonator
   truncation and the default RWA sideband model; optional per-qubit
@@ -201,8 +201,9 @@ The following are deliberate non-goals of v1 (rather than bugs):
   calibration, never chip-specific defaults; the models are validated against
   independent NumPy/SciPy Lindblad fixtures in
   `tests/fixtures/p136_reset_physics.json`,
-  `tests/fixtures/p137_multimode_reset.json`, and
-  `tests/fixtures/p138_flux_modulated_reset.json`.
+  `tests/fixtures/p137_multimode_reset.json`,
+  `tests/fixtures/p138_flux_modulated_reset.json`, and
+  `tests/fixtures/p141_erst.json`.
 - **Custom arbitrary-angle rotations beyond the fixed set.** Fixed-amplitude
   `X`, `Y`, `X2P`, `X2M`, `Y2P`, `Y2M` gates, `XY`/`XY2P`/`XY2M Qnn <azimuth>`
   forms, zero-duration virtual-Z gates `Z`, `S`, `SD`, `T`, `TD`,
@@ -216,7 +217,7 @@ The following are deliberate non-goals of v1 (rather than bugs):
   `X12`/`X23`, and the pulse/control opcodes `AXY`/`DTN`/`PLS`/`PLSXY` are
   explicit rejections rather than silently ignored; only the documented
   single-qubit gates, virtual-Z, `CZ`, `CNOT`, idle, barrier, single-qubit
-  `LRU`/`RST`, and terminal `M`/`MEASURE` are accepted in v1.
+  `LRU`/`RST`/`ERST`, and terminal `M`/`MEASURE` are accepted in v1.
 - **Dynamical-decoupling extensions** such as CPMG, XY, or XYYX sequences
   beyond writing the explicit `I`/`X`/`Y` lines in QCIS text.
 - **General flux gates beyond the calibrated `CZ`/`CNOT`.** `CZ Gnnnn` and

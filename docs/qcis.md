@@ -47,6 +47,7 @@ or tabs.
 | `I Qnn <ns>` | idle on qubit `Qnn` for a positive duration in nanoseconds |
 | `LRU Qnn` | calibrated f-LRU direct-qubit reset sideband pulse on qubit `Qnn` |
 | `RST Qnn` | calibrated sequential f-LRU then e-RST reset on qubit `Qnn` |
+| `ERST Qnn` | calibrated standalone e-RST reset sideband pulse on qubit `Qnn` |
 | `B <target> ...` | barrier naming one or more targets (`Qnn`, `Gnnnn`, or `Rnn`) |
 | `M <Qnn> ...`, `MEASURE <Qnn> ...` | terminal measurement of one or more qubits (`MEASURE` is an exact alias for `M`) |
 | `# ...` | full-line comment |
@@ -60,8 +61,8 @@ instruction in its block (separate preceding instructions with `B`), and must
 be the last instruction; instructions after measurement and repeated
 measurement targets are rejected.
 
-`LRU Qnn` and `RST Qnn` require exactly one `Qnn` target; `R` remains an
-explicitly deferred readout opcode, separate from reset.
+`LRU Qnn`, `RST Qnn`, and `ERST Qnn` require exactly one `Qnn` target; `R`
+remains an explicitly deferred readout opcode, separate from reset.
 
 The following opcodes are explicit v1 non-goals and are rejected with a
 line-qualified `Input_error` saying they are not implemented in the QCIS v1
@@ -90,14 +91,15 @@ The scheduler splits the program into **blocks** at every `B` line.
   `LRU Qnn` occupies the qubit channel for the calibrated `lru.duration_ns`
   (including padding), and `RST Qnn` occupies it for the sum of the calibrated
   `rst.f_lru.duration_ns` and `rst.e_rst.duration_ns` windows with no hidden
-  idle between them; the padding is part of the instruction, not scheduler
+  idle between them, and `ERST Qnn` occupies it for `rst.e_rst.duration_ns`
+  with no `f_lru` pulse; the padding is part of the instruction, not scheduler
   idle. A reset requires the qubit's `resonator` metadata and matching
-  `lru`/`rst` descriptor, rejects overlap with another instruction on the same
-  qubit in a block, and allows only one `LRU`/`RST` instruction per block
-  (separate resets with `B`). Because scheduling only tracks declared
+  `lru`/`rst` descriptor (`ERST` uses the `rst.e_rst` descriptor), rejects
+  overlap with another instruction on the same qubit in a block, and allows
+  only one `LRU`/`RST` instruction per block (separate resets with `B`). Because scheduling only tracks declared
   channels, an operation on a qubit and a CZ on a coupler can coincide in one
   block unless you put `B` between them.
-- Programs containing `LRU`/`RST` use the product-space Lindblad lowering:
+- Programs containing `LRU`/`RST`/`ERST` use the product-space Lindblad lowering:
   one `evolve` op on the ordered tensor product of the reset qubits'
   qutrit⊗resonator subsystems, zero interaction-frame static Hamiltonian,
   initial state `|g,0⟩⊗…`, sampled real sideband coupling drives, and one
@@ -106,12 +108,12 @@ The scheduler splits the program into **blocks** at every `B` line.
   resonator truncation (`resonator.levels`, not implicitly padded), and reset
   programs support up to four reset qubits and product dimension 256 (with
   duplicate/missing modes or sorted mode ordering validated). Those programs
-  may contain only `LRU`/`RST`, `I`, barriers, virtual-Z, and a terminal `M`
+  may contain only `LRU`/`RST`/`ERST`, `I`, barriers, virtual-Z, and a terminal `M`
   over the reset qubits; ordinary gates or rotations, CZ/CNOT, resets
   overlapping on a channel, measurements outside the reset qubits,
   uncalibrated qubits/modes, and `frame=lab` are rejected with
-  line-qualified errors. Programs without `LRU`/`RST` take the unchanged
-  closed-system path and are byte-for-byte identical.
+  line-qualified errors. Programs without `LRU`/`RST`/`ERST` take the
+  unchanged closed-system path and are byte-for-byte identical.
 - Blocks containing only a barrier (or no schedulable instructions) are
   discarded; an empty program compiles to `{ "ops": [] }`.
 
@@ -282,10 +284,10 @@ Fields:
   - `lru` (optional sideband descriptor): calibrated direct-qubit reset
     (`f-LRU`) pulse.
   - `rst` (optional object): calibrated two-pulse reset sequence with both
-    `f_lru` and `e_rst` sideband descriptors in that order. All resonator and
-    sideband fields are optional at the table level so existing calibration
-    files remain valid; programs using reset instructions require the
-    relevant fields to be present.
+    `f_lru` and `e_rst` sideband descriptors in that order. `ERST` uses its
+    `e_rst` descriptor alone. All resonator and sideband fields are optional
+    at the table level so existing calibration files remain valid; programs
+    using reset instructions require the relevant fields to be present.
   - `flux_modulation` (optional object): selects the full flux-modulated
     transmon-resonator model for this qubit's reset pulses instead of the
     default effective RWA exchange model. Requires positive finite
@@ -390,7 +392,8 @@ the first Rabi minimum at `g̃ Ω τ = π/2`. Resonator ringdown is the single
 Lindblad collapse operator `L = √κ_r · (I_qutrit ⊗ b)`, where
 `b|r⟩ = √r |r−1⟩` and `κ_r` is the calibrated `kappa_per_ns` (ns⁻¹).
 `RST` is the sequential list `[f-LRU, e-RST]` on a shared contiguous time
-grid with no hidden idle; pulse windows include their own padding. Sampling
+grid with no hidden idle; `ERST` is the single `[e-RST]` pulse using
+`rst.e_rst` starting at 0. Pulse windows include their own padding. Sampling
 defaults to `min(0.05 ns, duration_ns/20)` per pulse unless an explicit
 `sample_dt` is supplied; invalid resonator levels, non-positive or
 non-finite frequencies/couplings/durations/κ, negative or oversized padding,
@@ -463,6 +466,15 @@ drives, default RWA preservation, and rejections;
 fixture through the real compiler and engine and compares densities and
 terminal measurement probabilities.
 
+**Standalone ERST validation.** `tests/fixtures/p141_erst.json` is generated
+independently by `scripts/export_p141_erst_fixtures.py` (NumPy/SciPy Lindblad
+reference, never QuTiP and never engine output) and covers `ERST Q01` parsing,
+scheduling, calibration errors, mutual exclusion with `LRU`/`RST`, the emitted
+`e_rst` drive operator/samples, and RWA plus flux-modulated densities (from
+the compiled `|g,0>` initial state and, in the Python test, from a patched
+`|e,0>` initial state to exercise the e-RST exchange). `tests/test_p141_erst.ml`
+and `demo/suqu-experiment/tests/test_p141_erst.py` validate the fixture.
+
 Coupler mapping: a `CZ Gnnnn` uses the coupler's `flux` envelope and targets
 `target_mode`; the compiler forms the drive as the derivative of the circuit
 Hamiltonian with respect to the junction energies involving that mode (on-site
@@ -530,7 +542,7 @@ the engine result). The Python `run_qcis` decodes:
 - `result.populations`: `|final_state|²` across all retained levels (not just
   the measured 0/1 outcomes).
 
-For programs containing `LRU`/`RST`, `qcis_evolution` carries a density
+For programs containing `LRU`/`RST`/`ERST`, `qcis_evolution` carries a density
 evolution (`{kind: "density_evolution", time_points: [...], densities: [...]}`)
 instead of kets. The engine result includes density snapshots, the final
 density, and terminal measurement traces. `run_qcis` decodes
@@ -739,6 +751,9 @@ result = sx.run_qcis(
 print(result.final_density.shape)    # (9, 9) for 3 qutrit x 3 resonator levels
 print(result.populations)            # diagonal of final_density
 print(result.measurements)           # terminal Tr(Pi_0 rho) / Tr(Pi_1 rho)
+
+# Standalone e-RST uses the same rst.e_rst calibration:
+# sx.run_qcis("ERST Q01\nB Q01\nM Q01\n", calibration=cal, circuit=...)
 ```
 
 Reset programs lower to one Lindblad `Evolve` with the sampled sideband

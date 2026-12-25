@@ -1,0 +1,86 @@
+{
+  "ancilla_f_lru": {
+    "duration_ns": 48.0,
+    "effective_coupling_ghz": 0.03,
+    "frequency_ghz": 1.8,
+    "padding_ns": 2.0,
+    "rise_ns": 4.0,
+    "shape": "erf_flat_top"
+  },
+  "e_rst": {
+    "duration_ns": 48.0,
+    "effective_coupling_ghz": 0.03,
+    "frequency_ghz": 1.55,
+    "padding_ns": 2.0,
+    "rise_ns": 4.0,
+    "shape": "erf_flat_top"
+  },
+  "f_lru": {
+    "duration_ns": 544.0,
+    "effective_coupling_ghz": 0.03,
+    "frequency_ghz": 1.8,
+    "padding_ns": 24.0,
+    "rise_ns": 16.0,
+    "shape": "erf_flat_top"
+  },
+  "flux_bias_phi0": 0.125,
+  "panel_a": {
+    "coarse_amplitudes_phi0": {
+      "count": 41,
+      "start": 0.001,
+      "stop": 0.061
+    },
+    "coarse_frequencies_ghz": {
+      "count": 41,
+      "start": 1.75,
+      "stop": 1.85
+    },
+    "fine_amplitudes_phi0": {
+      "count": 41,
+      "start": 0.001,
+      "stop": 0.061
+    }
+  },
+  "panel_b": {
+    "coarse_amplitudes_phi0": {
+      "count": 41,
+      "start": 0.001,
+      "stop": 0.061
+    },
+    "coarse_frequencies_ghz": {
+      "count": 41,
+      "start": 1.47,
+      "stop": 1.68
+    },
+    "fine_amplitudes_phi0": {
+      "count": 41,
+      "start": 0.001,
+      "stop": 0.061
+    }
+  },
+  "pi": {
+    "drag_coeff": 0.0,
+    "duration_ns": 20.0,
+    "peak_amp": 0.06,
+    "shape": "cosine"
+  },
+  "pi_half": {
+    "drag_coeff": 0.0,
+    "duration_ns": 20.0,
+    "peak_amp": 0.03,
+    "shape": "cosine"
+  },
+  "qubit": "Q01",
+  "resonator": {
+    "coupling_ghz": 0.02,
+    "frequency_ghz": 6.34,
+    "kappa_per_ns": 0.05,
+    "levels": 2
+  },
+  "transmon": {
+    "anharmonicity_ghz": -0.25,
+    "ec_ghz": 0.22,
+    "ej0_ghz": 15.482,
+    "f01_ghz": 5.0
+  }
+}

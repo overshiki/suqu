@@ -104,7 +104,7 @@ type flux_modulation = {
     positive charging energy [ec_ghz], positive zero-flux Josephson energy
     [ej0_ghz], finite static reduced flux bias [flux_bias_phi0] in units of
     [Phi_0], and positive peak modulation amplitude [modulation_amplitude_phi0]
-    in units of [Phi_0].  When absent, LRU/RST uses the default effective RWA
+    in units of [Phi_0].  When absent, reset instructions use the default effective RWA
     model unchanged. *)
 
 type qubit = {

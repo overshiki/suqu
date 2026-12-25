@@ -2,7 +2,7 @@
 
     This is an alternative calibrated model selected by the optional
     per-qubit [flux_modulation] calibration object.  When that object is
-    absent, LRU/RST keeps the default effective RWA model in
+    absent, reset instructions keep the default effective RWA model in
     {!Qcis_sideband}.  The full model builds a three-level transmon
     eigenbasis at the static flux bias in a fixed 11-dimensional harmonic
     oscillator workspace (the same workspace size used by the Hamiltonian

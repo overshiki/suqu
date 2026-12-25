@@ -74,6 +74,7 @@ QCIS_GATES = (
     "RXY",
     "LRU",
     "RST",
+    "ERST",
 )
 
 #: Opcodes deliberately rejected by the QCIS v1 subset as explicitly deferred.
@@ -117,6 +118,7 @@ _SINGLE_QUBIT_ARGUMENTS = {
     "RXY": 2,
     "LRU": 0,
     "RST": 0,
+    "ERST": 0,
 }
 
 _SCALAR_WAVEFORM_SHAPES = (
@@ -375,7 +377,8 @@ class QcisProgram:
         ``XY``/``XY2P``/``XY2M`` take an azimuth in radians, ``RZ``/``RX``/
         ``RY`` take an angle in radians, and ``RXY`` takes an azimuth and an
         angle; the fixed gates (including ``Z``/``S``/``SD``/``T``/``TD``/
-        ``H``) and reset instructions (``LRU``/``RST``) take no argument.
+        ``H``) and reset instructions (``LRU``/``RST``/``ERST``) take no
+        argument.
         """
         opcode = name.upper()
         if opcode not in QCIS_GATES:
@@ -442,6 +445,13 @@ class QcisProgram:
         if not _is_qubit(qubit):
             raise QcisFormatError(f"invalid qubit {qubit!r}")
         self.instructions.append(f"RST {qubit}")
+        return self
+
+    def erst(self, qubit: str) -> "QcisProgram":
+        """Append one standalone e-RST sideband reset pulse on a qubit."""
+        if not _is_qubit(qubit):
+            raise QcisFormatError(f"invalid qubit {qubit!r}")
+        self.instructions.append(f"ERST {qubit}")
         return self
 
     def cz(self, coupler: str) -> "QcisProgram":
@@ -902,8 +912,8 @@ def build_calibration(
     overrides live in ``envelopes[name] = {"pi": ..., "pi_half": ...}``.
     Optional ``resonators[name]``, ``lru[name]``, and ``rst[name]`` mappings
     attach reset-sideband calibration metadata to the matching qubit; the
-    compiler strictly validates their fields when an ``LRU``/``RST``
-    instruction is scheduled. Optional ``flux_modulations[name]`` selects the
+    compiler strictly validates their fields when an ``LRU``/``RST``/``ERST``
+    instruction is scheduled (``ERST`` uses ``rst.e_rst``). Optional ``flux_modulations[name]`` selects the
     explicit full flux-modulated transmon-resonator model for that qubit
     instead of the default effective RWA sideband model.
 
@@ -1182,7 +1192,7 @@ def _reset_qubit_names(qcis_text: str) -> list[str]:
         if not stripped:
             continue
         tokens = stripped.split()
-        if tokens[0] in ("LRU", "RST") and len(tokens) >= 2:
+        if tokens[0] in ("LRU", "RST", "ERST") and len(tokens) >= 2:
             if tokens[1] not in names:
                 names.append(tokens[1])
     return names
@@ -1280,7 +1290,7 @@ def _density_terminal_measurements(
             reset_names = [measured[0]]
         else:
             raise ValueError(
-                "multi-qubit density measurements require LRU/RST instructions"
+                "multi-qubit density measurements require LRU/RST/ERST instructions"
             )
     product_qubits = _reset_product_qubits(calibration, reset_names)
     subsystem_dims: list[int] = []

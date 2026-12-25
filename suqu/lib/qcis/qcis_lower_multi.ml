@@ -44,7 +44,8 @@ let used_names (program : Qcis.program) =
       | Qcis.Virtual_z { qubit; _ }
       | Qcis.Idle { qubit; _ }
       | Qcis.Lru { qubit; _ }
-      | Qcis.Rst { qubit; _ } -> add_qubit qubit
+      | Qcis.Rst { qubit; _ }
+      | Qcis.Erst { qubit; _ } -> add_qubit qubit
       | Qcis.Measure { qubits = measured; _ } -> List.iter add_qubit measured
       | Qcis.Cz { coupler; _ } -> add_coupler coupler
       | Qcis.Cnot { control; target; _ } ->
