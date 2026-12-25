@@ -2,11 +2,14 @@
 // See cpp/include/engine.hpp for the value/result model and docs/ir-schema.md
 // for operation semantics.
 #include "engine.hpp"
+#include "thread_pool.hpp"
 
 #include <algorithm>
+#include <cstdlib>
 #include <iomanip>
 #include <limits>
 #include <stdexcept>
+#include <thread>
 #include <unordered_set>
 
 // IR v1 evaluator.  The operation array is a straight-line dataflow: each
@@ -15,6 +18,87 @@
 // below validate JSON shapes once and then work in Eigen types.
 namespace suqu {
 namespace {
+
+// Parallel execution configuration (docs/parallel-execution-design.md).
+// SUQU_CPU_THREADS selects the total executor count for case-group flushes;
+// 1 (the default) reproduces the historical strictly sequential engine.
+std::size_t cpu_executor_count() {
+  static const std::size_t count = [] {
+    const std::size_t fallback = 1;
+    const std::size_t maximum =
+        std::max<std::size_t>(1, std::thread::hardware_concurrency());
+    const char* raw = std::getenv("SUQU_CPU_THREADS");
+    if (raw == nullptr) return fallback;
+    char* end = nullptr;
+    const unsigned long value = std::strtoul(raw, &end, 10);
+    if (end == raw || *end != '\0' || value == 0) return fallback;
+    return std::clamp<std::size_t>(static_cast<std::size_t>(value), 1, maximum);
+  }();
+  return count;
+}
+
+// The calling thread also executes work, so N executors need N-1 pool workers.
+ThreadPool& cpu_pool() {
+  static ThreadPool pool(cpu_executor_count() - 1);
+  return pool;
+}
+
+// True when any operand field of the operation refers to a slot whose case is
+// still pending. Only operand-bearing fields are scanned: physics parameters
+// (initial_state entries, time points, matrix elements) may hold small
+// integers that collide with slot numbers and would cause spurious flushes.
+bool json_references_pending(const Json& value, const std::vector<char>& pending,
+                             std::size_t limit) {
+  if (value.is_number()) {
+    const double raw = value.as_number();
+    if (raw >= 0.0 && raw == std::floor(raw) && raw < static_cast<double>(limit)) {
+      return pending[static_cast<std::size_t>(raw)] != 0;
+    }
+    return false;
+  }
+  if (value.is_array()) {
+    for (const Json& item : value.as_array()) {
+      if (json_references_pending(item, pending, limit)) return true;
+    }
+    return false;
+  }
+  return false;
+}
+
+// Operand-bearing fields per operation type (docs/ir-schema.md). Ops without
+// operands (literal_matrix, build_operator, identity, diagonalize) never
+// reference a pending slot.
+bool operation_references_pending(const Json& operation, const std::vector<char>& pending,
+                                  std::size_t limit) {
+  const std::string_view type = operation["op"].as_string();
+  auto field = [&](const char* name) {
+    const auto& object = operation.as_object();
+    const auto it = object.find(name);
+    return it != object.end() && json_references_pending(it->second, pending, limit);
+  };
+  if (type == "evolve") {
+    return field("static_hamiltonian_operand") || field("drive_operands") ||
+           field("collapse_operands") || field("initial_state_operand");
+  }
+  if (type == "gate_fidelity") {
+    return field("static_hamiltonian_operand") || field("drive_operand") ||
+           field("basis_operands");
+  }
+  if (type == "store_result") return field("operand");
+  if (type == "expectation") return field("state") || field("operator");
+  if (type == "analyze_spectrum") return field("spectrum");
+  if (type == "coupling_metrics") return field("spectrum") || field("hamiltonian");
+  if (type == "diagonalize_operand") return field("matrix");
+  if (type == "eigenvectors" || type == "eigenvalues") return field("spectrum");
+  if (type == "adjoint" || type == "band" || type == "truncate" || type == "scale") {
+    return field("operand");
+  }
+  if (type == "apply_matrix") return field("operator");
+  if (type == "matmul" || type == "add" || type == "kronecker_product") {
+    return field("operands");
+  }
+  return false;
+}
 
 // Strict JSON number decode: rejects non-finite values and non-numbers.
 double finite_number(const Json& json) {
@@ -76,11 +160,13 @@ const Matrix& matrix_operand(const Value& value, std::string_view operation) {
 // namespace suqu below, out of this anonymous namespace).
 
 // Resolve an operand index against already-executed values; forward or
-// out-of-range references are invalid programs.
-const Value& previous_operand(const std::vector<Value>& values, const Json& json,
-                              std::string_view operation) {
+// out-of-range references are invalid programs. `logical_size` is the current
+// operation's index: value slots are pre-sized for parallel case flushes, so
+// the vector's physical size is not the dataflow bound.
+const Value& previous_operand(const std::vector<Value>& values, std::size_t logical_size,
+                              const Json& json, std::string_view operation) {
   std::size_t operand = index_from_json(json, "operand");
-  if (operand >= values.size()) {
+  if (operand >= logical_size) {
     throw std::runtime_error(std::string(operation) + " operand must refer to an earlier slot");
   }
   return values[operand];
@@ -878,11 +964,11 @@ Value execute_static_operation(const Json& operation, std::size_t index,
   if (type == "diagonalize") return execute_diagonalize(operation);
   if (type == "literal_matrix") return matrix_from_json(operation["matrix"]);
   if (type == "diagonalize_operand") {
-    const auto& operand = previous_operand(previous_values, operation["matrix"], type);
+    const auto& operand = previous_operand(previous_values, index, operation["matrix"], type);
     return diagonalize_matrix(as_dense(operand, type));
   }
   if (type == "eigenvectors") {
-    const auto& operand = previous_operand(previous_values, operation["spectrum"], type);
+    const auto& operand = previous_operand(previous_values, index, operation["spectrum"], type);
     if (!std::holds_alternative<Spectrum>(operand)) {
       throw std::runtime_error("eigenvectors requires a spectrum operand");
     }
@@ -894,7 +980,7 @@ Value execute_static_operation(const Json& operation, std::size_t index,
     return Matrix(spectrum.eigenvectors);
   }
   if (type == "eigenvalues") {
-    const auto& operand = previous_operand(previous_values, operation["spectrum"], type);
+    const auto& operand = previous_operand(previous_values, index, operation["spectrum"], type);
     if (!std::holds_alternative<Spectrum>(operand)) {
       throw std::runtime_error("eigenvalues requires a spectrum operand");
     }
@@ -906,11 +992,11 @@ Value execute_static_operation(const Json& operation, std::size_t index,
     return result;
   }
   if (type == "adjoint") {
-    const auto& operand = previous_operand(previous_values, operation["operand"], type);
+    const auto& operand = previous_operand(previous_values, index, operation["operand"], type);
     return Matrix(as_dense(operand, type).adjoint());
   }
   if (type == "band") {
-    const auto& operand = previous_operand(previous_values, operation["operand"], type);
+    const auto& operand = previous_operand(previous_values, index, operation["operand"], type);
     Matrix matrix = as_dense(operand, type);
     double raw_offset = finite_number(operation["offset"]);
     if (raw_offset != std::floor(raw_offset) ||
@@ -931,7 +1017,7 @@ Value execute_static_operation(const Json& operation, std::size_t index,
     return result;
   }
   if (type == "apply_matrix") {
-    const auto& operand = previous_operand(previous_values, operation["operator"], type);
+    const auto& operand = previous_operand(previous_values, index, operation["operator"], type);
     Matrix matrix = as_dense(operand, type);
     const auto& entries = operation["vector"].as_array();
     if (entries.empty()) throw std::runtime_error("apply_matrix vector must not be empty");
@@ -943,7 +1029,7 @@ Value execute_static_operation(const Json& operation, std::size_t index,
     return Vector(matrix * result);
   }
   if (type == "analyze_spectrum") {
-    const auto& operand = previous_operand(previous_values, operation["spectrum"], type);
+    const auto& operand = previous_operand(previous_values, index, operation["spectrum"], type);
     if (!std::holds_alternative<Spectrum>(operand)) {
       throw std::runtime_error("analyze_spectrum requires a spectrum operand");
     }
@@ -960,8 +1046,8 @@ Value execute_static_operation(const Json& operation, std::size_t index,
     return analysis;
   }
   if (type == "coupling_metrics") {
-    const auto& spectrum_value = previous_operand(previous_values, operation["spectrum"], type);
-    const auto& ham_value = previous_operand(previous_values, operation["hamiltonian"], type);
+    const auto& spectrum_value = previous_operand(previous_values, index, operation["spectrum"], type);
+    const auto& ham_value = previous_operand(previous_values, index, operation["hamiltonian"], type);
     if (!std::holds_alternative<Spectrum>(spectrum_value)) {
       throw std::runtime_error("coupling_metrics requires a spectrum operand");
     }
@@ -1102,7 +1188,7 @@ Value execute_static_operation(const Json& operation, std::size_t index,
     return type == "kronecker_product" ? Value(kronecker_product(matrices)) : Value(matmul(matrices));
   }
   if (type == "scale") {
-    const auto& operand = previous_operand(previous_values, operation["operand"], type);
+    const auto& operand = previous_operand(previous_values, index, operation["operand"], type);
     return scale(operand, scalar_from_json(operation["factor"]));
   }
   if (type == "add") {
@@ -1113,7 +1199,7 @@ Value execute_static_operation(const Json& operation, std::size_t index,
     return add(values);
   }
   if (type == "truncate") {
-    const auto& operand = previous_operand(previous_values, operation["operand"], type);
+    const auto& operand = previous_operand(previous_values, index, operation["operand"], type);
     std::vector<Eigen::Index> old_levels;
     std::vector<Eigen::Index> new_levels;
     (void)tensor_dimension(operation["old_nlevel"], "old_nlevel", &old_levels);
@@ -1121,8 +1207,8 @@ Value execute_static_operation(const Json& operation, std::size_t index,
     return truncate(operand, old_levels, new_levels);
   }
   if (type == "expectation") {
-    const auto& state_value = previous_operand(previous_values, operation["state"], type);
-    const auto& operator_value = previous_operand(previous_values, operation["operator"], type);
+    const auto& state_value = previous_operand(previous_values, index, operation["state"], type);
+    const auto& operator_value = previous_operand(previous_values, index, operation["operator"], type);
     Matrix observable = as_dense(operator_value, "expectation");
     auto expectation_of = [&](const Vector& psi) -> Complex {
       if (observable.rows() != psi.size()) {
@@ -1159,16 +1245,71 @@ std::vector<Value> execute_program(const Json& program) {
     throw std::runtime_error("unsupported IR version");
   }
   const auto& operations = program["operations"].as_array();
-  std::vector<Value> values;
-  values.reserve(operations.size());
+  const std::size_t op_count = operations.size();
+  // Indexed slots (rather than push_back) so a pending case group can be
+  // flushed in parallel: every case owns exactly one slot and reads only
+  // earlier, already-published values (docs/parallel-execution-design.md).
+  std::vector<Value> values(op_count);
+  std::vector<char> is_pending(op_count, 0);
+  std::vector<std::size_t> pending;
+  std::vector<std::pair<std::size_t, std::size_t>> deferred_stores;  // (slot, operand)
+  ThreadPool& pool = cpu_pool();
+
+  auto materialize_store = [&](std::size_t slot, std::size_t operand) {
+    // Stored results are dense: internal operator arithmetic may be sparse,
+    // but observable/serialized matrices use the dense representation.
+    const auto& stored = values[operand];
+    if (std::holds_alternative<SpMatrix>(stored)) {
+      values[slot] = Matrix(std::get<SpMatrix>(stored));
+    } else {
+      values[slot] = stored;
+    }
+  };
+
+  auto flush_pending = [&]() {
+    if (pending.empty()) return;
+    auto run_case = [&](std::size_t k) {
+      const std::size_t slot = pending[k];
+      values[slot] = execute_static_operation(operations[slot], slot, values);
+    };
+    if (pool.size() == 0) {
+      for (std::size_t k = 0; k < pending.size(); ++k) run_case(k);
+    } else {
+      pool.parallel_for(pending.size(), run_case);
+    }
+    for (const std::size_t slot : pending) is_pending[slot] = 0;
+    pending.clear();
+    // Stores deferred while their operand case was pending materialize now.
+    for (const auto& [slot, operand] : deferred_stores) {
+      materialize_store(slot, operand);
+      is_pending[slot] = 0;
+    }
+    deferred_stores.clear();
+  };
+
   std::unordered_set<std::string> result_labels;
-  for (std::size_t index = 0; index < operations.size(); ++index) {
+  for (std::size_t index = 0; index < op_count; ++index) {
     const auto& operation = operations[index];
     if (!operation.is_object()) throw std::runtime_error("operation must be an object");
     if (index_from_json(operation["index"], "index") != index) {
       throw std::runtime_error("operation index must equal its array position");
     }
     const std::string_view operation_type = operation["op"].as_string();
+    // Independent integration cases are queued and flushed as one parallel
+    // group; anything that reads a queued slot forces the flush first.
+    if (operation_type == "evolve" || operation_type == "gate_fidelity") {
+      if (!pending.empty() &&
+          operation_references_pending(operation, is_pending, index)) {
+        flush_pending();
+      }
+      is_pending[index] = 1;
+      pending.push_back(index);
+      continue;
+    }
+    if (operation_type != "store_result" && !pending.empty() &&
+        operation_references_pending(operation, is_pending, index)) {
+      flush_pending();
+    }
     if (operation_type == "store_result") {
       const std::string& label = operation["label"].as_string();
       if (!result_labels.insert(label).second) {
@@ -1178,18 +1319,21 @@ std::vector<Value> execute_program(const Json& program) {
       if (operand >= index) {
         throw std::runtime_error("store_result operand must refer to an earlier slot");
       }
-      // Stored results are dense: internal operator arithmetic may be sparse,
-      // but observable/serialized matrices use the dense representation.
-      const auto& stored = values[operand];
-      if (std::holds_alternative<SpMatrix>(stored)) {
-        values.push_back(Matrix(std::get<SpMatrix>(stored)));
-      } else {
-        values.push_back(stored);
+      if (is_pending[operand]) {
+        // Operand case (or an earlier deferred store) not complete yet: defer
+        // the copy until the next flush — the same deferred-store design as
+        // the CUDA engine — so programs interleaving cases and stores still
+        // batch every case together.
+        deferred_stores.emplace_back(index, operand);
+        is_pending[index] = 1;
+        continue;
       }
+      materialize_store(index, operand);
     } else {
-      values.push_back(execute_static_operation(operation, index, values));
+      values[index] = execute_static_operation(operation, index, values);
     }
   }
+  flush_pending();
   return values;
 }
 

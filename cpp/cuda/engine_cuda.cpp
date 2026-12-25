@@ -3,9 +3,13 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <cstdlib>
+#include <functional>
 #include <limits>
+#include <mutex>
 #include <sstream>
+#include <thread>
 #include <tuple>
 #include <unordered_set>
 
@@ -58,6 +62,215 @@ long env_long(const char* name, long fallback) {
   char* end = nullptr;
   long value = std::strtol(raw, &end, 10);
   return (end != nullptr && *end == '\0') ? value : fallback;
+}
+
+// Multi-GPU configuration (docs/parallel-execution-design.md). Ordinals refer
+// to devices visible to the process (after CUDA_VISIBLE_DEVICES filtering).
+// SUQU_CUDA_DEVICES is a comma-separated list; otherwise
+// SUQU_CUDA_DEVICE_COUNT devices starting at SUQU_CUDA_DEVICE (default 1).
+std::vector<int> active_devices() {
+  static const std::vector<int> devices = [] {
+    const int total = device_count();
+    std::vector<int> picked;
+    if (const char* list = std::getenv("SUQU_CUDA_DEVICES")) {
+      std::stringstream stream(list);
+      std::string token;
+      while (std::getline(stream, token, ',')) {
+        char* end = nullptr;
+        const long value = std::strtol(token.c_str(), &end, 10);
+        while (end != nullptr && *end == ' ') ++end;
+        if (end == token.c_str() || (end != nullptr && *end != '\0')) continue;
+        if (value < 0 || value >= total) continue;
+        if (std::find(picked.begin(), picked.end(), static_cast<int>(value)) == picked.end()) {
+          picked.push_back(static_cast<int>(value));
+        }
+      }
+    }
+    if (picked.empty()) {
+      const long count = std::clamp(env_long("SUQU_CUDA_DEVICE_COUNT", 1), 1L, 64L);
+      const int base = static_cast<int>(env_long("SUQU_CUDA_DEVICE", 0));
+      for (long i = 0; i < count; ++i) {
+        const int ordinal = base + static_cast<int>(i);
+        if (ordinal >= 0 && ordinal < total &&
+            std::find(picked.begin(), picked.end(), ordinal) == picked.end()) {
+          picked.push_back(ordinal);
+        }
+      }
+    }
+    if (picked.empty()) picked.push_back(static_cast<int>(env_long("SUQU_CUDA_DEVICE", 0)));
+    return picked;
+  }();
+  return devices;
+}
+
+// One persistent worker thread per device; each worker owns its CUDA context
+// (contexts are thread-local, and the DeviceBuffer pool is thread_local too).
+class DeviceWorkerPool {
+ public:
+  DeviceWorkerPool() = default;
+  DeviceWorkerPool(const DeviceWorkerPool&) = delete;
+  DeviceWorkerPool& operator=(const DeviceWorkerPool&) = delete;
+  ~DeviceWorkerPool() { shutdown(); }
+
+  void configure(const std::vector<int>& ordinals) {
+    shutdown();
+    std::lock_guard<std::mutex> lock(mutex_);
+    ordinals_ = ordinals;
+    device_ready_.assign(ordinals_.size(), false);
+    stop_ = false;
+    for (std::size_t g = 0; g < ordinals_.size(); ++g) {
+      // Start each worker at the current generation: shutdown() bumped the
+      // generation above, and workers must not act on pre-spawn generations.
+      const std::size_t start_generation = generation_;
+      workers_.emplace_back([this, g, start_generation] {
+        worker_loop(g, start_generation);
+      });
+    }
+  }
+
+  bool matches(const std::vector<int>& ordinals) const {
+    return ordinals_ == ordinals;
+  }
+
+  std::size_t size() const { return ordinals_.size(); }
+
+  // Runs task(g) on the worker owning device g, for every g, concurrently;
+  // blocks until all complete and rethrows the first worker exception.
+  void run_all(const std::function<void(std::size_t)>& task) {
+    if (ordinals_.empty()) return;
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      task_ = &task;
+      remaining_ = ordinals_.size();
+      first_error_ = nullptr;
+      ++generation_;
+    }
+    cv_.notify_all();
+    std::unique_lock<std::mutex> lock(mutex_);
+    done_cv_.wait(lock, [this] { return remaining_ == 0; });
+    task_ = nullptr;
+    if (first_error_) std::rethrow_exception(first_error_);
+  }
+
+ private:
+  void shutdown() {
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      stop_ = true;
+      ++generation_;
+    }
+    cv_.notify_all();
+    for (auto& worker : workers_) worker.join();
+    workers_.clear();
+  }
+
+  void worker_loop(std::size_t g, std::size_t seen_generation) {
+    std::unique_lock<std::mutex> lock(mutex_);
+    for (;;) {
+      cv_.wait(lock, [&] { return stop_ || generation_ != seen_generation; });
+      if (stop_) return;
+      seen_generation = generation_;
+      const std::function<void(std::size_t)>* task = task_;
+      lock.unlock();
+      try {
+        if (!device_ready_[g]) {
+          std::string error;
+          if (!select_device(ordinals_[g], error)) throw std::runtime_error(error);
+          device_ready_[g] = true;
+        }
+        (*task)(g);
+      } catch (...) {
+        std::lock_guard<std::mutex> guard(mutex_);
+        if (!first_error_) first_error_ = std::current_exception();
+      }
+      lock.lock();
+      if (--remaining_ == 0) done_cv_.notify_all();
+    }
+  }
+
+  std::vector<std::thread> workers_;
+  std::vector<int> ordinals_;
+  std::vector<char> device_ready_;
+  mutable std::mutex mutex_;
+  std::condition_variable cv_;
+  std::condition_variable done_cv_;
+  bool stop_ = false;
+  std::size_t generation_ = 0;
+  const std::function<void(std::size_t)>* task_ = nullptr;  // guarded by mutex_
+  std::size_t remaining_ = 0;                               // guarded by mutex_
+  std::exception_ptr first_error_;                          // guarded by mutex_
+};
+
+DeviceWorkerPool& device_pool() {
+  static DeviceWorkerPool pool;
+  return pool;
+}
+
+DeviceWorkerPool& configured_device_pool() {
+  const std::vector<int> devices = active_devices();
+  DeviceWorkerPool& pool = device_pool();
+  if (pool.size() != devices.size() || !pool.matches(devices)) pool.configure(devices);
+  return pool;
+}
+
+// Shards a case batch across devices and launches concurrently. Cases are
+// sorted by descending trajectory length and dealt round-robin (LPT
+// scheduling, docs/parallel-execution-design.md). Outputs are reassembled in
+// the original case order with a global max_T stride. Returns false with an
+// "exceeds GPU"-style error when the caller should fall back to CPU; throws
+// on hard launch errors.
+template <typename CaseInput, typename Launch>
+bool launch_sharded(const std::vector<CaseInput>& inputs,
+                    const std::vector<int>& lengths,
+                    const std::vector<int>& devices,
+                    DeviceWorkerPool& pool,
+                    const Launch& launch,
+                    std::size_t value_per_time,
+                    std::vector<Complex>& output,
+                    std::string& error) {
+  const std::size_t B = inputs.size();
+  const std::vector<int> order = descending_work_order(lengths);
+  const std::size_t G = devices.size();
+  std::vector<std::vector<CaseInput>> shards(G);
+  std::vector<std::vector<int>> shard_orig(G);
+  std::vector<int> shard_max_T(G, 1);
+  for (std::size_t rank = 0; rank < B; ++rank) {
+    const std::size_t g = rank % G;
+    const int orig = order[rank];
+    shards[g].push_back(inputs[orig]);
+    shard_orig[g].push_back(orig);
+    shard_max_T[g] = std::max(shard_max_T[g], lengths[orig]);
+  }
+  std::vector<std::vector<Complex>> shard_out(G);
+  std::vector<std::string> shard_error(G);
+  std::vector<char> shard_ok(G, 0);
+  pool.run_all([&](std::size_t g) {
+    shard_ok[g] = launch(g, shards[g], shard_out[g], shard_error[g]) ? 1 : 0;
+  });
+  for (std::size_t g = 0; g < G; ++g) {
+    if (!shard_ok[g]) {
+      if (shard_error[g].find("exceeds GPU") != std::string::npos) {
+        error = shard_error[g];
+        return false;
+      }
+      throw std::runtime_error(shard_error[g]);
+    }
+  }
+  const std::size_t max_T =
+      static_cast<std::size_t>(*std::max_element(lengths.begin(), lengths.end()));
+  output.assign(B * max_T * value_per_time, Complex(0.0, 0.0));
+  for (std::size_t g = 0; g < G; ++g) {
+    for (std::size_t b = 0; b < shards[g].size(); ++b) {
+      const int orig = shard_orig[g][b];
+      const std::size_t T = static_cast<std::size_t>(lengths[orig]);
+      const Complex* src = shard_out[g].data() +
+                           b * static_cast<std::size_t>(shard_max_T[g]) * value_per_time;
+      Complex* dst = output.data() +
+                     static_cast<std::size_t>(orig) * max_T * value_per_time;
+      std::copy_n(src, T * value_per_time, dst);
+    }
+  }
+  return true;
 }
 
 int eig_min_dim() {
@@ -454,11 +667,28 @@ void flush_ket_group(std::vector<PendingEvolve>& group, bool use_cuda) {
   }
 
   int max_T = 1;
-  for (const auto& in : inputs) max_T = std::max(max_T, in.num_times);
+  std::vector<int> lengths;
+  lengths.reserve(inputs.size());
+  for (const auto& in : inputs) {
+    max_T = std::max(max_T, in.num_times);
+    lengths.push_back(in.num_times);
+  }
   std::vector<Complex> output;
   std::string error;
   auto t0 = std::chrono::steady_clock::now();
-  bool ok = use_cuda && launch_ket_batch(d, inputs, true, true, output, error);
+  bool ok = false;
+  const std::vector<int> devices = active_devices();
+  if (use_cuda && devices.size() > 1 && inputs.size() >= 2 * devices.size()) {
+    DeviceWorkerPool& pool = configured_device_pool();
+    auto launch = [&](std::size_t, const std::vector<KetCaseInput>& shard,
+                      std::vector<Complex>& out, std::string& err) {
+      return launch_ket_batch(d, shard, true, true, out, err);
+    };
+    ok = launch_sharded(inputs, lengths, devices, pool, launch,
+                        static_cast<std::size_t>(d), output, error);
+  } else {
+    ok = use_cuda && launch_ket_batch(d, inputs, true, true, output, error);
+  }
   auto t1 = std::chrono::steady_clock::now();
   if (use_cuda && !ok && error.find("exceeds GPU") == std::string::npos) {
     throw std::runtime_error(error);
@@ -495,6 +725,8 @@ void flush_density_group(std::vector<PendingEvolve>& group, bool use_cuda) {
   std::vector<DensityCaseInput> inputs;
   inputs.reserve(group.size());
   int max_T = 1;
+  std::vector<int> lengths;
+  lengths.reserve(group.size());
   for (const auto& entry : group) {
     const auto& item = entry.parsed;
     DensityCaseInput in;
@@ -512,6 +744,7 @@ void flush_density_group(std::vector<PendingEvolve>& group, bool use_cuda) {
     in.num_times = static_cast<int>(item.time_points.size());
     in.structure = item.structure;
     max_T = std::max(max_T, in.num_times);
+    lengths.push_back(in.num_times);
     inputs.push_back(in);
   }
 
@@ -519,9 +752,23 @@ void flush_density_group(std::vector<PendingEvolve>& group, bool use_cuda) {
   std::string error;
   int structured_cases = 0;
   auto t0 = std::chrono::steady_clock::now();
+  bool ok = false;
   // launch_density_batch rejects d > kMaxDensityDim with an "exceeds GPU"
   // error so the fallback below routes oversize cases to the CPU engine.
-  bool ok = use_cuda && launch_density_batch(d, inputs, output, error, &structured_cases);
+  const std::vector<int> devices = active_devices();
+  if (use_cuda && devices.size() > 1 && inputs.size() >= 2 * devices.size()) {
+    DeviceWorkerPool& pool = configured_device_pool();
+    std::vector<int> shard_structured(devices.size(), 0);
+    auto launch = [&](std::size_t g, const std::vector<DensityCaseInput>& shard,
+                      std::vector<Complex>& out, std::string& err) {
+      return launch_density_batch(d, shard, out, err, &shard_structured[g]);
+    };
+    ok = launch_sharded(inputs, lengths, devices, pool, launch,
+                        static_cast<std::size_t>(d) * static_cast<std::size_t>(d), output, error);
+    for (const int count : shard_structured) structured_cases += count;
+  } else {
+    ok = use_cuda && launch_density_batch(d, inputs, output, error, &structured_cases);
+  }
   auto t1 = std::chrono::steady_clock::now();
   if (use_cuda && !ok && error.find("exceeds GPU") == std::string::npos) {
     throw std::runtime_error(error);
@@ -963,7 +1210,7 @@ void finalize_program(ProgramState& st, std::ostream& out) {
 void ensure_backend(bool use_cuda) {
   if (use_cuda) {
     std::string error;
-    if (!select_device(static_cast<int>(env_long("SUQU_CUDA_DEVICE", 0)), error)) {
+    if (!select_device(active_devices().front(), error)) {
       throw std::runtime_error(error);
     }
   }
@@ -1065,6 +1312,8 @@ std::string capabilities_json() {
         "\"apply_matrix\", \"evolve\", \"analyze_spectrum\", \"coupling_metrics\", "
         "\"expectation\", \"gate_fidelity\", \"store_result\"],\n"
      << "  \"precision\": \"fp64\",\n"
+     << "  \"device_count\": " << active_devices().size() << ",\n"
+     << "  \"visible_device_count\": " << device_count() << ",\n"
      << "  \"max_ket_dim\": " << max_ket_dim() << ",\n"
      << "  \"max_lindblad_dim\": " << max_density_dimension() << ",\n"
      << "  \"max_drives\": " << max_dim << ",\n"
@@ -1089,6 +1338,7 @@ std::string last_run_summary() {
      << " gpu_diagonalize=" << g_stats.eig_gpu
      << " gpu_jacobi_eig=" << g_stats.eig_jacobi_gpu
      << " gpu_gate_fidelity=" << g_stats.gate_gpu
+     << " gpu_devices=" << active_devices().size()
      << " gpu_kernel_time_s=" << g_stats.gpu_seconds;
   return os.str();
 }

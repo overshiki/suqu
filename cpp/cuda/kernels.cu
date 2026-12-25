@@ -1006,6 +1006,10 @@ int sm_count() {
 
 namespace {
 
+} // namespace
+
+// Case indices sorted by descending trajectory length; the multi-GPU driver
+// in engine_cuda.cpp round-robins this order across devices (LPT scheduling).
 std::vector<int> descending_work_order(const std::vector<int>& num_times) {
   std::vector<int> order(num_times.size());
   std::iota(order.begin(), order.end(), 0);
@@ -1014,8 +1018,6 @@ std::vector<int> descending_work_order(const std::vector<int>& num_times) {
   });
   return order;
 }
-
-} // namespace
 
 bool launch_ket_batch(int d, const std::vector<KetCaseInput>& cases,
                       bool renormalize, bool store_all_times,

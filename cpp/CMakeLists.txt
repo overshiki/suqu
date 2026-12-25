@@ -6,10 +6,11 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 find_package(Eigen3 3.3 REQUIRED NO_MODULE)
+find_package(Threads REQUIRED)
 
 add_library(suqu_numerics STATIC src/engine.cpp)
 target_include_directories(suqu_numerics PUBLIC include)
-target_link_libraries(suqu_numerics PUBLIC Eigen3::Eigen)
+target_link_libraries(suqu_numerics PUBLIC Eigen3::Eigen Threads::Threads)
 
 add_executable(suqu_engine src/main.cpp)
 target_link_libraries(suqu_engine PRIVATE suqu_numerics)
@@ -151,6 +152,8 @@ if(BUILD_TESTING)
                 ${CMAKE_CURRENT_SOURCE_DIR}/../tests/fixtures/p5_dynamics.json
       )
       set_tests_properties(closed_system_dynamics PROPERTIES TIMEOUT 120)
+      set_tests_properties(closed_system_dynamics PROPERTIES
+        ENVIRONMENT "SUQU_CPU_THREADS=4")
       add_test(
         NAME fixture_provenance_audit
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/../scripts/audit_fixtures.py --selftest
@@ -180,6 +183,8 @@ if(BUILD_TESTING)
                 ${CMAKE_CURRENT_SOURCE_DIR}/../tests/fixtures/p6_lindblad.json
       )
       set_tests_properties(lindblad_open_system PROPERTIES TIMEOUT 120)
+      set_tests_properties(lindblad_open_system PROPERTIES
+        ENVIRONMENT "SUQU_CPU_THREADS=4")
       add_test(
         NAME gate_fidelity_parity
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_gate_fidelity.py
@@ -187,12 +192,20 @@ if(BUILD_TESTING)
                 ${CMAKE_CURRENT_SOURCE_DIR}/../tests/fixtures/p5_gate.json
       )
       set_tests_properties(gate_fidelity_parity PROPERTIES TIMEOUT 120)
+      set_tests_properties(gate_fidelity_parity PROPERTIES
+        ENVIRONMENT "SUQU_CPU_THREADS=4")
       add_test(
         NAME driven_evolution_loop
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_driven_evolution.py
                 ${SUQU_COMPILER_EXECUTABLE} $<TARGET_FILE:suqu_engine>
       )
       set_tests_properties(driven_evolution_loop PROPERTIES TIMEOUT 120)
+      add_test(
+        NAME cpu_threads_determinism
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_cpu_threads_determinism.py
+                ${SUQU_COMPILER_EXECUTABLE} $<TARGET_FILE:suqu_engine>
+      )
+      set_tests_properties(cpu_threads_determinism PROPERTIES TIMEOUT 120)
       add_test(
         NAME carrier_validation
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_carrier_validation.py
@@ -258,6 +271,12 @@ if(BUILD_TESTING)
                   $<TARGET_FILE:suqu_engine_cuda> ${SUQU_COMPILER_EXECUTABLE}
           )
         set_tests_properties(cuda_parallel_batch PROPERTIES TIMEOUT 300)
+        add_test(
+          NAME cuda_multi_device_determinism
+          COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/cuda/test_cuda_multi_device.py
+                  $<TARGET_FILE:suqu_engine_cuda>
+        )
+        set_tests_properties(cuda_multi_device_determinism PROPERTIES TIMEOUT 300)
         add_test(
           NAME cuda_closed_system_dynamics
           COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_dynamics.py

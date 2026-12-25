@@ -305,6 +305,13 @@ phase/DRAG, `--gate` rotating `basis_operands` and legacy `phase_shift_rad`,
 `evolve` `initial_state_operand`, and a CSE-shared batched rotating-frame
 `--grid` sweep).
 
+Engine-side parallelism (`docs/parallel-execution-design.md`) is covered by
+`cpu_threads_determinism` (byte-identical `SUQU_CPU_THREADS=1` vs `=8` output
+on a `--grid`-fused sweep; `closed_system_dynamics`, `lindblad_open_system`,
+and `gate_fidelity_parity` also run with `SUQU_CPU_THREADS=4`) and
+`cuda_multi_device_determinism` (identical results from `SUQU_CUDA_DEVICES`
+selecting one vs two devices; skips when fewer than two GPUs are visible).
+
 The OCaml unit suite (`suqu/test/test_suite.ml`) additionally covers
 `Backend_capabilities` JSON overlays and validation, `Fuse` CSE soundness
 (`-0.0` normalization, label namespacing, NaN rejection), and `Grid_compiler`

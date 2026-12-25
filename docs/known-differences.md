@@ -164,10 +164,14 @@ eliminating dense GEMMs gives:
 Max density-matrix difference vs. CPU is `≤ 3e-15` across all cases.
 
 Runtime controls: `CUDA_VISIBLE_DEVICES` / `SUQU_CUDA_DEVICE` (default `0`),
-`SUQU_CUDA_EIG_MIN_DIM` (default `1536`), `SUQU_CUDA_EVOLVE_MIN_DIM` (default `1`),
-`SUQU_CUDA_MAX_KET_DIM` (default `512`), and `--backend=cuda|cpu` / `--stats` CLI
-flags. Dimensions above the GPU limits fall back to the CPU engine
-automatically.
+`SUQU_CUDA_DEVICES` (comma-separated multi-GPU list; alternatively
+`SUQU_CUDA_DEVICE_COUNT` contiguous devices), `SUQU_CUDA_EIG_MIN_DIM` (default
+`1536`), `SUQU_CUDA_EVOLVE_MIN_DIM` (default `1`), `SUQU_CUDA_MAX_KET_DIM`
+(default `512`), and `--backend=cuda|cpu` / `--stats` CLI flags. Dimensions
+above the GPU limits fall back to the CPU engine automatically. The CPU engine
+runs independent `evolve`/`gate_fidelity` cases as one parallel group when
+`SUQU_CPU_THREADS` (default `1`) is greater than one, with byte-identical
+results (see `docs/parallel-execution-design.md`).
 
 ## QCIS v1 layer and non-goals
 

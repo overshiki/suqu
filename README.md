@@ -87,10 +87,15 @@ _build_cuda/suqu_engine_cuda spec.ir.json --stats
 
 Select it in the Python/glue runners with
 `SUQU_ENGINE="$PWD/_build_cuda/suqu_engine_cuda"`. `CUDA_VISIBLE_DEVICES` or
-`SUQU_CUDA_DEVICE` picks the GPU, and `SUQU_CUDA_ARCH` overrides the CUDA
-architecture (default `native`). See
+`SUQU_CUDA_DEVICE` picks the GPU; `SUQU_CUDA_DEVICES="0,1"` (or
+`SUQU_CUDA_DEVICE_COUNT=N`) shards large case batches across multiple GPUs.
+The CPU engine runs independent `evolve` cases as one parallel group when
+`SUQU_CPU_THREADS` is greater than one (both are opt-in; default `1` is
+unchanged). `SUQU_CUDA_ARCH` overrides the CUDA architecture (default
+`native`). See
 `docs/known-differences.md#cuda-backend-suqu_engine_cuda` for offload
-thresholds and limits, and `docs/parallel-compilation.md` for `--grid`
+thresholds and limits, `docs/parallel-execution-design.md` for the
+parallelism design, and `docs/parallel-compilation.md` for `--grid`
 envelopes and the persistent `--serve` worker mode.
 
 ## Test
@@ -150,6 +155,10 @@ The Zuchongzhi Fig. 2 panel-(b) e-RST sweep (flux-modulated QCIS reset,
 sequential CPU engine calls, at identical accuracy (max final-density diff
 `3.9e-15`); per-point data and protocol are in
 `demo/suqu-experiment/benchmark/results/fig2-panel-b-gpu-batch-2026-12-25/`.
+Engine-side parallelism (`SUQU_CPU_THREADS`, `SUQU_CUDA_DEVICES`) is measured in
+`demo/suqu-experiment/benchmark/results/parallel-execution-2026-12-25/`: the
+same fused 196-case program runs 535 s on one CPU thread, 18 s on 64 threads
+(30×), and 31 s on two GPUs (17×), with byte-identical results.
 
 ## Python experiments (`demo/suqu-experiment`)
 

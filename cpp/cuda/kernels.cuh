@@ -56,6 +56,10 @@ void clear_device_pool();
 
 int device_count();
 
+// Case indices sorted by descending trajectory length (LPT schedule; used by
+// the multi-GPU driver to shard a batch across devices).
+std::vector<int> descending_work_order(const std::vector<int>& lengths);
+
 bool select_device(int ordinal, std::string& error);
 
 // Maximum Hilbert-space dimension supported by the Lindblad block kernel.

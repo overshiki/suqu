@@ -1,0 +1,7 @@
+backend,suqu_cpu_threads,gpu_devices,wall_s,speedup_vs_single_thread_cpu
+cpu,1,1,535.14,1.00
+cpu,8,1,72.62,7.37
+cpu,32,1,23.32,22.95
+cpu,64,1,17.80,30.06
+gpu,,1,55.37,9.67
+gpu,,2,31.39,17.05
